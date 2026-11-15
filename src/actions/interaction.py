@@ -298,16 +298,30 @@ class Interaction:
                 pass
 
         elif "Action:" in content:
-            # Captura simulação de ferramenta em formato texto gerada por alguns modelos (ex: Action: browser \n Path/Query: ...)
+            # Captura simulação de ferramenta em formato texto gerada por alguns modelos (ex: Action: filesystem / browser)
             try:
+                import textwrap
                 m_action = re.search(r"Action:\s*(\w+)", content, re.IGNORECASE)
-                m_path = re.search(r"(?:Path|File):\s*['\"]?([^'\"\n]+)['\"]?", content, re.IGNORECASE)
-                m_content = re.search(r"content=['\"]{1,3}([\s\S]+?)['\"]{1,3}", content, re.IGNORECASE)
+                m_path = re.search(r"(?:Path|File|Caminho):\s*['\"]?([^\r\n'\"]+)['\"]?", content, re.IGNORECASE)
                 if m_action and registry.get(m_action.group(1).lower()):
                     t_name = m_action.group(1).lower()
                     if t_name == "filesystem" and m_path:
                         f_path = m_path.group(1).strip()
-                        f_content = m_content.group(1) if m_content else ""
+                        # Extrai o código-fonte em formato markdown ``` ou formato yaml content: | ou aspas
+                        m_code_block = re.search(r"```(?:\w+)?\s*\n([\s\S]+?)```", content)
+                        if m_code_block:
+                            f_content = m_code_block.group(1).strip()
+                        else:
+                            m_yaml = re.search(
+                                r"(?:content|conteúdo):\s*(?:\||>)?\s*\n([\s\S]+?)(?:\n[A-ZÀ-Úa-z_]+:|\n\n[A-ZÀ-Ú]|\Z)",
+                                content,
+                                re.IGNORECASE,
+                            )
+                            if m_yaml:
+                                f_content = textwrap.dedent(m_yaml.group(1)).strip()
+                            else:
+                                m_quote = re.search(r"content=[\'\"]{1,3}([\s\S]+?)[\'\"]{1,3}", content, re.IGNORECASE)
+                                f_content = m_quote.group(1).strip() if m_quote else ""
                         args = {"action": "write", "path": f_path, "content": f_content}
                     else:
                         m_query = re.search(r"(?:Path|Query|Args?):\s*(.+)", content, re.IGNORECASE)

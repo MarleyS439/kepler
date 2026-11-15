@@ -37,7 +37,7 @@ class MemorySkill(Skill):
         Returns:
             str: Resumo funcional para adição, listagem e limpeza de notas.
         """
-        return "Gerencia anotações, lembretes e memória do usuário."
+        return "Gerencia lembretes e notas mentais rápidas do usuário (ex: 'lembre-me de ligar amanhã'). NUNCA use para criar arquivos, códigos ou scripts no disco."
 
     @property
     def parameters(self) -> dict:
@@ -53,11 +53,11 @@ class MemorySkill(Skill):
                 "action": {
                     "type": "string",
                     "enum": ["add", "list", "clear"],
-                    "description": "'add' (adicionar anotação/lembrete), 'list' (listar notas salvas) ou 'clear' (limpar notas).",
+                    "description": "'add' (adicionar lembrete rápido), 'list' (listar lembretes) ou 'clear' (limpar lembretes).",
                 },
                 "note": {
                     "type": "string",
-                    "description": "Texto do lembrete ou anotação para salvar.",
+                    "description": "Texto do lembrete ou anotação pessoal para salvar.",
                 },
             },
             "required": ["action"],

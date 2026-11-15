@@ -47,7 +47,7 @@ class FileSystemSkill(Skill):
         Returns:
             str: Resumo funcional com destaque para gravação com action='write'.
         """
-        return "Gerencia arquivos locais: lista pastas, lê arquivos, busca arquivos ou cria/salva novos arquivos no computador com action='write'."
+        return "Cria, edita e grava arquivos no disco com action='write' (passando 'path' e 'content'). Use sempre que solicitado para criar arquivos de código, scripts ou textos. Também lista pastas ('list'), lê arquivos ('read') e busca ('search')."
 
     @property
     def parameters(self) -> dict:
@@ -63,15 +63,15 @@ class FileSystemSkill(Skill):
                 "action": {
                     "type": "string",
                     "enum": ["write", "list", "read", "search"],
-                    "description": "Ação: 'write' (criar/gravar novo arquivo com o código ou texto), 'list' (listar diretório), 'read' (ler arquivo) ou 'search' (procurar arquivo).",
+                    "description": "Ação: 'write' (cria/grava arquivo no disco com o código em 'content'), 'list' (listar pasta), 'read' (ler arquivo) ou 'search' (procurar arquivo).",
                 },
                 "path": {
                     "type": "string",
-                    "description": "Caminho do arquivo ou diretório (ex: '~/Downloads/MediaSalario.java', '~/Downloads').",
+                    "description": "Caminho do arquivo ou diretório (ex: '~/Downloads/MediaSalario.java', '~/Downloads'). OBRIGATÓRIO para 'write' e 'read'.",
                 },
                 "content": {
                     "type": "string",
-                    "description": "Conteúdo de código ou texto completo a ser salvo no arquivo quando action='write'.",
+                    "description": "Código completo ou texto a ser gravado no arquivo quando action='write'. OBRIGATÓRIO para 'write'.",
                 },
                 "query": {
                     "type": "string",
