@@ -130,8 +130,8 @@ class Interaction:
             return None
 
         audio_int16 = np.concatenate(frames, axis=0)
-        # Converte para float32 no padrão aceito diretamente pelo Whisper (sem passar por bibliotecas externas de decodificação)
-        audio_float32 = audio_int16.astype(np.float32) / 32768.0
+        # Converte para float32 1D no padrão aceito diretamente pelo Whisper (sem passar por bibliotecas externas de decodificação)
+        audio_float32 = audio_int16.astype(np.float32).flatten() / 32768.0
         return audio_float32
 
     @staticmethod
@@ -145,6 +145,9 @@ class Interaction:
                 return audio.replace("__TEXT__:", "").strip()
             if not audio:
                 return ""
+
+        if isinstance(audio, np.ndarray):
+            audio = audio.flatten()
 
         print(f"{Fore.LIGHTBLACK_EX}🔄 Processando fala (Whisper)...{Style.RESET_ALL}", end="\r", flush=True)
 
@@ -285,7 +288,14 @@ class Interaction:
         cava_cfg = str(config.BASE_DIR / "cava_voice.conf")
 
         try:
-            p_cmd = [config.PIPER_BIN, "--model", config.PIPER_VOICE, "--output_file", temp_wav]
+            p_cmd = [
+                config.PIPER_BIN,
+                "--model", config.PIPER_VOICE,
+                "--output_file", temp_wav,
+                "--length-scale", "0.95",
+                "--noise-scale", "0.667",
+                "--noise-w-scale", "0.8",
+            ]
             subprocess.run(
                 p_cmd,
                 input=text.encode("utf-8"),

@@ -30,8 +30,12 @@ def get_whisper():
 
 
 # Piper TTS
+_cadu_voice = os.path.expanduser("~/.local/share/piper-voices/pt_BR-cadu-medium.onnx")
+_faber_voice = os.path.expanduser("~/.local/share/piper-voices/pt_BR-faber-medium.onnx")
+_default_voice = _cadu_voice if os.path.exists(_cadu_voice) else _faber_voice
+
 PIPER_VOICE = os.path.expanduser(
-    os.getenv("PIPER_VOICE", "~/.local/share/piper-voices/pt_BR-faber-medium.onnx")
+    os.getenv("PIPER_VOICE", _default_voice)
 )
 
 # Caminho do executável piper
