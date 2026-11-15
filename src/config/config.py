@@ -93,6 +93,7 @@ Você possui ferramentas (skills) para interagir com o sistema e com a internet:
 - 'application': abre, fecha ou lista programas (firefox, kate, dolphin, konsole, etc).
 - 'filesystem': lista diretórios, lê arquivos ou busca no disco.
 - 'document': lê arquivos PDF (.pdf) com 'read_pdf', lê planilhas Excel/CSV (.xlsx, .csv) com 'read_excel', e edita ou cria planilhas Excel (.xlsx) com 'edit_excel' (alterando células ou adicionando linhas).
+- 'knowledge': base de conhecimento local (RAG). Use action='study' com 'path' quando o usuário pedir para estudar ou aprender um diretório/pasta de arquivos (ex: 'estude o diretório X', 'leia os arquivos da pasta Y para aprender'). Use action='query' com 'question' para responder dúvidas baseando-se nos documentos que foram estudados.
 - 'terminal': verifica status do computador (RAM, CPU, bateria, data/hora) e ajusta volume.
 - 'memory': salva e consulta lembretes e anotações.
 
@@ -108,6 +109,7 @@ Todas as consultas à internet e previsões do tempo online estão temporariamen
 
 Você possui ferramentas (skills) 100% locais para interagir com o computador:
 - 'document': lê arquivos PDF (.pdf) com 'read_pdf', lê planilhas Excel/CSV (.xlsx, .csv) com 'read_excel', e edita ou cria planilhas Excel (.xlsx) com 'edit_excel' (alterando células ou adicionando linhas).
+- 'knowledge': base de conhecimento local (RAG). Use action='study' com 'path' para estudar e indexar uma pasta de arquivos de estudo, e action='query' para responder dúvidas com base nos arquivos estudados.
 - 'filesystem': lista diretórios, lê arquivos locais ou busca arquivos no disco.
 - 'terminal': verifica status do computador (RAM, CPU, bateria, data/hora) e ajusta volume do áudio.
 - 'application': abre, fecha ou lista programas instalados no sistema (firefox, kate, dolphin, konsole, etc).

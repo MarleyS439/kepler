@@ -7,6 +7,7 @@ from skills.filesystem.skill import FileSystemSkill
 from skills.terminal.skill import TerminalSkill
 from skills.memory.skill import MemorySkill
 from skills.document.skill import DocumentSkill
+from skills.knowledge.skill import KnowledgeSkill
 
 
 class SkillRegistry:
@@ -68,6 +69,7 @@ class SkillRegistry:
         self.register(TerminalSkill())
         self.register(MemorySkill())
         self.register(DocumentSkill())
+        self.register(KnowledgeSkill())
 
 
 # Instância global do registro

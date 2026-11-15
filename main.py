@@ -122,13 +122,14 @@ def handle_commands(user_text: str) -> bool:
     elif cmd in ("/ajuda", "/help"):
         print(f"""
 {Fore.CYAN}--- SKILLS DISPONÍVEIS ---{Style.RESET_ALL}
-1. {Fore.GREEN}Documentos & Planilhas:{Style.RESET_ALL} "Leia o PDF manual.pdf", "Edite a planilha gastos.xlsx" (100% Offline)
-2. {Fore.GREEN}Arquivos e Pastas:{Style.RESET_ALL} "Liste a pasta Downloads", "Procure arquivos .java" (100% Offline)
-3. {Fore.GREEN}Aplicativos Locais:{Style.RESET_ALL} "Abra o Kate", "Feche o Dolphin" (100% Offline)
-4. {Fore.GREEN}Sistema e Volume:{Style.RESET_ALL} "Qual o status do PC?", "Aumente o volume", "Que horas são?" (100% Offline)
-5. {Fore.GREEN}Lembretes / Memória:{Style.RESET_ALL} "Anote que...", "Quais são meus lembretes?" (100% Offline)
-6. {Fore.GREEN}Navegação Web (Chromium Headless):{Style.RESET_ALL} "Pesquise na web sobre...", "Acesse o site..." (Requer Online)
-7. {Fore.GREEN}Clima em Tempo Real:{Style.RESET_ALL} "Como está o tempo em São Paulo?" (Requer Online)
+1. {Fore.GREEN}Base de Conhecimento / Estudo (RAG Local):{Style.RESET_ALL} "Estude o diretório ~/estudos", "O que os arquivos de estudo dizem sobre X?" (100% Offline)
+2. {Fore.GREEN}Documentos & Planilhas:{Style.RESET_ALL} "Leia o PDF manual.pdf", "Edite a planilha gastos.xlsx" (100% Offline)
+3. {Fore.GREEN}Arquivos e Pastas:{Style.RESET_ALL} "Liste a pasta Downloads", "Procure arquivos .java" (100% Offline)
+4. {Fore.GREEN}Aplicativos Locais:{Style.RESET_ALL} "Abra o Kate", "Feche o Dolphin" (100% Offline)
+5. {Fore.GREEN}Sistema e Volume:{Style.RESET_ALL} "Qual o status do PC?", "Aumente o volume", "Que horas são?" (100% Offline)
+6. {Fore.GREEN}Lembretes / Memória:{Style.RESET_ALL} "Anote que...", "Quais são meus lembretes?" (100% Offline)
+7. {Fore.GREEN}Navegação Web (Chromium Headless):{Style.RESET_ALL} "Pesquise na web sobre...", "Acesse o site..." (Requer Online)
+8. {Fore.GREEN}Clima em Tempo Real:{Style.RESET_ALL} "Como está o tempo em São Paulo?" (Requer Online)
 """)
         return True
 

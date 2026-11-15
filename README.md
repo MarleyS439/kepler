@@ -59,6 +59,7 @@ Durante a conversa, basta digitar ou falar:
 | **`weather`** | Consulta previsão do tempo e clima em tempo real | *"Como está o clima em São Paulo hoje?"* |
 | **`application`** | Abre, fecha ou lista programas no Linux | *"Abra o Kate"* ou *"Feche o Firefox"* |
 | **`filesystem`** | Lista diretórios, lê e busca arquivos no disco | *"Quais arquivos estão na pasta Downloads?"* |
+| **`knowledge`** | Base de conhecimento local (**RAG**): estuda pastas inteiras e responde perguntas sobre os documentos | *"Estude a pasta ~/Downloads/estudos"* ou *"O que os arquivos estudados dizem sobre X?"* |
 | **`document`** | Lê PDFs (`.pdf`), lê e edita planilhas Excel (`.xlsx`, `.csv`) | *"Leia a página 1 do relatório em PDF"* ou *"Adicione um gasto de R$ 50 na planilha"* |
 | **`terminal`** | Consulta CPU, RAM, data/hora e ajusta o volume do áudio | *"Qual o status do computador?"* ou *"Aumente o volume"* |
 | **`memory`** | Salva e consulta lembretes e anotações pessoais | *"Anote que tenho reunião amanhã às 15h"* |
