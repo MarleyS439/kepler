@@ -22,6 +22,12 @@ init(autoreset=True)
 def parse_args():
     parser = argparse.ArgumentParser(description="Assistente Local de Voz e Texto (Jarvis)")
     parser.add_argument(
+        "-m", "--model",
+        type=str,
+        default=None,
+        help="Define o modelo do Ollama a ser utilizado (ex: 'bonsai-2:4b', 'bonsai-2:9b', 'qwen2.5:3b-instruct')",
+    )
+    parser.add_argument(
         "-t", "--text",
         action="store_true",
         help="Inicia diretamente em modo texto (digitação e resposta sem áudio)",
@@ -80,15 +86,16 @@ def print_banner():
 {Fore.LIGHTBLACK_EX}• Visualizador   :{Style.RESET_ALL} {Fore.GREEN}CAVA (Ondas de Frequência){Style.RESET_ALL}
 {Fore.CYAN}------------------------------------------------------------------------{Style.RESET_ALL}
 {Fore.LIGHTBLACK_EX}Comandos rápidos a qualquer momento:{Style.RESET_ALL}
-  {Fore.YELLOW}/texto{Style.RESET_ALL}    -> Alterna para modo texto silencioso
-  {Fore.YELLOW}/voz{Style.RESET_ALL}      -> Alterna para modo voz com CAVA
-  {Fore.YELLOW}/hibrido{Style.RESET_ALL}  -> Alterna para digitar e ouvir a resposta falada
-  {Fore.YELLOW}/offline{Style.RESET_ALL}  -> Desativa conexões de rede (100% offline)
-  {Fore.YELLOW}/online{Style.RESET_ALL}   -> Reativa ferramentas de internet
-  {Fore.YELLOW}/compact{Style.RESET_ALL}  -> Compacta histórico resumindo fatos essenciais
-  {Fore.YELLOW}/limpar{Style.RESET_ALL}   -> Zera o histórico e o contexto
-  {Fore.YELLOW}/ajuda{Style.RESET_ALL}    -> Mostra as skills e comandos
-  {Fore.YELLOW}sair{Style.RESET_ALL}      -> Encerra o assistente
+  {Fore.YELLOW}/modelo [nome]{Style.RESET_ALL} -> Lista ou altera o modelo do Ollama (ex: /modelo bonsai-2:4b)
+  {Fore.YELLOW}/texto{Style.RESET_ALL}         -> Alterna para modo texto silencioso
+  {Fore.YELLOW}/voz{Style.RESET_ALL}           -> Alterna para modo voz com microfone e CAVA
+  {Fore.YELLOW}/hibrido{Style.RESET_ALL}       -> Alterna para digitar e ouvir a resposta falada
+  {Fore.YELLOW}/offline{Style.RESET_ALL}       -> Desativa conexões de rede (100% offline)
+  {Fore.YELLOW}/online{Style.RESET_ALL}        -> Reativa ferramentas de internet
+  {Fore.YELLOW}/compact{Style.RESET_ALL}       -> Compacta histórico resumindo fatos essenciais
+  {Fore.YELLOW}/limpar{Style.RESET_ALL}        -> Zera o histórico e o contexto
+  {Fore.YELLOW}/ajuda{Style.RESET_ALL}         -> Mostra as skills e comandos
+  {Fore.YELLOW}sair{Style.RESET_ALL}           -> Encerra o assistente
 {Fore.CYAN}========================================================================{Style.RESET_ALL}
 """)
 
@@ -97,7 +104,22 @@ def handle_commands(user_text: str) -> bool:
     """Verifica e executa comandos de controle de modalidade."""
     cmd = user_text.lower().strip()
 
-    if cmd in ("/texto", "/text", "modo texto", "ativar modo texto"):
+    if cmd.startswith("/modelo") or cmd.startswith("/model"):
+        parts = user_text.strip().split(maxsplit=1)
+        if len(parts) > 1:
+            target_model = parts[1].strip()
+            msg = config.set_model(target_model)
+            print(f"\n{Fore.GREEN}✔ {msg}{Style.RESET_ALL}")
+        else:
+            available = config.get_available_models()
+            print(f"\n{Fore.CYAN}--- MODELOS OLLAMA DISPONÍVEIS ---{Style.RESET_ALL}")
+            for m in available:
+                active_mark = f" {Fore.GREEN}(em uso){Style.RESET_ALL}" if m == config.OLLAMA_MODEL else ""
+                print(f"  • {Fore.YELLOW}{m}{Style.RESET_ALL}{active_mark}")
+            print(f"{Fore.LIGHTBLACK_EX}Para trocar de modelo, use: /modelo <nome> (ex: /modelo bonsai-2:4b){Style.RESET_ALL}")
+        return True
+
+    elif cmd in ("/texto", "/text", "modo texto", "ativar modo texto"):
         msg = config.set_mode("texto")
         print(f"\n{Fore.YELLOW}✔ {msg}{Style.RESET_ALL}")
         return True
@@ -184,6 +206,10 @@ Escolha a modalidade de interação:
 
 def main() -> None:
     args = parse_args()
+
+    # Configuração de Modelo Ollama personalizado via CLI
+    if args.model:
+        config.set_model(args.model)
 
     # Configuração de Modo Offline
     if args.offline_mode is not None:

@@ -77,21 +77,17 @@ class Interaction:
 
         try:
             while True:
-                # Verifica entrada por teclado
+                # Verifica entrada por teclado sem bloquear o loop de áudio
                 r, _, _ = select.select([sys.stdin], [], [], 0.04)
                 if r:
                     raw_line = sys.stdin.readline()
-                    if raw_line == "":  # EOF (Ctrl+D ou fim de pipe)
-                        stream.stop()
-                        stream.close()
+                    if raw_line == "":  # EOF (Ctrl+D)
                         return "__TEXT__:sair"
                     line = raw_line.strip()
                     if line:
-                        stream.stop()
-                        stream.close()
                         return f"__TEXT__:{line}"
                     else:
-                        # Tecla Enter pressionada para concluir fala
+                        # Pressionar [Enter] conclui a fala imediatamente
                         break
 
                 # Analisa áudio
@@ -121,8 +117,11 @@ class Interaction:
                     break
 
         finally:
-            stream.stop()
-            stream.close()
+            try:
+                stream.stop()
+                stream.close()
+            except Exception:
+                pass
             sys.stdout.write("\r" + " " * 50 + "\r")
             sys.stdout.flush()
 
@@ -315,18 +314,36 @@ class Interaction:
                 cava_proc = None
 
             play_cmd = [config.AUDIO_PLAYER, temp_wav]
-            subprocess.run(
-                play_cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=True,
-            )
+            play_proc = None
+            try:
+                play_proc = subprocess.Popen(
+                    play_cmd,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                # Monitora a reprodução e permite cancelar/interromper imediatamente com Ctrl+C ou Enter
+                while play_proc.poll() is None:
+                    # Verifica se o usuário pressionou Enter ou digitou algo durante a fala para interromper
+                    r, _, _ = select.select([sys.stdin], [], [], 0.05)
+                    if r:
+                        sys.stdin.readline()
+                        break
+            except KeyboardInterrupt:
+                # Interrupção graciosa via Ctrl+C durante a fala
+                pass
+            finally:
+                if play_proc and play_proc.poll() is None:
+                    play_proc.terminate()
+                    try:
+                        play_proc.wait(timeout=0.3)
+                    except Exception:
+                        play_proc.kill()
 
-            time.sleep(0.15)
+            time.sleep(0.05)
             if cava_proc and cava_proc.poll() is None:
                 cava_proc.terminate()
                 try:
-                    cava_proc.wait(timeout=1.0)
+                    cava_proc.wait(timeout=0.5)
                 except Exception:
                     cava_proc.kill()
 

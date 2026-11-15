@@ -53,7 +53,57 @@ AUDIO_PLAYER = shutil.which("pw-play") or shutil.which("paplay") or shutil.which
 # Cava
 CAVA_BIN = shutil.which("cava") or "cava"
 
-# Modalidades de Interação (Voz vs Texto)
+def get_available_models():
+    """Retorna lista de modelos disponíveis no Ollama local."""
+    try:
+        import requests
+        res = requests.get("http://localhost:11434/api/tags", timeout=5)
+        if res.status_code == 200:
+            return [m.get("name") for m in res.json().get("models", []) if m.get("name")]
+    except Exception:
+        pass
+    return ["qwen2.5:3b-instruct", "bonsai-2:4b", "bonsai-2:9b", "llama3.2:latest"]
+
+
+def set_model(model_name: str) -> str:
+    """Altera o modelo do Ollama em tempo de execução."""
+    global OLLAMA_MODEL
+    model_name = model_name.strip()
+    available = get_available_models()
+    # Verifica correspondência exata ou parcial
+    matched = None
+    for m in available:
+        if m.lower() == model_name.lower():
+            matched = m
+            break
+        elif m.lower().startswith(model_name.lower()):
+            matched = m
+            break
+
+    target = matched or model_name
+    OLLAMA_MODEL = target
+
+    # Pré-aquece o novo modelo em segundo plano
+    def _warmup():
+        try:
+            import requests
+            requests.post(
+                "http://localhost:11434/api/chat",
+                json={
+                    "model": target,
+                    "messages": [{"role": "user", "content": "1"}],
+                    "options": {"num_predict": 1},
+                    "keep_alive": "30m",
+                },
+                timeout=15,
+            )
+        except Exception:
+            pass
+
+    import threading
+    threading.Thread(target=_warmup, daemon=True).start()
+
+    return f"Modelo alterado com sucesso para: {target}"
 SPEAK_ENABLED = True    # Se True, sintetiza áudio e usa o CAVA; se False, apenas exibe texto
 LISTEN_ENABLED = True   # Se True, ouve o microfone; se False, entrada via teclado
 OFFLINE_MODE = False    # Se True, desativa acesso à internet e ferramentas de rede
