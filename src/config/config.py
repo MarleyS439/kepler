@@ -23,7 +23,7 @@ def get_whisper():
             model_size_or_path=WHISPER_MODEL_SIZE,
             device="cpu",
             compute_type="int8",
-            cpu_threads=2,
+            cpu_threads=4,
             num_workers=1,
         )
     return _whisper_instance

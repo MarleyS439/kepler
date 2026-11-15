@@ -153,6 +153,9 @@ class Interaction:
             segments, _ = whisper.transcribe(
                 audio,
                 language=config.WHISPER_LANG,
+                beam_size=1,
+                best_of=1,
+                temperature=0.0,
                 vad_filter=True,
             )
             text = " ".join(seg.text.strip() for seg in segments)
