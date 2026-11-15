@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import select
 import subprocess
 import sys
 import tempfile
@@ -22,38 +23,104 @@ class Interaction:
     @staticmethod
     def record() -> str:
         """
-        Grava áudio do microfone.
-        Pressione ENTER para iniciar e ENTER para parar.
+        Escuta o microfone ativamente e em tempo real.
+        - Grava de forma imediata (não precisa apertar Enter para começar a falar).
+        - Exibe um indicador visual (VU meter) da intensidade da voz no terminal.
+        - Para automaticamente após ~1.4 segundos de silêncio após a fala.
+        - Permite pressionar ENTER para finalizar a fala manualmente a qualquer momento.
+        - Permite digitar o comando diretamente pelo teclado.
         """
-        print(f"\n{Fore.YELLOW}[Pressione ENTER para falar, ou digite seu comando direto e aperte ENTER]{Style.RESET_ALL}")
-        typed = input().strip()
-
-        # Se o usuário digitou diretamente pelo teclado em vez de falar:
-        if typed:
-            return f"__TEXT__:{typed}"
-
-        print(f"{Fore.GREEN}🎙️  Gravando voz... [Pressione ENTER para finalizar a fala]{Style.RESET_ALL}")
         frames = []
 
         def callback(indata, frame_count, time_info, status):
             frames.append(indata.copy())
+
+        print(f"\n{Fore.CYAN}🎙️  Microfone ativo — pode falar agora!{Style.RESET_ALL} {Fore.LIGHTBLACK_EX}([Enter] finaliza fala | ou digite seu comando){Style.RESET_ALL}")
 
         try:
             stream = sd.InputStream(
                 samplerate=config.SAMPLE_RATE,
                 channels=1,
                 dtype="int16",
+                blocksize=1024,
                 callback=callback,
             )
-            with stream:
-                input()
+            stream.start()
         except Exception as e:
-            print(f"{Fore.RED}Aviso do microfone: {e}. Usando entrada de texto.{Style.RESET_ALL}")
-            print(f"{Fore.YELLOW}Digite o que deseja:{Style.RESET_ALL} ", end="")
-            text = input().strip()
-            return f"__TEXT__:{text}"
+            print(f"{Fore.RED}Aviso de inicialização do microfone: {e}. Usando teclado.{Style.RESET_ALL}")
+            print(f"{Fore.YELLOW}Digite sua mensagem:{Style.RESET_ALL} ", end="", flush=True)
+            typed = input().strip()
+            return f"__TEXT__:{typed}"
 
-        if not frames:
+        # 1. Calibra o ruído ambiente nos primeiros 250ms
+        time.sleep(0.25)
+        recent = frames[-4:] if len(frames) >= 4 else frames
+        if recent:
+            baseline = int(np.mean([np.sqrt(np.mean(f.astype(float) ** 2)) for f in recent]))
+        else:
+            baseline = 5000
+
+        speech_threshold = max(3500, int(baseline * 1.30))
+        silence_threshold = max(2500, int(baseline * 1.15))
+
+        has_spoken = False
+        silence_start = None
+        start_time = time.time()
+        max_duration = 30.0  # Limite máximo de segurança
+
+        try:
+            while True:
+                # 1. Verifica se o usuário digitou algo ou pressionou Enter no teclado
+                r, _, _ = select.select([sys.stdin], [], [], 0.04)
+                if r:
+                    line = sys.stdin.readline().strip()
+                    if line:
+                        stream.stop()
+                        stream.close()
+                        return f"__TEXT__:{line}"
+                    else:
+                        # Enter pressionado: conclui a gravação na hora
+                        break
+
+                # 2. Analisa o último frame gravado
+                if frames:
+                    last_chunk = frames[-1]
+                    rms = int(np.sqrt(np.mean(last_chunk.astype(float) ** 2)))
+
+                    # Barra visual de nível sonoro
+                    bars_count = min(18, max(0, int((rms - (baseline * 0.8)) / max(200, baseline * 0.1))))
+                    meter = "█" * bars_count + "░" * (18 - bars_count)
+
+                    if rms > speech_threshold:
+                        has_spoken = True
+                        silence_start = None
+                        status_str = f"{Fore.GREEN}● Detectando voz{Style.RESET_ALL}"
+                    else:
+                        status_str = f"{Fore.LIGHTBLACK_EX}○ Aguardando fala{Style.RESET_ALL}"
+                        if has_spoken:
+                            if silence_start is None:
+                                silence_start = time.time()
+                            status_str = f"{Fore.YELLOW}⏱ Silêncio detectado...{Style.RESET_ALL}"
+
+                    # Atualiza o VU meter na mesma linha
+                    sys.stdout.write(f"\r  Nível de voz: [{Fore.CYAN}{meter}{Style.RESET_ALL}] {status_str}   ")
+                    sys.stdout.flush()
+
+                    # 3. Se falou e ficou em silêncio por 1.4s, encerra automaticamente
+                    if has_spoken and silence_start and (time.time() - silence_start >= 1.4):
+                        break
+
+                # 4. Timeout máximo de segurança (30s)
+                if time.time() - start_time > max_duration:
+                    break
+
+        finally:
+            stream.stop()
+            stream.close()
+            sys.stdout.write("\r" + " " * 75 + "\r")
+            sys.stdout.flush()
+
+        if not frames or len(frames) < 10:
             return ""
 
         audio = np.concatenate(frames, axis=0)
@@ -75,10 +142,18 @@ class Interaction:
         if path_wav.startswith("__TEXT__:"):
             return path_wav.replace("__TEXT__:", "").strip()
 
+        print(f"{Fore.LIGHTBLACK_EX}🔄 Transcrevendo fala (Whisper)...{Style.RESET_ALL}", end="\r", flush=True)
+
         try:
             whisper = config.get_whisper()
-            segments, _ = whisper.transcribe(path_wav, language=config.WHISPER_LANG)
+            segments, _ = whisper.transcribe(
+                path_wav,
+                language=config.WHISPER_LANG,
+                vad_filter=True,
+            )
             text = " ".join(seg.text.strip() for seg in segments)
+            sys.stdout.write(" " * 60 + "\r")
+            sys.stdout.flush()
             return text.strip()
         except Exception as e:
             print(f"{Fore.RED}Erro na transcrição: {e}{Style.RESET_ALL}")
@@ -118,7 +193,6 @@ class Interaction:
         tool_calls = message.get("tool_calls")
         content = message.get("content", "").strip()
 
-        # Verifica se o modelo chamou tools nativas ou retornou JSON de tool no content
         executed_any_tool = False
 
         if tool_calls:
@@ -138,7 +212,6 @@ class Interaction:
                 executed_any_tool = True
 
         elif "{" in content and "}" in content:
-            # Fallback para modelos que imprimem JSON na resposta
             try:
                 m = re.search(r"\{.*\}", content, re.DOTALL)
                 if m:
@@ -157,7 +230,6 @@ class Interaction:
             except Exception:
                 pass
 
-        # Se executou ferramenta, pede ao modelo a fala final para o usuário
         if executed_any_tool:
             try:
                 second_payload = {
@@ -191,7 +263,6 @@ class Interaction:
         cava_cfg = str(config.BASE_DIR / "cava_voice.conf")
 
         try:
-            # Sintetiza com Piper
             p_cmd = [config.PIPER_BIN, "--model", config.PIPER_VOICE, "--output_file", temp_wav]
             subprocess.run(
                 p_cmd,
@@ -201,7 +272,6 @@ class Interaction:
                 check=True,
             )
 
-            # Inicia o CAVA para transmitir as ondas da voz no terminal
             cava_cmd = [config.CAVA_BIN]
             if os.path.exists(cava_cfg):
                 cava_cmd.extend(["-p", cava_cfg])
@@ -212,7 +282,6 @@ class Interaction:
             except Exception:
                 cava_proc = None
 
-            # Toca o áudio com PipeWire / PulseAudio
             play_cmd = [config.AUDIO_PLAYER, temp_wav]
             subprocess.run(
                 play_cmd,
@@ -221,7 +290,6 @@ class Interaction:
                 check=True,
             )
 
-            # Aguarda breve decaimento do som e finaliza o CAVA
             time.sleep(0.15)
             if cava_proc and cava_proc.poll() is None:
                 cava_proc.terminate()
@@ -233,7 +301,6 @@ class Interaction:
         except Exception as e:
             print(f"{Fore.RED}[Aviso áudio/cava: {e}]{Style.RESET_ALL}")
         finally:
-            # Restaura cursor do terminal e cores
             sys.stdout.write("\033[?25h\033[0m\n")
             sys.stdout.flush()
             if os.path.exists(temp_wav):
