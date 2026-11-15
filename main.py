@@ -322,7 +322,9 @@ def main() -> None:
             if handle_commands(user_text):
                 continue
 
-            print(f"\n{Fore.LIGHTGREEN_EX}👤 Você:{Style.RESET_ALL} {user_text}")
+            # Exibe a transcrição apenas quando a entrada não foi digitada diretamente no prompt do terminal
+            if not (isinstance(audio_or_text, str) and audio_or_text.startswith("__TEXT_PROMPTED__:")):
+                print(f"\n{Fore.LIGHTGREEN_EX}👤 Você:{Style.RESET_ALL} {user_text}")
 
             if user_text.lower().strip() in ("sair", "encerrar", "tchau", "fechar", "exit", "quit"):
                 Interaction.talk("Até logo! Tenha um ótimo dia.")

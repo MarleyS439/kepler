@@ -48,12 +48,12 @@ class Interaction:
         """
         # Se a escuta de microfone estiver desativada (Modo Texto ou Híbrido)
         if not config.LISTEN_ENABLED:
-            print(f"\n{Fore.GREEN}👤 Você (digite): {Style.RESET_ALL}", end="", flush=True)
+            print(f"\n{Fore.LIGHTGREEN_EX}👤 Você: {Style.RESET_ALL}", end="", flush=True)
             try:
                 line = input().strip()
-                return f"__TEXT__:{line}" if line else ""
+                return f"__TEXT_PROMPTED__:{line}" if line else ""
             except (EOFError, KeyboardInterrupt):
-                return "__TEXT__:sair"
+                return "__TEXT_PROMPTED__:sair"
 
         # Modo Voz: escuta dinâmica do microfone
         frames: List[np.ndarray] = []
@@ -78,9 +78,9 @@ class Interaction:
             stream.start()
         except Exception as e:
             print(f"{Fore.RED}Aviso do microfone: {e}. Alternando para entrada de teclado.{Style.RESET_ALL}")
-            print(f"{Fore.YELLOW}Digite sua mensagem:{Style.RESET_ALL} ", end="", flush=True)
+            print(f"{Fore.LIGHTGREEN_EX}👤 Você: {Style.RESET_ALL}", end="", flush=True)
             typed = input().strip()
-            return f"__TEXT__:{typed}"
+            return f"__TEXT_PROMPTED__:{typed}"
 
         # Calibra ruído ambiente nos primeiros 200ms
         time.sleep(0.20)
@@ -173,10 +173,10 @@ class Interaction:
             return ""
 
         if isinstance(audio, str):
-            if audio.startswith("__TEXT__:"):
-                return audio.replace("__TEXT__:", "").strip()
-            if not audio:
-                return ""
+            for prefix in ("__TEXT_PROMPTED__:", "__TEXT__:"):
+                if audio.startswith(prefix):
+                    return audio[len(prefix):].strip()
+            return audio.strip()
 
         if isinstance(audio, np.ndarray):
             audio = audio.flatten()
