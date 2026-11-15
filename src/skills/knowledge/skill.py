@@ -112,6 +112,20 @@ class KnowledgeSkill(Skill):
         ".rst", ".sh", ".bash", ".zsh", ".tex", ".env", ".yaml", ".yml"
     }
 
+    # Guardrails de Memória e Segurança
+    MAX_FILE_SIZE = 2 * 1024 * 1024       # 2 MB por arquivo individual
+    MAX_FILES_PER_STUDY = 150              # Limite de arquivos por sessão de estudo
+    MAX_TOTAL_CHUNKS = 2500                # Limite máximo de trechos em memória (~2 MB de RAM)
+    MAX_WALK_DEPTH = 5                     # Profundidade máxima de pastas
+    FORBIDDEN_ROOTS = {
+        "/", "/etc", "/usr", "/boot", "/bin", "/sbin", "/lib", "/lib64",
+        "/var", "/sys", "/proc", "/dev", "/opt", "/run", "/tmp"
+    }
+    IGNORED_DIRS = {
+        ".git", ".venv", "venv", "node_modules", "__pycache__", ".cache",
+        ".local", "build", "dist", "target", ".idea", ".vscode"
+    }
+
     def __init__(self):
         self.index = BM25Index()
         self.sources = {}
@@ -184,26 +198,64 @@ class KnowledgeSkill(Skill):
         return f"Ação '{action}' não reconhecida na skill de conhecimento. Use 'study', 'query', 'list' ou 'clear'."
 
     def _study_directory(self, raw_path: str) -> str:
+        import psutil
+
+        # 1. Guardrail de Memória RAM disponível do sistema
+        avail_ram_mb = psutil.virtual_memory().available // (1024 * 1024)
+        if avail_ram_mb < 350:
+            return f"🛡️ Bloqueio de Memória: O sistema possui apenas {avail_ram_mb} MB de RAM livre. Operação de estudo cancelada para evitar OOM."
+
         p = Path(raw_path).expanduser().resolve()
         if not p.exists():
             return f"Erro: O diretório {raw_path} não foi encontrado."
         if not p.is_dir():
             return f"Erro: {raw_path} é um arquivo, não um diretório. Indique a pasta onde estão os arquivos de estudo."
 
+        # 2. Guardrail de Diretórios Críticos / Raiz
+        if str(p) in self.FORBIDDEN_ROOTS or p == Path.home():
+            return (
+                f"🛡️ Bloqueio de Segurança: Não é permitido estudar diretórios de sistema ou a raiz completa do usuário ({p}). "
+                f"Por favor, indique uma pasta específica de estudos (ex: '~/Downloads/estudos')."
+            )
+
         found_files = []
-        for root, _, files in os.walk(p):
+        for root, dirs, files in os.walk(p, followlinks=False):
+            # Filtra pastas indesejadas e evita descer em loops
+            dirs[:] = [d for d in dirs if d not in self.IGNORED_DIRS and not d.startswith(".")]
+
+            # Verifica limite de profundidade
+            rel_depth = len(Path(root).relative_to(p).parts)
+            if rel_depth >= self.MAX_WALK_DEPTH:
+                dirs.clear()
+                continue
+
             for file in files:
+                if len(found_files) >= self.MAX_FILES_PER_STUDY:
+                    break
                 fpath = Path(root) / file
                 if fpath.suffix.lower() in self.SUPPORTED_EXTS and not file.startswith("."):
-                    found_files.append(fpath)
+                    # Checagem de tamanho de arquivo individual
+                    try:
+                        if fpath.stat().st_size <= self.MAX_FILE_SIZE:
+                            found_files.append(fpath)
+                    except OSError:
+                        pass
+
+            if len(found_files) >= self.MAX_FILES_PER_STUDY:
+                break
 
         if not found_files:
-            return f"Nenhum documento com extensão suportada ({', '.join(sorted(self.SUPPORTED_EXTS))}) foi encontrado em {p.name}."
+            return f"Nenhum documento válido ou dentro do limite seguro (até 2MB) foi encontrado em {p.name}."
 
         new_chunks = []
         indexed_files = []
+        limit_reached = False
 
         for fpath in found_files:
+            if len(new_chunks) >= self.MAX_TOTAL_CHUNKS:
+                limit_reached = True
+                break
+
             try:
                 text = self._extract_text(fpath)
                 if not text or len(text.strip()) < 10:
@@ -213,6 +265,9 @@ class KnowledgeSkill(Skill):
                 rel_path = str(fpath.relative_to(p)) if fpath.is_relative_to(p) else fpath.name
 
                 for idx, ch in enumerate(chunks):
+                    if len(new_chunks) >= self.MAX_TOTAL_CHUNKS:
+                        limit_reached = True
+                        break
                     new_chunks.append({
                         "file": str(fpath),
                         "rel_file": rel_path,
@@ -241,15 +296,20 @@ class KnowledgeSkill(Skill):
         all_chunks = []
         for src in self.sources.values():
             all_chunks.extend(src.get("chunks", []))
+            if len(all_chunks) >= self.MAX_TOTAL_CHUNKS:
+                all_chunks = all_chunks[:self.MAX_TOTAL_CHUNKS]
+                break
 
         self.index.build(all_chunks)
         self._save_to_disk()
+
+        aviso_limite = f"\n⚠️ [Proteção de Memória]: Limite máximo seguro atingido ({len(new_chunks)} trechos)." if limit_reached else ""
 
         return (
             f"✅ Diretório estudado com sucesso: '{p.name}' ({p})\n"
             f"- Arquivos indexados: {len(indexed_files)}\n"
             f"- Trechos de conhecimento gerados: {len(new_chunks)}\n"
-            f"- Amostra de arquivos estudados: {', '.join(indexed_files[:8])}\n"
+            f"- Amostra de arquivos estudados: {', '.join(indexed_files[:8])}{aviso_limite}\n"
             f"Agora você pode fazer perguntas sobre os temas desses documentos!"
         )
 

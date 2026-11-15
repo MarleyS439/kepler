@@ -242,6 +242,12 @@ class DocumentSkill(Skill):
         value: Optional[str] = None,
         row_data: Optional[str] = None,
     ) -> str:
+        # Guardrail de Segurança: apenas pastas do usuário ou /tmp
+        p_str = str(path.resolve())
+        home_str = str(Path.home().resolve())
+        if not (p_str.startswith(home_str) or p_str.startswith("/tmp")):
+            return f"🛡️ Bloqueio de Segurança: Não é permitido criar ou editar planilhas fora da sua pasta de usuário ({path})."
+
         try:
             import openpyxl
 

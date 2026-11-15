@@ -1,9 +1,22 @@
 import os
 from pathlib import Path
+from typing import Tuple
 from skills.base import Skill
 
 
 class FileSystemSkill(Skill):
+    # Guardrails de Segurança de Arquivos
+    MAX_WRITE_SIZE = 5 * 1024 * 1024  # 5 MB máximo por escrita
+    PROTECTED_SYSTEM_DIRS = {
+        "/", "/etc", "/usr", "/boot", "/bin", "/sbin", "/lib", "/lib64",
+        "/var", "/sys", "/proc", "/dev", "/opt", "/root", "/run"
+    }
+    PROTECTED_USER_FILES = {
+        ".bashrc", ".bash_profile", ".bash_login", ".profile",
+        ".zshrc", ".zshenv", ".pam_environment", "authorized_keys"
+    }
+    PROTECTED_USER_DIRS = {".ssh", ".gnupg"}
+
     @property
     def name(self) -> str:
         return "filesystem"
@@ -89,11 +102,45 @@ class FileSystemSkill(Skill):
 
         elif action == "write":
             content = kwargs.get("content", "")
+
+            # Validação com Guardrails de Segurança
+            safe, reason = self._is_safe_write_path(p, content)
+            if not safe:
+                return f"🛡️ Bloqueio de Segurança: A gravação foi impedida ({reason})."
+
             try:
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(content, encoding="utf-8")
-                return f"Arquivo {p.name} gravado com sucesso."
+                return f"Arquivo {p.name} gravado com sucesso em {p.parent}."
             except Exception as e:
                 return f"Erro ao gravar arquivo {raw_path}: {e}"
 
         return "Ação de arquivos não reconhecida."
+
+    def _is_safe_write_path(self, p: Path, content: str) -> Tuple[bool, str]:
+        p_str = str(p.resolve())
+        home_str = str(Path.home().resolve())
+        tmp_str = "/tmp"
+
+        # 1. Impede gravação fora do diretório do usuário ou /tmp
+        if not (p_str.startswith(home_str) or p_str.startswith(tmp_str)):
+            return False, f"Tentativa de gravação fora da pasta do usuário ou /tmp ({p})"
+
+        # 2. Impede gravação em diretórios de sistema
+        for sys_dir in self.PROTECTED_SYSTEM_DIRS:
+            if sys_dir != "/" and p_str.startswith(sys_dir):
+                return False, f"O diretório '{sys_dir}' é reservado ao sistema operacional"
+
+        # 3. Impede modificação de arquivos de inicialização de shell e chaves
+        if p.name in self.PROTECTED_USER_FILES:
+            return False, f"O arquivo '{p.name}' é um arquivo crítico de configuração do usuário"
+
+        for part in p.parts:
+            if part in self.PROTECTED_USER_DIRS:
+                return False, f"Acesso de escrita bloqueado na pasta de segurança '{part}'"
+
+        # 4. Limite de tamanho de escrita
+        if len(content.encode("utf-8")) > self.MAX_WRITE_SIZE:
+            return False, f"Conteúdo excede o limite seguro de escrita (máximo 5 MB)"
+
+        return True, ""
