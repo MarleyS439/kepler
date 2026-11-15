@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 .idea/
 *.wav
+.voice_assistant*
+
