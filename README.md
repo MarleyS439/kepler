@@ -47,6 +47,8 @@ Durante a conversa, basta digitar ou falar:
 * `/hibrido` -> Digita pelo teclado e escuta a resposta falada.
 * `/offline` -> Desativa conexões de rede em tempo real.
 * `/online` -> Reativa ferramentas de internet (pesquisa e clima).
+* `/compact` -> Compacta o histórico resumindo fatos essenciais e liberando até 80% dos tokens.
+* `/limpar` -> Zera o histórico e o contexto da conversa.
 * `/ajuda` -> Exibe a lista de comandos e skills.
 
 ---

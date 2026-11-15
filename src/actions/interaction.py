@@ -15,7 +15,7 @@ import sounddevice as sd
 from colorama import Fore, Style
 
 from config import config
-from memory.memory import HISTORY, trim_history
+from memory.memory import HISTORY, compact_history, get_history_token_estimate, trim_history
 from skills.registry import registry
 
 
@@ -243,14 +243,16 @@ class Interaction:
                 sec_resp = requests.post(config.OLLAMA_URL, json=second_payload, timeout=90)
                 final_content = sec_resp.json().get("message", {}).get("content", "").strip()
                 HISTORY.append({"role": "assistant", "content": final_content})
-                trim_history(12)
+                if len(HISTORY) >= 12 or get_history_token_estimate() > 2500:
+                    compact_history()
                 return final_content
             except Exception as e:
-                trim_history(12)
+                trim_history(10)
                 return f"Ação executada com sucesso. (Erro na resposta falada: {e})"
 
         HISTORY.append({"role": "assistant", "content": content})
-        trim_history(12)
+        if len(HISTORY) >= 12 or get_history_token_estimate() > 2500:
+            compact_history()
         return content
 
     @staticmethod

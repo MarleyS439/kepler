@@ -84,6 +84,8 @@ def print_banner():
   {Fore.YELLOW}/hibrido{Style.RESET_ALL}  -> Alterna para digitar e ouvir a resposta falada
   {Fore.YELLOW}/offline{Style.RESET_ALL}  -> Desativa conexões de rede (100% offline)
   {Fore.YELLOW}/online{Style.RESET_ALL}   -> Reativa ferramentas de internet
+  {Fore.YELLOW}/compact{Style.RESET_ALL}  -> Compacta histórico resumindo fatos essenciais
+  {Fore.YELLOW}/limpar{Style.RESET_ALL}   -> Zera o histórico e o contexto
   {Fore.YELLOW}/ajuda{Style.RESET_ALL}    -> Mostra as skills e comandos
   {Fore.YELLOW}sair{Style.RESET_ALL}      -> Encerra o assistente
 {Fore.CYAN}========================================================================{Style.RESET_ALL}
@@ -117,6 +119,21 @@ def handle_commands(user_text: str) -> bool:
     elif cmd in ("/online", "modo online", "desativar modo offline"):
         msg = config.set_offline_mode(False)
         print(f"\n{Fore.GREEN}🌐 {msg}{Style.RESET_ALL}")
+        return True
+
+    elif cmd in ("/compact", "/compactar", "compactar contexto"):
+        from memory.memory import compact_history, get_history_token_estimate
+        tokens_before = get_history_token_estimate()
+        ok, res = compact_history()
+        if ok:
+            tokens_after = get_history_token_estimate()
+            savings = max(0, tokens_before - tokens_after)
+            pct = int((savings / max(1, tokens_before)) * 100)
+            print(f"\n{Fore.GREEN}📦 Contexto compactado com sucesso!{Style.RESET_ALL}")
+            print(f"{Fore.LIGHTBLACK_EX}   Tokens antes: ~{tokens_before} | Depois: ~{tokens_after} (Economia de ~{pct}% / {savings} tokens){Style.RESET_ALL}")
+            print(f"{Fore.CYAN}   Resumo preservado:\n{Style.RESET_ALL}{res}")
+        else:
+            print(f"\n{Fore.YELLOW}ℹ️ {res}{Style.RESET_ALL}")
         return True
 
     elif cmd in ("/limpar", "/clear", "/reset", "limpar conversa"):
