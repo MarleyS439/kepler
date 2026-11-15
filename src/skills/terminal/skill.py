@@ -52,9 +52,14 @@ class TerminalSkill(Skill):
         Descrição da ferramenta para o LLM.
 
         Returns:
-            str: Resumo funcional para status, data/hora e volume.
+            str: Resumo funcional para diagnóstico, processos, serviços systemd, telemetria e volume.
         """
-        return "Consulta informações do sistema (data/hora, memória RAM, CPU, disco, bateria) e ajusta volume de áudio."
+        return (
+            "Diagnostica o computador no Linux (Arch/CachyOS): verifica uso de RAM, CPU, disco e bateria ('status'), "
+            "faz diagnóstico completo ('diagnose'), lista os processos que mais consomem memória e CPU ('processes'), "
+            "verifica o estado de serviços do sistema como mariadb, docker, ollama ('service') via systemctl, "
+            "consulta data/hora ('datetime') e ajusta volume de áudio ('volume')."
+        )
 
     @property
     def parameters(self) -> dict:
@@ -62,15 +67,23 @@ class TerminalSkill(Skill):
         Schema dos parâmetros aceitos pela ferramenta.
 
         Returns:
-            dict: Parâmetros suportados (action, volume_param, command).
+            dict: Parâmetros suportados (action, service_name, volume_param, command).
         """
         return {
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["status", "datetime", "volume", "exec"],
-                    "description": "'status' (estatísticas do pc), 'datetime' (data e hora), 'volume' (ajustar/consultar volume) ou 'exec'.",
+                    "enum": ["status", "diagnose", "processes", "service", "datetime", "volume", "exec"],
+                    "description": (
+                        "Ação: 'diagnose' (diagnóstico completo do PC), 'processes' (quais apps consomem mais RAM e CPU), "
+                        "'service' (verifica se um serviço systemd está ativo, ex: mariadb, docker, ollama), "
+                        "'status' (telemetria rápida), 'datetime' (data/hora), 'volume' (áudio) ou 'exec' (shell seguro)."
+                    ),
+                },
+                "service_name": {
+                    "type": "string",
+                    "description": "Nome do serviço systemd para consultar com action='service' (ex: 'mariadb', 'docker', 'ollama', 'bluetooth').",
                 },
                 "volume_param": {
                     "type": "string",
@@ -78,7 +91,7 @@ class TerminalSkill(Skill):
                 },
                 "command": {
                     "type": "string",
-                    "description": "Comando de shell a executar quando a ação for 'exec'.",
+                    "description": "Comando de shell seguro a executar quando a ação for 'exec'.",
                 },
             },
             "required": ["action"],
@@ -101,6 +114,96 @@ class TerminalSkill(Skill):
             dias = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
             dia_sem = dias[agora.weekday()]
             return f"Hoje é {dia_sem}, {agora.strftime('%d/%m/%Y')} e agora são {agora.strftime('%H:%M')}."
+
+        elif action == "processes":
+            # Coleta processos e ordena pelos maiores consumidores de RAM e CPU
+            procs = []
+            for p in psutil.process_iter(['pid', 'name', 'memory_percent', 'cpu_percent', 'memory_info']):
+                try:
+                    info = p.info
+                    rss_mb = (info.get('memory_info').rss // (1024 * 1024)) if info.get('memory_info') else 0
+                    procs.append({
+                        'pid': info.get('pid'),
+                        'name': info.get('name'),
+                        'ram_mb': rss_mb,
+                        'ram_pct': round(info.get('memory_percent') or 0, 1),
+                        'cpu_pct': round(info.get('cpu_percent') or 0, 1),
+                    })
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+
+            top_ram = sorted(procs, key=lambda x: x['ram_mb'], reverse=True)[:5]
+            top_cpu = sorted(procs, key=lambda x: x['cpu_pct'], reverse=True)[:5]
+
+            lines = ["🔍 Processos com Maior Consumo no Sistema:"]
+            lines.append("\n📈 Top 5 Consumidores de Memória RAM:")
+            for p in top_ram:
+                lines.append(f"  • {p['name']} (PID {p['pid']}): {p['ram_mb']} MB ({p['ram_pct']}% da RAM)")
+
+            lines.append("\n⚡ Top 5 Consumidores de CPU:")
+            for p in top_cpu:
+                lines.append(f"  • {p['name']} (PID {p['pid']}): {p['cpu_pct']}% CPU")
+
+            return "\n".join(lines)
+
+        elif action == "service":
+            svc = kwargs.get("service_name") or kwargs.get("command") or ""
+            svc = svc.strip().replace("service ", "").replace("systemctl ", "").replace("status ", "").replace(".service", "")
+            if not svc:
+                return "Erro: Especifique o nome do serviço a ser verificado (ex: 'mariadb', 'docker', 'ollama')."
+
+            try:
+                # Verifica status oficial via systemd no Arch/CachyOS
+                check_active = subprocess.run(["systemctl", "is-active", svc], capture_output=True, text=True)
+                is_active = check_active.stdout.strip()
+
+                status_cmd = subprocess.run(["systemctl", "status", svc, "--lines=4", "--no-pager"], capture_output=True, text=True)
+                summary = status_cmd.stdout.strip() or status_cmd.stderr.strip()
+
+                state_desc = "🟢 EM EXECUÇÃO (Ativo)" if is_active == "active" else f"🔴 PARADO ou INATIVO ({is_active})"
+                return (
+                    f"Status do Serviço '{svc}' no Linux (systemd):\n"
+                    f"• Estado: {state_desc}\n"
+                    f"• Detalhes do serviço:\n{summary}"
+                )
+            except Exception as e:
+                return f"Erro ao consultar serviço '{svc}': {e}"
+
+        elif action == "diagnose":
+            cpu = psutil.cpu_percent(interval=0.5)
+            mem = psutil.virtual_memory()
+            swap = psutil.swap_memory()
+            disk_root = psutil.disk_usage("/")
+            battery = psutil.sensors_battery()
+            boot_time = datetime.fromtimestamp(psutil.boot_time()).strftime("%d/%m/%Y às %H:%M:%S")
+
+            lines = [
+                "🩺 Diagnóstico Geral do Computador (CachyOS/Linux):",
+                f"• Processador (CPU): {cpu:.1f}% de uso em 8 threads",
+                f"• Memória RAM: {mem.used / (1024**3):.1f} GB usados de {mem.total / (1024**3):.1f} GB ({mem.percent}%) [Disponível: {mem.available / (1024**3):.1f} GB]",
+                f"• Memória Swap: {swap.used / (1024**3):.1f} GB de {swap.total / (1024**3):.1f} GB ({swap.percent}%)",
+                f"• Disco Raiz (/): {disk_root.free / (1024**3):.1f} GB livres de {disk_root.total / (1024**3):.1f} GB ({disk_root.percent}% ocupado)",
+                f"• Sistema Ligado desde: {boot_time}",
+            ]
+            if battery:
+                status_bateria = "carregando na tomada" if battery.power_plugged else "operando na bateria"
+                lines.append(f"• Bateria: {battery.percent:.0f}% ({status_bateria})")
+
+            # Adiciona os 3 maiores consumidores de RAM
+            try:
+                procs = []
+                for p in psutil.process_iter(['name', 'memory_info']):
+                    try:
+                        procs.append((p.info['name'], p.info['memory_info'].rss // (1024 * 1024)))
+                    except Exception:
+                        pass
+                procs.sort(key=lambda x: x[1], reverse=True)
+                top_3 = [f"{name} ({mb} MB)" for name, mb in procs[:3]]
+                lines.append(f"• Maiores consumidores de RAM agora: {', '.join(top_3)}")
+            except Exception:
+                pass
+
+            return "\n".join(lines)
 
         elif action == "status":
             cpu = psutil.cpu_percent(interval=0.5)

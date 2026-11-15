@@ -334,19 +334,25 @@ class VisionSkill(Skill):
             return f"Erro ao converter imagem '{img_path.name}' para processamento."
 
         try:
-            # Executa com keep_alive: 0 para liberar a RAM imediatamente após a resposta
-            payload = {
+            # Executa com keep_alive: 0 via chat API para liberar a RAM imediatamente após a resposta
+            chat_payload = {
                 "model": vlm_model,
-                "prompt": effective_prompt,
-                "images": [b64_img],
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": effective_prompt,
+                        "images": [b64_img],
+                    }
+                ],
                 "stream": False,
                 "keep_alive": 0,
             }
-            resp = requests.post("http://localhost:11434/api/generate", json=payload, timeout=60)
+            resp = requests.post("http://localhost:11434/api/chat", json=chat_payload, timeout=60)
             if resp.status_code == 200:
-                answer = resp.json().get("response", "").strip()
-                return f"{resolve_info}Análise Visual ({vlm_model}) de '{img_path.name}':\n{answer}"
-        except Exception as e:
+                answer = resp.json().get("message", {}).get("content", "").strip()
+                if answer:
+                    return f"{resolve_info}Análise Visual ({vlm_model}) de '{img_path.name}':\n{answer}"
+        except Exception:
             pass
 
         # Em caso de falha no modelo visual, faz fallback para OCR
