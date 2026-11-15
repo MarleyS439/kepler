@@ -47,9 +47,32 @@ AUDIO_PLAYER = shutil.which("pw-play") or shutil.which("paplay") or shutil.which
 # Cava
 CAVA_BIN = shutil.which("cava") or "cava"
 
+# Modalidades de Interação (Voz vs Texto)
+SPEAK_ENABLED = True    # Se True, sintetiza áudio e usa o CAVA; se False, apenas exibe texto
+LISTEN_ENABLED = True   # Se True, ouve o microfone; se False, entrada via teclado
+
+
+def set_mode(mode: str) -> str:
+    global SPEAK_ENABLED, LISTEN_ENABLED
+    mode = mode.lower().strip()
+    if mode in ("texto", "text", "2", "silent"):
+        SPEAK_ENABLED = False
+        LISTEN_ENABLED = False
+        return "Modo TEXTO ativado (digitação e respostas em texto sem áudio)."
+    elif mode in ("voz", "voice", "1"):
+        SPEAK_ENABLED = True
+        LISTEN_ENABLED = True
+        return "Modo VOZ ativado (microfone ativo e respostas faladas com CAVA)."
+    elif mode in ("hibrido", "hybrid", "3"):
+        SPEAK_ENABLED = True
+        LISTEN_ENABLED = False
+        return "Modo HÍBRIDO ativado (digitação no teclado e respostas faladas com CAVA)."
+    return "Modo não reconhecido. Use 'voz', 'texto' ou 'hibrido'."
+
+
 # Prompt do Sistema
-SYSTEM_PROMPT = """Você é um assistente de voz pessoal e inteligente chamado Jarvis que roda localmente no Linux (CachyOS/Arch).
-Você conversa em português de forma natural, amigável, concisa e direta, pois suas respostas serão sintetizadas em voz alta.
+SYSTEM_PROMPT = """Você é um assistente pessoal e inteligente chamado Jarvis que roda localmente no Linux (CachyOS/Arch).
+Você conversa em português de forma natural, amigável, concisa e direta.
 
 Você possui ferramentas (skills) para interagir com o sistema e com a internet:
 - 'browser': pesquisa na web e acessa páginas via Chromium headless.
@@ -60,5 +83,5 @@ Você possui ferramentas (skills) para interagir com o sistema e com a internet:
 - 'memory': salva e consulta lembretes e anotações.
 
 Quando o usuário pedir algo que exija uma dessas ações, use a ferramenta adequada.
-Após executar a ferramenta, responda ao usuário de maneira falada resumindo os resultados de forma clara.
+Após executar a ferramenta, responda ao usuário resumindo os resultados de forma clara.
 """

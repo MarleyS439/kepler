@@ -1,21 +1,39 @@
-# 🎙️ Assistente de Voz Local (IA + CAVA)
+# 🎙️ Assistente Local Inteligente (IA + CAVA + Chromium)
 
-Assistente de inteligência artificial executado localmente no terminal com visualização de ondas sonoras em tempo real via **CAVA**, síntese de voz natural via **Piper**, transcrição via **Whisper** e navegação na web via **Chromium Headless**.
+Assistente de inteligência artificial executado localmente no terminal com visualização de ondas sonoras em tempo real via **CAVA**, síntese de voz natural via **Piper**, transcrição via **Whisper**, navegação na web via **Chromium Headless** e **Modo Texto Silencioso**.
 
 ---
 
 ## 🚀 Como Executar
 
-### 1. Diretamente no terminal atual:
-```bash
-cd ~/Downloads/voice-assistant
-./run.sh
-```
+### 1. No terminal atual:
+* **Modo padrão (Voz + CAVA):**
+  ```bash
+  cd ~/Downloads/voice-assistant
+  ./run.sh
+  ```
+* **Modo Texto Silencioso (Digitação no teclado, sem áudio):**
+  ```bash
+  ./run.sh --text
+  ```
+* **Modo Híbrido (Digitação no teclado, respostas faladas com CAVA):**
+  ```bash
+  ./run.sh --hybrid
+  ```
 
 ### 2. Em uma janela dedicada no Konsole:
 ```bash
 ~/Downloads/voice-assistant/start_terminal.sh
 ```
+
+---
+
+## 🔀 Alternância de Modalidade em Tempo Real
+Durante a conversa, basta digitar ou falar:
+* `/texto` -> Silencia a voz e passa a responder apenas em texto.
+* `/voz` -> Reativa o microfone e as respostas faladas com CAVA.
+* `/hibrido` -> Digita pelo teclado e escuta a resposta falada.
+* `/ajuda` -> Exibe a lista de comandos e skills.
 
 ---
 
@@ -33,4 +51,4 @@ cd ~/Downloads/voice-assistant
 ---
 
 ## 🌊 Visualizador de Ondas Sonoras (CAVA)
-Sempre que o assistente sintetiza a fala (via Piper TTS), o **CAVA** é ativado automaticamente na janela do terminal para projetar as ondas e frequências da voz em tempo real. Ao término da fala, o cursor e o terminal são restaurados imediatamente.
+Sempre que o assistente sintetiza a fala no modo de voz, o **CAVA** é ativado automaticamente na janela do terminal para projetar as ondas e frequências da voz em tempo real. Ao término da fala, o cursor e o terminal são restaurados imediatamente.

@@ -23,19 +23,26 @@ class Interaction:
     @staticmethod
     def record() -> str:
         """
-        Escuta o microfone ativamente e em tempo real.
-        - Grava de forma imediata (não precisa apertar Enter para começar a falar).
-        - Exibe um indicador visual (VU meter) da intensidade da voz no terminal.
-        - Para automaticamente após ~1.4 segundos de silêncio após a fala.
-        - Permite pressionar ENTER para finalizar a fala manualmente a qualquer momento.
-        - Permite digitar o comando diretamente pelo teclado.
+        Captura a entrada do usuário de acordo com o modo atual:
+        - Modo Texto: digitação direta via teclado.
+        - Modo Voz: microfone ativo em tempo real com indicador visual VU e detecção de silêncio.
         """
+        # Se a escuta de microfone estiver desativada (Modo Texto ou Híbrido)
+        if not config.LISTEN_ENABLED:
+            print(f"\n{Fore.GREEN}👤 Você (digite): {Style.RESET_ALL}", end="", flush=True)
+            try:
+                line = input().strip()
+                return f"__TEXT__:{line}" if line else ""
+            except (EOFError, KeyboardInterrupt):
+                return "__TEXT__:sair"
+
+        # Modo Voz: escuta dinâmica do microfone
         frames = []
 
         def callback(indata, frame_count, time_info, status):
             frames.append(indata.copy())
 
-        print(f"\n{Fore.CYAN}🎙️  Microfone ativo — pode falar agora!{Style.RESET_ALL} {Fore.LIGHTBLACK_EX}([Enter] finaliza fala | ou digite seu comando){Style.RESET_ALL}")
+        print(f"\n{Fore.CYAN}🎙️  Microfone ativo — pode falar agora!{Style.RESET_ALL} {Fore.LIGHTBLACK_EX}([Enter] conclui fala | ou digite seu comando){Style.RESET_ALL}")
 
         try:
             stream = sd.InputStream(
@@ -47,12 +54,12 @@ class Interaction:
             )
             stream.start()
         except Exception as e:
-            print(f"{Fore.RED}Aviso de inicialização do microfone: {e}. Usando teclado.{Style.RESET_ALL}")
+            print(f"{Fore.RED}Aviso do microfone: {e}. Alternando para entrada de teclado.{Style.RESET_ALL}")
             print(f"{Fore.YELLOW}Digite sua mensagem:{Style.RESET_ALL} ", end="", flush=True)
             typed = input().strip()
             return f"__TEXT__:{typed}"
 
-        # 1. Calibra o ruído ambiente nos primeiros 250ms
+        # Calibra ruído ambiente nos primeiros 250ms
         time.sleep(0.25)
         recent = frames[-4:] if len(frames) >= 4 else frames
         if recent:
@@ -61,16 +68,15 @@ class Interaction:
             baseline = 5000
 
         speech_threshold = max(3500, int(baseline * 1.30))
-        silence_threshold = max(2500, int(baseline * 1.15))
 
         has_spoken = False
         silence_start = None
         start_time = time.time()
-        max_duration = 30.0  # Limite máximo de segurança
+        max_duration = 30.0
 
         try:
             while True:
-                # 1. Verifica se o usuário digitou algo ou pressionou Enter no teclado
+                # Verifica entrada por teclado
                 r, _, _ = select.select([sys.stdin], [], [], 0.04)
                 if r:
                     line = sys.stdin.readline().strip()
@@ -79,15 +85,13 @@ class Interaction:
                         stream.close()
                         return f"__TEXT__:{line}"
                     else:
-                        # Enter pressionado: conclui a gravação na hora
                         break
 
-                # 2. Analisa o último frame gravado
+                # Analisa áudio
                 if frames:
                     last_chunk = frames[-1]
                     rms = int(np.sqrt(np.mean(last_chunk.astype(float) ** 2)))
 
-                    # Barra visual de nível sonoro
                     bars_count = min(18, max(0, int((rms - (baseline * 0.8)) / max(200, baseline * 0.1))))
                     meter = "█" * bars_count + "░" * (18 - bars_count)
 
@@ -102,15 +106,12 @@ class Interaction:
                                 silence_start = time.time()
                             status_str = f"{Fore.YELLOW}⏱ Silêncio detectado...{Style.RESET_ALL}"
 
-                    # Atualiza o VU meter na mesma linha
                     sys.stdout.write(f"\r  Nível de voz: [{Fore.CYAN}{meter}{Style.RESET_ALL}] {status_str}   ")
                     sys.stdout.flush()
 
-                    # 3. Se falou e ficou em silêncio por 1.4s, encerra automaticamente
                     if has_spoken and silence_start and (time.time() - silence_start >= 1.4):
                         break
 
-                # 4. Timeout máximo de segurança (30s)
                 if time.time() - start_time > max_duration:
                     break
 
@@ -252,12 +253,19 @@ class Interaction:
     @staticmethod
     def talk(text: str):
         """
-        Sintetiza a voz via Piper e toca o áudio no terminal com CAVA exibindo as ondas da voz.
+        Apresenta a resposta do assistente:
+        - Sempre exibe o texto no terminal.
+        - Se SPEAK_ENABLED for True: sintetiza voz com Piper e exibe ondas sonoras com CAVA.
+        - Se SPEAK_ENABLED for False (Modo Texto): responde silenciosamente apenas no terminal.
         """
         if not text:
             return
 
         print(f"\n{Fore.CYAN}🤖 Assistente:{Style.RESET_ALL} {text}\n")
+
+        # Se o modo de fala estiver desativado, apenas encerra aqui
+        if not config.SPEAK_ENABLED:
+            return
 
         temp_wav = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
         cava_cfg = str(config.BASE_DIR / "cava_voice.conf")
