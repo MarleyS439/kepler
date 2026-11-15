@@ -1,22 +1,52 @@
+"""
+Skill de Memória Persistente e Lembretes do Usuário.
+
+Permite salvar notas rápidas, compromissos e lembretes em arquivo local (~/.voice_assistant_notes.txt),
+listá-los com carimbo de data/hora ou limpar todo o histórico de notas.
+"""
+
 from datetime import datetime
 import os
 from pathlib import Path
+from typing import Any
 from skills.base import Skill
 
-NOTES_FILE = Path.home() / ".voice_assistant_notes.txt"
+NOTES_FILE: Path = Path.home() / ".voice_assistant_notes.txt"
 
 
 class MemorySkill(Skill):
+    """
+    Gerenciador de anotações persistentes no sistema de arquivos do usuário.
+    """
+
     @property
     def name(self) -> str:
+        """
+        Identificador único da ferramenta.
+
+        Returns:
+            str: 'memory'
+        """
         return "memory"
 
     @property
     def description(self) -> str:
+        """
+        Descrição da ferramenta para o LLM.
+
+        Returns:
+            str: Resumo funcional para adição, listagem e limpeza de notas.
+        """
         return "Gerencia anotações, lembretes e memória do usuário."
 
     @property
     def parameters(self) -> dict:
+        """
+        Schema dos parâmetros aceitos pela ferramenta.
+
+        Returns:
+            dict: Parâmetros suportados (action, note).
+        """
         return {
             "type": "object",
             "properties": {
@@ -33,7 +63,16 @@ class MemorySkill(Skill):
             "required": ["action"],
         }
 
-    def execute(self, **kwargs) -> str:
+    def execute(self, **kwargs: Any) -> str:
+        """
+        Executa a ação solicitada sobre as anotações.
+
+        Args:
+            **kwargs: Dicionário contendo 'action' e opcionalmente 'note'.
+
+        Returns:
+            str: Mensagem de confirmação ou listagem das notas existentes.
+        """
         action = kwargs.get("action", "list")
 
         if action == "add":

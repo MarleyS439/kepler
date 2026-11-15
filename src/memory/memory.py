@@ -1,25 +1,42 @@
-from typing import Tuple
+"""
+Módulo de Gerenciamento de Memória e Histórico de Conversação.
+
+Controla a lista de mensagens ativas (HISTORY), fornece estimativa heurística de tokens,
+trunca mensagens antigas e executa compactação semântica (/compact) chamando o Ollama
+para sumarizar diálogos em tópicos e liberar a janela de contexto.
+"""
+
+from typing import Dict, List, Tuple
 from config import config
 
-HISTORY = [
+# Histórico global da sessão
+HISTORY: List[Dict[str, str]] = [
     {
         "role": "system",
-        "content": config.SYSTEM_PROMPT
+        "content": config.SYSTEM_PROMPT,
     }
 ]
 
 
-def reset_history():
+def reset_history() -> None:
+    """
+    Restaura o histórico de mensagens para o estado inicial contendo apenas o System Prompt ativo.
+    """
     global HISTORY
     HISTORY.clear()
     HISTORY.append({
         "role": "system",
-        "content": config.SYSTEM_PROMPT
+        "content": config.SYSTEM_PROMPT,
     })
 
 
-def trim_history(max_messages: int = 10):
-    """Mantém o prompt do sistema e trunca mensagens antigas para economizar tokens e RAM."""
+def trim_history(max_messages: int = 10) -> None:
+    """
+    Trunca mensagens intermediárias preservando o system prompt e as mensagens mais recentes.
+
+    Args:
+        max_messages: Número máximo de mensagens recentes a manter.
+    """
     global HISTORY
     if len(HISTORY) > max_messages + 1:
         system_msg = HISTORY[0]
@@ -30,12 +47,25 @@ def trim_history(max_messages: int = 10):
 
 
 def estimate_tokens(text: str) -> int:
-    """Estimativa rápida de tokens (~4 caracteres por token em português/código)."""
+    """
+    Realiza uma estimativa heurística de contagem de tokens (~4 caracteres por token).
+
+    Args:
+        text: Texto para estimar a quantidade de tokens.
+
+    Returns:
+        int: Quantidade estimada de tokens.
+    """
     return len(text) // 4
 
 
 def get_history_token_estimate() -> int:
-    """Calcula a estimativa total de tokens no histórico atual."""
+    """
+    Calcula a soma estimada de tokens de todas as mensagens presentes no histórico atual.
+
+    Returns:
+        int: Total estimado de tokens.
+    """
     total = 0
     for msg in HISTORY:
         total += estimate_tokens(msg.get("content", ""))
@@ -44,11 +74,13 @@ def get_history_token_estimate() -> int:
 
 def compact_history() -> Tuple[bool, str]:
     """
-    Compacta o histórico da conversa usando o próprio modelo local (Ollama).
-    Resume mensagens intermediárias em tópicos essenciais e preserva:
-    1. O prompt do sistema base.
-    2. O resumo condensado da conversa anterior.
-    3. As mensagens mais recentes (último turno).
+    Executa a compactação semântica do histórico da conversa através do modelo Ollama.
+
+    Substitui mensagens intermediárias por um resumo estruturado de tópicos factuais,
+    preservando o prompt de sistema e os turnos mais recentes.
+
+    Returns:
+        Tuple[bool, str]: (Sucesso da operação, Resumo produzido ou mensagem informativa).
     """
     global HISTORY
     import requests
@@ -86,10 +118,10 @@ def compact_history() -> Tuple[bool, str]:
             "model": config.OLLAMA_MODEL,
             "messages": [
                 {"role": "system", "content": "Você resume diálogos de forma concisa e factual em tópicos objetivos."},
-                {"role": "user", "content": summary_prompt}
+                {"role": "user", "content": summary_prompt},
             ],
             "stream": False,
-            "options": {"temperature": 0.2, "num_ctx": 2048}
+            "options": {"temperature": 0.2, "num_ctx": 2048},
         }
         resp = requests.post(config.OLLAMA_URL, json=payload, timeout=25)
         summary_text = resp.json().get("message", {}).get("content", "").strip()
@@ -98,16 +130,16 @@ def compact_history() -> Tuple[bool, str]:
             system_msg = HISTORY[0]
             context_summary_msg = {
                 "role": "system",
-                "content": f"[Resumo do contexto anterior da conversa]:\n{summary_text}"
+                "content": f"[RESUMO DO CONTEXTO ANTERIOR]:\n{summary_text}",
             }
             HISTORY.clear()
             HISTORY.append(system_msg)
             HISTORY.append(context_summary_msg)
             HISTORY.extend(recent_messages)
             return True, summary_text
+        else:
+            trim_history(6)
+            return True, "Histórico reduzido por truncamento estruturado."
     except Exception as e:
-        # Fallback de segurança: se a compactação falhar, usa trim
-        trim_history(10)
-        return False, f"Falha ao gerar resumo pelo modelo ({e}). Histórico foi podado."
-
-    return False, "Não foi possível compactar o histórico."
+        trim_history(6)
+        return False, f"Falha na sintetização de resumo ({e}); histórico podado por segurança."

@@ -1,19 +1,44 @@
+"""
+Skill de Navegação Web e Motores de Busca com Chromium Headless.
+
+Realiza buscas na internet através de múltiplos motores (Bing, DuckDuckGo, Yahoo e Google)
+com fallback automático, e visita páginas web renderizando seu DOM via Chromium Headless
+para extração de texto limpo e leitura de conteúdos completos.
+"""
+
 import json
 import re
 import subprocess
 import urllib.parse
+from typing import Any, Dict, List, Optional
 import requests
 from bs4 import BeautifulSoup
 from skills.base import Skill
 
 
 class BrowserSkill(Skill):
+    """
+    Controlador de pesquisa e navegação na internet para o assistente.
+    """
+
     @property
     def name(self) -> str:
+        """
+        Identificador único da ferramenta.
+
+        Returns:
+            str: 'browser'
+        """
         return "browser"
 
     @property
     def description(self) -> str:
+        """
+        Descrição da ferramenta para o LLM.
+
+        Returns:
+            str: Resumo funcional para busca na web e visita a URLs via Chromium.
+        """
         return (
             "Pesquisa e navega na internet via Chromium headless e múltiplos motores de busca "
             "(Bing, Google, DuckDuckGo, Yahoo). Permite buscar qualquer assunto ou visitar URLs diretamente."
@@ -21,6 +46,12 @@ class BrowserSkill(Skill):
 
     @property
     def parameters(self) -> dict:
+        """
+        Schema dos parâmetros aceitos pela ferramenta.
+
+        Returns:
+            dict: Schema com action ('search', 'visit'), query, url, engine e lang.
+        """
         return {
             "type": "object",
             "properties": {
@@ -52,15 +83,30 @@ class BrowserSkill(Skill):
         }
 
     def _clean_query(self, query: str) -> str:
-        """Limpa parâmetros espúrios que o LLM ou o usuário possam ter colado no query (ex: a=como fazer...)."""
+        """
+        Limpa parâmetros espúrios ou prefixos que o LLM ou usuário possam colar (ex: a=como fazer...).
+
+        Args:
+            query: Termo bruto da busca.
+
+        Returns:
+            str: Termo sanitizado sem prefixos indevidos.
+        """
         if not query:
             return ""
-        # Remove prefixos como 'a=', 'q=', 'search=', etc.
         query = re.sub(r"^(?:a|q|query|search|termo)\s*=\s*", "", query, flags=re.IGNORECASE)
-        # Remove pontuações desnecessárias no início ou fim
         return query.strip().strip("'\"")
 
-    def execute(self, **kwargs) -> str:
+    def execute(self, **kwargs: Any) -> str:
+        """
+        Executa pesquisa ou visita a uma página web.
+
+        Args:
+            **kwargs: Dicionário contendo 'action', 'query', 'url', 'engine' ou 'lang'.
+
+        Returns:
+            str: Resultados formatados da pesquisa ou texto extraído da URL.
+        """
         action = kwargs.get("action", "search")
         if action == "visit" or kwargs.get("url"):
             url = kwargs.get("url") or kwargs.get("query")
@@ -73,7 +119,15 @@ class BrowserSkill(Skill):
             return self._multi_search(query, engine=engine, lang=lang)
 
     def _visit_url(self, url: str) -> str:
-        """Visita qualquer URL usando Chromium Headless e extrai o texto do DOM."""
+        """
+        Visita qualquer URL utilizando o Chromium Headless e extrai o texto do DOM.
+
+        Args:
+            url: Endereço completo da página a visitar.
+
+        Returns:
+            str: Título e conteúdo textual filtrado da página.
+        """
         if not url:
             return "Erro: Nenhuma URL fornecida."
         if not url.startswith("http://") and not url.startswith("https://"):
@@ -111,13 +165,23 @@ class BrowserSkill(Skill):
             return f"Erro ao acessar {url}: {e}"
 
     def _multi_search(self, query: str, engine: str = "auto", lang: str = "pt") -> str:
+        """
+        Executa pesquisa com fallback automático entre múltiplos motores de busca.
+
+        Args:
+            query: Termo a pesquisar.
+            engine: Motor específico ('bing', 'yahoo', 'duckduckgo', 'google', 'auto').
+            lang: Código de idioma ('pt' ou 'en').
+
+        Returns:
+            str: Lista formatada com os melhores resultados encontrados.
+        """
         if not query:
             return "Erro: Nenhum termo de busca fornecido."
 
-        results = []
+        results: List[Dict[str, str]] = []
         engine_used = ""
 
-        # Mapeia tentativa de motores
         if engine == "bing":
             results = self._search_bing(query, lang)
             engine_used = "Bing"
@@ -131,10 +195,9 @@ class BrowserSkill(Skill):
             results = self._search_duckduckgo(query, lang)
             engine_used = "DuckDuckGo"
         else:
-            # Modo AUTO: DuckDuckGo em primeiro (mais assertivo para frases naturais/receitas/notícias), seguido de Bing, Yahoo e Google
             for eng_name, eng_func in [
-                ("DuckDuckGo", self._search_duckduckgo),
                 ("Bing", self._search_bing),
+                ("DuckDuckGo", self._search_duckduckgo),
                 ("Yahoo", self._search_yahoo),
                 ("Google", self._search_google),
             ]:
@@ -160,8 +223,33 @@ class BrowserSkill(Skill):
 
         return "\n".join(formatted)
 
-    def _search_duckduckgo(self, query: str, lang: str = "pt") -> list:
-        """Busca no DuckDuckGo via parsing HTML direto (ultra-rápido, sem dependências ou bloqueios)."""
+    def _search_bing(self, query: str, lang: str = "pt") -> List[Dict[str, str]]:
+        """Busca resultados via Bing Search."""
+        lang_param = "pt-br" if lang == "pt" else "en-us"
+        url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(query)}&setlang={lang_param}"
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7" if lang == "pt" else "en-US,en;q=0.9",
+        }
+        r = requests.get(url, headers=headers, timeout=8)
+        if r.status_code != 200:
+            return []
+
+        soup = BeautifulSoup(r.text, "html.parser")
+        items = []
+        for li in soup.select("li.b_algo"):
+            h2 = li.select_one("h2")
+            p = li.select_one(".b_caption p") or li.select_one("p")
+            a = h2.find("a") if h2 else None
+            if h2:
+                title = h2.get_text(strip=True)
+                snippet = p.get_text(strip=True) if p else ""
+                link = a.get("href") if a else ""
+                items.append({"title": title, "snippet": snippet, "url": link})
+        return items
+
+    def _search_duckduckgo(self, query: str, lang: str = "pt") -> List[Dict[str, str]]:
+        """Busca no DuckDuckGo via parsing HTML direto."""
         url = f"https://html.duckduckgo.com/html/?q={urllib.parse.quote_plus(query)}"
         headers = {
             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0",
@@ -191,35 +279,12 @@ class BrowserSkill(Skill):
         except Exception:
             return []
 
-    def _search_bing(self, query: str, lang: str = "pt") -> list:
-        lang_param = "pt-br" if lang == "pt" else "en-us"
-        url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(query)}&setlang={lang_param}"
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-            "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7" if lang == "pt" else "en-US,en;q=0.9",
-        }
-        r = requests.get(url, headers=headers, timeout=8)
-        if r.status_code != 200:
-            return []
-
-        soup = BeautifulSoup(r.text, "html.parser")
-        items = []
-        for li in soup.select("li.b_algo"):
-            h2 = li.select_one("h2")
-            p = li.select_one(".b_caption p") or li.select_one("p")
-            a = h2.find("a") if h2 else None
-            if h2:
-                title = h2.get_text(strip=True)
-                snippet = p.get_text(strip=True) if p else ""
-                link = a.get("href") if a else ""
-                items.append({"title": title, "snippet": snippet, "url": link})
-        return items
-
-    def _search_yahoo(self, query: str, lang: str = "pt") -> list:
+    def _search_yahoo(self, query: str, lang: str = "pt") -> List[Dict[str, str]]:
+        """Busca resultados via Yahoo Search."""
         base = "https://br.search.yahoo.com/search" if lang == "pt" else "https://search.yahoo.com/search"
         url = f"{base}?p={urllib.parse.quote_plus(query)}"
         headers = {
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
             "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7" if lang == "pt" else "en-US,en;q=0.9",
         }
         r = requests.get(url, headers=headers, timeout=8)
@@ -239,30 +304,12 @@ class BrowserSkill(Skill):
                 items.append({"title": title, "snippet": snippet, "url": link})
         return items
 
-    def _search_duckduckgo(self, query: str, lang: str = "pt") -> list:
-        try:
-            try:
-                from ddgs import DDGS
-            except ImportError:
-                from duckduckgo_search import DDGS
-            with DDGS() as ddgs:
-                region = "br-pt" if lang == "pt" else "us-en"
-                res = list(ddgs.text(query, region=region, max_results=5))
-                return [{"title": r.get("title", ""), "snippet": r.get("body", ""), "url": r.get("href", "")} for r in res]
-        except Exception:
-            # Fallback para Instant Answer API
-            api_url = f"https://api.duckduckgo.com/?q={urllib.parse.quote_plus(query)}&format=json&no_html=1"
-            resp = requests.get(api_url, timeout=6).json()
-            abstract = resp.get("AbstractText", "")
-            if abstract:
-                return [{"title": query, "snippet": abstract, "url": resp.get("AbstractURL", "")}]
-            return []
-
-    def _search_google(self, query: str, lang: str = "pt") -> list:
+    def _search_google(self, query: str, lang: str = "pt") -> List[Dict[str, str]]:
+        """Busca básica de fallback via Google Search."""
         hl = "pt-BR" if lang == "pt" else "en"
         url = f"https://www.google.com/search?q={urllib.parse.quote_plus(query)}&hl={hl}"
         headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
             "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7" if lang == "pt" else "en-US,en;q=0.9",
         }
         try:

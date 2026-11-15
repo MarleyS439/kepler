@@ -1,7 +1,16 @@
+"""
+Skill de Consulta Meteorológica e Clima em Tempo Real.
+
+Utiliza a API pública do Open-Meteo combinada com o serviço de geocodificação Nominatim
+(OpenStreetMap) para trazer temperatura, sensação térmica, umidade, vento e condições climáticas.
+"""
+
+from typing import Any, Dict
 import requests
 from skills.base import Skill
 
-WMO_CODES = {
+# Mapeamento oficial dos códigos WMO de condição meteorológica
+WMO_CODES: Dict[int, str] = {
     0: "Céu limpo",
     1: "Predominantemente limpo",
     2: "Parcialmente nublado",
@@ -25,16 +34,38 @@ WMO_CODES = {
 
 
 class WeatherSkill(Skill):
+    """
+    Controlador de consultas de previsão do tempo e telemetria climática.
+    """
+
     @property
     def name(self) -> str:
+        """
+        Identificador único da ferramenta.
+
+        Returns:
+            str: 'weather'
+        """
         return "weather"
 
     @property
     def description(self) -> str:
+        """
+        Descrição da ferramenta para o LLM.
+
+        Returns:
+            str: Resumo funcional para consulta de tempo e clima de cidades.
+        """
         return "Consulta a previsão do tempo e condições meteorológicas atuais para qualquer cidade ou localidade."
 
     @property
     def parameters(self) -> dict:
+        """
+        Schema dos parâmetros aceitos pela ferramenta.
+
+        Returns:
+            dict: Schema com o campo obrigatório 'city'.
+        """
         return {
             "type": "object",
             "properties": {
@@ -46,7 +77,16 @@ class WeatherSkill(Skill):
             "required": ["city"],
         }
 
-    def execute(self, **kwargs) -> str:
+    def execute(self, **kwargs: Any) -> str:
+        """
+        Executa a busca de clima via coordenadas geográficas e API do Open-Meteo.
+
+        Args:
+            **kwargs: Dicionário contendo a chave 'city'.
+
+        Returns:
+            str: Texto formatado com as condições atuais ou mensagem de falha.
+        """
         city = kwargs.get("city", "São Paulo")
         try:
             # Obtém coordenadas da cidade via Nominatim
@@ -68,21 +108,24 @@ class WeatherSkill(Skill):
                 "latitude": lat,
                 "longitude": lon,
                 "current": "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m",
+                "timezone": "auto",
             }
-            m_resp = requests.get(meteo_url, params=m_params, timeout=10).json()
-            curr = m_resp.get("current", {})
+            m_resp = requests.get(meteo_url, params=m_params, timeout=10)
+            current = m_resp.json().get("current", {})
 
-            temp = curr.get("temperature_2m")
-            sens = curr.get("apparent_temperature")
-            hum = curr.get("relative_humidity_2m")
-            w_code = curr.get("weather_code", 0)
-            cond = WMO_CODES.get(w_code, "Tempo instável")
-            wind = curr.get("wind_speed_10m")
+            temp = current.get("temperature_2m", "N/A")
+            apparent = current.get("apparent_temperature", "N/A")
+            humidity = current.get("relative_humidity_2m", "N/A")
+            wind = current.get("wind_speed_10m", "N/A")
+            code = current.get("weather_code", 0)
+            condition = WMO_CODES.get(code, "Condição desconhecida")
 
             return (
-                f"Clima atual em {display_name}: {cond}. "
-                f"Temperatura: {temp}°C (sensação térmica de {sens}°C). "
-                f"Umidade: {hum}%. Vento: {wind} km/h."
+                f"Clima atual em {display_name}: {condition}. "
+                f"Temperatura: {temp}°C (sensação térmica de {apparent}°C). "
+                f"Umidade: {humidity}%. Vento: {wind} km/h."
             )
+        except requests.exceptions.RequestException as e:
+            return f"Erro ao consultar clima: Falha de conexão ({e})."
         except Exception as e:
-            return f"Erro ao consultar previsão do tempo para {city}: {e}"
+            return f"Erro ao processar dados meteorológicos: {e}"

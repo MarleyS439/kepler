@@ -1,3 +1,11 @@
+"""
+Módulo de Interação de Entrada, Saída, Transcrição e Síntese de Voz.
+
+Contém a classe principal Interaction, responsável pela captura de áudio via microfone,
+detecção de silêncio e nível de voz, transcrição rápida via Faster-Whisper,
+chamada com Function Calling ao Ollama e síntese de voz neural via Piper TTS + CAVA.
+"""
+
 import json
 import os
 import re
@@ -6,8 +14,8 @@ import subprocess
 import sys
 import tempfile
 import time
-import wave
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Union
 
 import numpy as np
 import requests
@@ -20,12 +28,23 @@ from skills.registry import registry
 
 
 class Interaction:
+    """
+    Controlador de ciclo de interação do assistente local.
+    Gerencia gravação de áudio, transcrição STT, raciocínio LLM com tools e síntese TTS.
+    """
+
     @staticmethod
-    def record() -> str:
+    def record() -> Optional[Union[str, np.ndarray]]:
         """
-        Captura a entrada do usuário de acordo com o modo atual:
-        - Modo Texto: digitação direta via teclado.
-        - Modo Voz: microfone ativo em tempo real com indicador visual VU e detecção de silêncio.
+        Captura a entrada do usuário de acordo com o modo atual de operação.
+
+        - Modo Texto ou Híbrido: leitura direta do teclado via stdin.
+        - Modo Voz: microfone ativo em tempo real com calibração de ruído ambiente,
+          VU status dinâmico e detecção de silêncio para encerramento automático.
+
+        Returns:
+            Optional[Union[str, np.ndarray]]: Buffer de áudio 1D float32 capturado pelo microfone,
+            ou string com prefixo '__TEXT__:' se digitado no teclado, ou None se áudio nulo/vazio.
         """
         # Se a escuta de microfone estiver desativada (Modo Texto ou Híbrido)
         if not config.LISTEN_ENABLED:
@@ -37,12 +56,16 @@ class Interaction:
                 return "__TEXT__:sair"
 
         # Modo Voz: escuta dinâmica do microfone
-        frames = []
+        frames: List[np.ndarray] = []
 
-        def callback(indata, frame_count, time_info, status):
+        def callback(indata: np.ndarray, frame_count: int, time_info: Any, status: Any) -> None:
+            """Callback de bufferização contínua do sounddevice."""
             frames.append(indata.copy())
 
-        print(f"\n{Fore.CYAN}🎙️  Microfone ativo — pode falar agora!{Style.RESET_ALL} {Fore.LIGHTBLACK_EX}([Enter] conclui fala | ou digite seu comando){Style.RESET_ALL}")
+        print(
+            f"\n{Fore.CYAN}🎙️  Microfone ativo — pode falar agora!{Style.RESET_ALL} "
+            f"{Fore.LIGHTBLACK_EX}([Enter] conclui fala | ou digite seu comando){Style.RESET_ALL}"
+        )
 
         try:
             stream = sd.InputStream(
@@ -71,7 +94,7 @@ class Interaction:
         speech_threshold = max(500, int(baseline * 1.35))
 
         has_spoken = False
-        silence_start = None
+        silence_start: Optional[float] = None
         start_time = time.time()
         max_duration = 30.0
 
@@ -129,12 +152,22 @@ class Interaction:
             return None
 
         audio_int16 = np.concatenate(frames, axis=0)
-        # Converte para float32 1D no padrão aceito diretamente pelo Whisper (sem passar por bibliotecas externas de decodificação)
+        # Converte para float32 1D no padrão aceito diretamente pelo Whisper
         audio_float32 = audio_int16.astype(np.float32).flatten() / 32768.0
         return audio_float32
 
     @staticmethod
-    def transcribe(audio_input=None, path_wav=None) -> str:
+    def transcribe(audio_input: Optional[Union[str, np.ndarray]] = None, path_wav: Optional[str] = None) -> str:
+        """
+        Transcreve um bloco de áudio ou repassa texto direto.
+
+        Args:
+            audio_input: Vetor NumPy 1D com o áudio, ou string de texto direto ('__TEXT__:conteudo').
+            path_wav: Caminho de arquivo WAV alternativo (legado).
+
+        Returns:
+            str: Texto resultante decodificado pelo Faster-Whisper ou texto inserido via teclado.
+        """
         audio = audio_input if audio_input is not None else path_wav
         if audio is None:
             return ""
@@ -170,7 +203,16 @@ class Interaction:
 
     @staticmethod
     def ask(text: str) -> str:
-        """Envia mensagem ao Ollama, processa chamadas de ferramentas e retorna a resposta final."""
+        """
+        Envia a mensagem ao modelo Ollama com Function Calling, executa as ferramentas solicitadas
+        e sintetiza a resposta final estruturada.
+
+        Args:
+            text: Mensagem ou pergunta do usuário.
+
+        Returns:
+            str: Resposta final gerada pelo assistente.
+        """
         HISTORY.append({"role": "user", "content": text})
 
         payload = {
@@ -311,12 +353,18 @@ class Interaction:
         return content
 
     @staticmethod
-    def talk(text: str):
+    def talk(text: str) -> None:
         """
-        Apresenta a resposta do assistente:
-        - Sempre exibe o texto no terminal.
-        - Se SPEAK_ENABLED for True: sintetiza voz com Piper e exibe ondas sonoras com CAVA.
-        - Se SPEAK_ENABLED for False (Modo Texto): responde silenciosamente apenas no terminal.
+        Apresenta a resposta do assistente ao usuário.
+
+        - Sempre imprime o texto formatado no terminal.
+        - Se SPEAK_ENABLED for True: sintetiza áudio usando Piper TTS e sincroniza
+          com a visualização espectral em tempo real do CAVA. Permite cancelamento
+          imediato ao pressionar qualquer tecla ou [Enter].
+        - Se SPEAK_ENABLED for False (Modo Texto): saída puramente silenciosa no terminal.
+
+        Args:
+            text: Conteúdo textual da resposta a ser apresentada ou falada.
         """
         if not text:
             return
@@ -373,7 +421,6 @@ class Interaction:
                         sys.stdin.readline()
                         break
             except KeyboardInterrupt:
-                # Interrupção graciosa via Ctrl+C durante a fala
                 pass
             finally:
                 if play_proc and play_proc.poll() is None:

@@ -1,3 +1,11 @@
+"""
+Skill de Processamento de Documentos e Planilhas (PDF e Excel/CSV).
+
+Permite ao assistente ler e extrair texto de arquivos PDF (.pdf) via pypdf ou pdftotext,
+ler planilhas Excel (.xlsx, .xls) e CSV (.csv), bem como atualizar células ou acrescentar
+linhas em planilhas existentes (.xlsx).
+"""
+
 import csv
 import json
 import os
@@ -9,12 +17,28 @@ from skills.base import Skill
 
 
 class DocumentSkill(Skill):
+    """
+    Controlador para leitura e manipulação de arquivos PDF e planilhas eletrônicas.
+    """
+
     @property
     def name(self) -> str:
+        """
+        Identificador único da ferramenta.
+
+        Returns:
+            str: 'document'
+        """
         return "document"
 
     @property
     def description(self) -> str:
+        """
+        Descrição da ferramenta para o LLM.
+
+        Returns:
+            str: Resumo funcional para leitura de PDF e leitura/edição de Excel e CSV.
+        """
         return (
             "Manipula e lê documentos locais: lê e extrai texto de arquivos PDF (.pdf), "
             "e lê ou edita planilhas eletrônicas Excel (.xlsx, .xls, .csv)."
@@ -22,6 +46,12 @@ class DocumentSkill(Skill):
 
     @property
     def parameters(self) -> dict:
+        """
+        Schema dos parâmetros aceitos pela ferramenta.
+
+        Returns:
+            dict: Schema com action ('read_pdf', 'read_excel', 'edit_excel'), path e opções específicas.
+        """
         return {
             "type": "object",
             "properties": {
@@ -73,7 +103,16 @@ class DocumentSkill(Skill):
             "required": ["action", "path"],
         }
 
-    def execute(self, **kwargs) -> str:
+    def execute(self, **kwargs: Any) -> str:
+        """
+        Executa a operação de leitura ou edição documental.
+
+        Args:
+            **kwargs: Dicionário contendo os parâmetros validados.
+
+        Returns:
+            str: Conteúdo textual extraído ou confirmação da edição.
+        """
         action = kwargs.get("action", "")
         raw_path = kwargs.get("path", "")
         if not raw_path:
@@ -100,16 +139,24 @@ class DocumentSkill(Skill):
 
         return f"Erro: Ação de documento '{action}' não reconhecida. Use 'read_pdf', 'read_excel' ou 'edit_excel'."
 
-    # -------------------------------------------------------------
-    # PDF
-    # -------------------------------------------------------------
     def _read_pdf(self, path: Path, page: Optional[int] = None, max_pages: int = 5) -> str:
+        """
+        Extrai texto de um arquivo PDF utilizando pypdf ou o utilitário do sistema pdftotext.
+
+        Args:
+            path: Caminho do arquivo PDF.
+            page: Página específica para extração (1-indexada).
+            max_pages: Limite máximo de páginas a ler.
+
+        Returns:
+            str: Texto consolidado das páginas extraídas.
+        """
         if not path.exists():
             return f"Erro: Arquivo PDF não encontrado: {path}"
         if not path.is_file():
             return f"Erro: O caminho {path} não é um arquivo."
 
-        extracted_text = []
+        extracted_text: List[str] = []
         total_pages = 0
 
         # Tentativa primária: pypdf
@@ -136,104 +183,90 @@ class DocumentSkill(Skill):
                 if p_clean:
                     extracted_text.append(f"--- Página {i+1} ---\n{p_clean}")
 
-        except Exception as e:
+        except Exception:
             # Fallback para utilitário pdftotext do sistema Linux
-            pdftotext = shutil.which("pdftotext")
-            if pdftotext:
+            if shutil.which("pdftotext"):
                 try:
-                    cmd = [pdftotext, "-f", "1", "-l", str(max_pages), str(path), "-"]
+                    cmd = ["pdftotext"]
+                    if page is not None:
+                        cmd.extend(["-f", str(page), "-l", str(page)])
+                    else:
+                        cmd.extend(["-l", str(max_pages)])
+                    cmd.extend([str(path), "-"])
                     res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
                     if res.returncode == 0 and res.stdout.strip():
-                        return f"Documento PDF: {path.name} (via pdftotext):\n\n{res.stdout[:3000]}"
+                        return f"Documento PDF: {path.name} (extraído via pdftotext)\n\n{res.stdout.strip()[:3500]}"
                 except Exception:
                     pass
-            return f"Erro ao ler PDF '{path.name}': {e}"
+            return f"Erro ao ler PDF '{path.name}': Instale o pacote python 'pypdf' ou a ferramenta de sistema 'poppler'."
 
         if not extracted_text:
-            # Tenta pdftotext se pypdf não achou texto (ex: fontes especiais)
-            pdftotext = shutil.which("pdftotext")
-            if pdftotext:
-                try:
-                    cmd = [pdftotext, "-f", "1", "-l", str(max_pages), str(path), "-"]
-                    res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
-                    if res.returncode == 0 and res.stdout.strip():
-                        return f"Documento PDF: {path.name} (via pdftotext):\n\n{res.stdout[:3000]}"
-                except Exception:
-                    pass
-            return f"Não foi possível extrair texto legível de '{path.name}' (pode ser uma imagem digitalizada)."
+            return f"Nenhum texto legível foi extraído do PDF '{path.name}'. O documento pode conter apenas imagens escaneadas."
 
-        joined = "\n\n".join(extracted_text)
-        if len(joined) > 3500:
-            joined = joined[:3500] + "\n... [Texto truncado para limites de resposta]"
+        header = f"Documento PDF: {path.name} (Visualizando {len(extracted_text)} de {total_pages} páginas):\n\n"
+        full = header + "\n\n".join(extracted_text)
+        if len(full) > 4000:
+            full = full[:4000] + "\n\n... [conteúdo truncado para economizar tokens]"
+        return full
 
-        header = f"Documento PDF: {path.name} (Total de páginas: {total_pages} | Lidas: {min(total_pages, max_pages)})\n\n"
-        return header + joined
-
-    # -------------------------------------------------------------
-    # EXCEL: LEITURA
-    # -------------------------------------------------------------
     def _read_excel(self, path: Path, sheet: Optional[str] = None, max_rows: int = 35) -> str:
+        """
+        Lê e formata dados tabulares de planilhas Excel (.xlsx, .xls) ou CSV.
+
+        Args:
+            path: Caminho da planilha ou CSV.
+            sheet: Nome da aba (opcional).
+            max_rows: Limite de linhas a carregar.
+
+        Returns:
+            str: Tabela textual formatada.
+        """
         if not path.exists():
-            return f"Erro: Arquivo não encontrado: {path}"
+            return f"Erro: Arquivo de planilha não encontrado: {path}"
 
-        suffix = path.suffix.lower()
+        ext = path.suffix.lower()
 
-        # CSV / TSV
-        if suffix in [".csv", ".tsv"]:
+        # Arquivos CSV
+        if ext == ".csv":
             try:
-                delimiter = "\t" if suffix == ".tsv" else ","
-                with open(path, mode="r", encoding="utf-8", errors="replace") as f:
-                    reader = csv.reader(f, delimiter=delimiter)
-                    rows = []
-                    for i, r in enumerate(reader):
-                        if i >= max_rows:
+                rows: List[List[str]] = []
+                with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                    reader = csv.reader(f)
+                    for idx, r in enumerate(reader):
+                        if idx >= max_rows:
                             break
-                        rows.append(" | ".join(str(c).strip() for c in r))
-                return f"Planilha CSV: {path.name} (Exibindo até {len(rows)} linhas):\n" + "\n".join(rows)
+                        rows.append(r)
+                if not rows:
+                    return f"A planilha CSV '{path.name}' está vazia."
+                return self._format_table(f"Planilha CSV: {path.name}", rows)
             except Exception as e:
                 return f"Erro ao ler CSV '{path.name}': {e}"
 
-        # XLSX / XLS
+        # Arquivos Excel (.xlsx, .xls)
         try:
             import openpyxl
-
             wb = openpyxl.load_workbook(str(path), data_only=True)
-            sheet_names = wb.sheetnames
-
-            if sheet and sheet in sheet_names:
-                ws = wb[sheet]
-                sheet_used = sheet
-            else:
-                ws = wb.active
-                sheet_used = ws.title
+            active_sheet = wb[sheet] if sheet and sheet in wb.sheetnames else wb.active
 
             rows = []
-            for row in ws.iter_rows(values_only=True):
-                # Pula linhas totalmente vazias
-                if not any(row):
-                    continue
-                row_str = " | ".join("" if cell is None else str(cell) for cell in row)
-                rows.append(row_str)
-                if len(rows) >= max_rows:
+            for r_idx, row in enumerate(active_sheet.iter_rows(values_only=True)):
+                if r_idx >= max_rows:
                     break
+                row_str = [str(c) if c is not None else "" for c in row]
+                if any(row_str):
+                    rows.append(row_str)
 
             if not rows:
-                return f"A planilha '{path.name}' (aba '{sheet_used}') está vazia."
+                return f"A aba '{active_sheet.title}' da planilha '{path.name}' está vazia."
 
-            info = [
-                f"Planilha Excel: {path.name}",
-                f"Aba ativa: '{sheet_used}' (Abas disponíveis: {', '.join(sheet_names)})",
-                f"Total de linhas exibidas: {len(rows)}\n",
-            ]
-            info.extend(rows)
-            return "\n".join(info)
+            sheets_info = f"(Abas disponíveis: {', '.join(wb.sheetnames)})"
+            return self._format_table(f"Planilha Excel: {path.name} | Aba: {active_sheet.title} {sheets_info}", rows)
 
+        except ImportError:
+            return "Erro: O pacote 'openpyxl' é necessário para ler arquivos Excel (.xlsx). Instale com: pip install openpyxl"
         except Exception as e:
             return f"Erro ao ler planilha Excel '{path.name}': {e}"
 
-    # -------------------------------------------------------------
-    # EXCEL: EDIÇÃO
-    # -------------------------------------------------------------
     def _edit_excel(
         self,
         path: Path,
@@ -242,97 +275,78 @@ class DocumentSkill(Skill):
         value: Optional[str] = None,
         row_data: Optional[str] = None,
     ) -> str:
-        # Guardrail de Segurança: apenas pastas do usuário ou /tmp
-        p_str = str(path.resolve())
-        home_str = str(Path.home().resolve())
-        if not (p_str.startswith(home_str) or p_str.startswith("/tmp")):
-            return f"🛡️ Bloqueio de Segurança: Não é permitido criar ou editar planilhas fora da sua pasta de usuário ({path})."
+        """
+        Edita uma célula ou adiciona uma nova linha em planilha Excel (.xlsx).
+
+        Args:
+            path: Caminho da planilha.
+            sheet: Nome da aba.
+            cell: Coordenada da célula (ex: 'B2').
+            value: Valor a atribuir na célula.
+            row_data: Dados da nova linha (separados por vírgula ou JSON array).
+
+        Returns:
+            str: Confirmação da alteração ou mensagem de erro.
+        """
+        if not path.suffix.lower() == ".xlsx":
+            return "Edição direta no momento é suportada apenas em arquivos Excel .xlsx."
 
         try:
             import openpyxl
-
-            # Carrega ou cria novo arquivo
-            is_new = not path.exists()
-            if is_new:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                wb = openpyxl.Workbook()
-                ws = wb.active
-                if sheet:
-                    ws.title = sheet
-            else:
+            if path.exists():
                 wb = openpyxl.load_workbook(str(path))
-                if sheet:
-                    if sheet in wb.sheetnames:
-                        ws = wb[sheet]
-                    else:
-                        ws = wb.create_sheet(title=sheet)
-                else:
-                    ws = wb.active
+            else:
+                wb = openpyxl.Workbook()
+
+            ws = wb[sheet] if sheet and sheet in wb.sheetnames else wb.active
 
             changes = []
+            if cell and value is not None:
+                ws[cell.upper()] = value
+                changes.append(f"Célula {cell.upper()} alterada para '{value}'")
 
-            # 1. Modificar célula específica
-            if cell:
-                # Converte tipos básicos se aplicável
-                parsed_val = self._parse_cell_value(value)
-                ws[cell] = parsed_val
-                changes.append(f"Célula {cell} definida para '{parsed_val}'")
-
-            # 2. Adicionar nova linha
             if row_data:
-                parsed_row = self._parse_row_data(row_data)
+                parsed_row: List[Any] = []
+                if row_data.strip().startswith("[") and row_data.strip().endswith("]"):
+                    try:
+                        parsed_row = json.loads(row_data)
+                    except Exception:
+                        parsed_row = [x.strip() for x in row_data.split(",")]
+                else:
+                    parsed_row = [x.strip() for x in row_data.split(",")]
+
                 ws.append(parsed_row)
-                changes.append(f"Linha adicionada: {parsed_row}")
+                changes.append(f"Nova linha adicionada com {len(parsed_row)} coluna(s): {parsed_row}")
 
             if not changes:
-                return "Aviso: Nenhuma alteração especificada (forneça 'cell' e 'value', ou 'row_data')."
+                return "Nenhuma alteração informada. Forneça 'cell' e 'value' ou 'row_data'."
 
             wb.save(str(path))
-            action_desc = "criado e atualizado" if is_new else "atualizado"
-            return (
-                f"Sucesso: Arquivo Excel '{path.name}' {action_desc} na aba '{ws.title}'.\n"
-                f"Alterações realizadas: {'; '.join(changes)}."
-            )
+            return f"Planilha '{path.name}' atualizada com sucesso!\nAlterações:\n• " + "\n• ".join(changes)
 
+        except ImportError:
+            return "Erro: O pacote 'openpyxl' é necessário para editar arquivos Excel. Instale com: pip install openpyxl"
         except Exception as e:
-            return f"Erro ao editar planilha Excel '{path.name}': {e}"
+            return f"Erro ao editar planilha '{path.name}': {e}"
 
-    @staticmethod
-    def _parse_cell_value(val: Any) -> Any:
-        if val is None:
-            return ""
-        s = str(val).strip()
-        # Tenta converter int
-        try:
-            if s.isdigit() or (s.startswith("-") and s[1:].isdigit()):
-                return int(s)
-        except ValueError:
-            pass
-        # Tenta converter float
-        try:
-            return float(s.replace(",", "."))
-        except ValueError:
-            pass
-        # Booleano
-        if s.lower() in ("true", "verdadeiro"):
-            return True
-        if s.lower() in ("false", "falso"):
-            return False
-        return s
+    def _format_table(self, title: str, rows: List[List[str]]) -> str:
+        """Formata matriz de linhas e colunas em tabela ASCII alinhada."""
+        if not rows:
+            return f"{title}\n[Sem dados]"
 
-    @staticmethod
-    def _parse_row_data(raw: str) -> List[Any]:
-        raw = raw.strip()
-        # Tenta JSON array
-        if raw.startswith("[") and raw.endswith("]"):
-            try:
-                arr = json.loads(raw)
-                return [DocumentSkill._parse_cell_value(item) for item in arr]
-            except Exception:
-                pass
+        max_cols = max(len(r) for r in rows)
+        norm_rows = [r + [""] * (max_cols - len(r)) for r in rows]
 
-        # CSV split
-        reader = csv.reader([raw])
-        for row in reader:
-            return [DocumentSkill._parse_cell_value(col) for col in row]
-        return [raw]
+        col_widths = [0] * max_cols
+        for r in norm_rows:
+            for idx, c in enumerate(r):
+                col_widths[idx] = max(col_widths[idx], len(str(c)[:25]))
+
+        lines = [title, ""]
+        for idx, r in enumerate(norm_rows):
+            formatted_cells = [f"{str(c)[:25]:<{col_widths[i]}}" for i, c in enumerate(r)]
+            lines.append(" | ".join(formatted_cells))
+            if idx == 0 and len(norm_rows) > 1:
+                lines.append("-+-".join("-" * col_widths[i] for i in range(max_cols)))
+
+        return "\n".join(lines)

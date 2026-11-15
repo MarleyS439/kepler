@@ -1,32 +1,62 @@
+"""
+Skill de Sistema de Arquivos Local com Guardrails de Segurança.
+
+Permite listar conteúdos de diretórios, ler arquivos de texto (repassando PDF/Excel
+de forma transparente para a DocumentSkill), buscar arquivos via glob e gravar
+novos arquivos no disco dentro dos limites estritos do diretório do usuário (~ ou /tmp).
+"""
+
 import os
 from pathlib import Path
-from typing import Tuple
+from typing import Any, Set, Tuple
 from skills.base import Skill
 
 
 class FileSystemSkill(Skill):
+    """
+    Controlador de manipulação de arquivos e diretórios locais com travas de segurança.
+    """
+
     # Guardrails de Segurança de Arquivos
-    MAX_WRITE_SIZE = 5 * 1024 * 1024  # 5 MB máximo por escrita
-    PROTECTED_SYSTEM_DIRS = {
+    MAX_WRITE_SIZE: int = 5 * 1024 * 1024  # 5 MB máximo por escrita
+    PROTECTED_SYSTEM_DIRS: Set[str] = {
         "/", "/etc", "/usr", "/boot", "/bin", "/sbin", "/lib", "/lib64",
         "/var", "/sys", "/proc", "/dev", "/opt", "/root", "/run"
     }
-    PROTECTED_USER_FILES = {
+    PROTECTED_USER_FILES: Set[str] = {
         ".bashrc", ".bash_profile", ".bash_login", ".profile",
         ".zshrc", ".zshenv", ".pam_environment", "authorized_keys"
     }
-    PROTECTED_USER_DIRS = {".ssh", ".gnupg"}
+    PROTECTED_USER_DIRS: Set[str] = {".ssh", ".gnupg"}
 
     @property
     def name(self) -> str:
+        """
+        Identificador único da ferramenta.
+
+        Returns:
+            str: 'filesystem'
+        """
         return "filesystem"
 
     @property
     def description(self) -> str:
+        """
+        Descrição da ferramenta para o LLM.
+
+        Returns:
+            str: Resumo funcional com destaque para gravação com action='write'.
+        """
         return "Gerencia arquivos locais: lista pastas, lê arquivos, busca arquivos ou cria/salva novos arquivos no computador com action='write'."
 
     @property
     def parameters(self) -> dict:
+        """
+        Schema dos parâmetros aceitos pela ferramenta.
+
+        Returns:
+            dict: Schema com action ('write', 'list', 'read', 'search'), path, content e query.
+        """
         return {
             "type": "object",
             "properties": {
@@ -51,7 +81,16 @@ class FileSystemSkill(Skill):
             "required": ["action"],
         }
 
-    def execute(self, **kwargs) -> str:
+    def execute(self, **kwargs: Any) -> str:
+        """
+        Executa operações de listagem, leitura, busca ou escrita de arquivos locais.
+
+        Args:
+            **kwargs: Dicionário contendo 'action', 'path', 'content' ou 'query'.
+
+        Returns:
+            str: Conteúdo do arquivo, lista de itens encontrados ou confirmação da escrita.
+        """
         action = kwargs.get("action", "list")
         raw_path = kwargs.get("path", "~")
         p = Path(raw_path).expanduser().resolve()
@@ -74,7 +113,7 @@ class FileSystemSkill(Skill):
         elif action == "read":
             if not p.is_file():
                 return f"Arquivo não encontrado: {raw_path}"
-            
+
             # Se for PDF ou Excel, delega transparentemente para DocumentSkill
             ext = p.suffix.lower()
             if ext == ".pdf":
@@ -118,6 +157,16 @@ class FileSystemSkill(Skill):
         return "Ação de arquivos não reconhecida."
 
     def _is_safe_write_path(self, p: Path, content: str) -> Tuple[bool, str]:
+        """
+        Valida se o caminho de escrita respeita os limites de segurança da máquina.
+
+        Args:
+            p: Caminho resolvido do arquivo pretendido.
+            content: Conteúdo a ser escrito.
+
+        Returns:
+            Tuple[bool, str]: (Permissão concedida?, Justificativa caso bloqueado).
+        """
         p_str = str(p.resolve())
         home_str = str(Path.home().resolve())
         tmp_str = "/tmp"

@@ -1,21 +1,37 @@
+"""
+Módulo de Configuração Central do Assistente.
+
+Gerencia parâmetros operacionais globais, conexão com endpoints locais do Ollama,
+ciclo de vida de inferência com Faster-Whisper, vozes neurais com Piper TTS,
+players de áudio e visualizadores CAVA, além dos system prompts (Online e Offline).
+"""
+
 import os
 import shutil
+import threading
 from pathlib import Path
+from typing import List, Optional
 
 # Raiz do projeto
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
+BASE_DIR: Path = Path(__file__).resolve().parent.parent.parent
 
-# Ollama
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/chat")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b-instruct")
+# Configurações do Ollama
+OLLAMA_URL: str = os.getenv("OLLAMA_URL", "http://localhost:11434/api/chat")
+OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "qwen2.5:3b-instruct")
 
-# Whisper (Carregamento Preguiçoso / Lazy para não consumir memória antes da hora)
-WHISPER_MODEL_SIZE = os.getenv("WHISPER_MODEL_SIZE", "base")
-WHISPER_LANG = os.getenv("WHISPER_LANG", "pt")
-_whisper_instance = None
+# Configurações do Faster-Whisper (Carregamento Lazy / sob demanda)
+WHISPER_MODEL_SIZE: str = os.getenv("WHISPER_MODEL_SIZE", "base")
+WHISPER_LANG: str = os.getenv("WHISPER_LANG", "pt")
+_whisper_instance: Optional[object] = None
 
 
 def get_whisper():
+    """
+    Retorna a instância singleton do modelo Faster-Whisper, inicializando-a sob demanda (lazy loading).
+
+    Returns:
+        WhisperModel: Instância do modelo Whisper configurada para CPU int8 e 4 threads.
+    """
     global _whisper_instance
     if _whisper_instance is None:
         from faster_whisper import WhisperModel
@@ -29,32 +45,43 @@ def get_whisper():
     return _whisper_instance
 
 
-# Piper TTS
+# Configurações do Piper TTS
 _cadu_voice = os.path.expanduser("~/.local/share/piper-voices/pt_BR-cadu-medium.onnx")
 _faber_voice = os.path.expanduser("~/.local/share/piper-voices/pt_BR-faber-medium.onnx")
 _default_voice = _cadu_voice if os.path.exists(_cadu_voice) else _faber_voice
 
-PIPER_VOICE = os.path.expanduser(
-    os.getenv("PIPER_VOICE", _default_voice)
-)
+PIPER_VOICE: str = os.path.expanduser(os.getenv("PIPER_VOICE", _default_voice))
 
-# Caminho do executável piper
+# Localização do binário do Piper
 _venv_piper = BASE_DIR / ".venv" / "bin" / "piper"
 if _venv_piper.exists():
-    PIPER_BIN = str(_venv_piper)
+    PIPER_BIN: str = str(_venv_piper)
 else:
-    PIPER_BIN = shutil.which("piper") or "piper"
+    PIPER_BIN: str = shutil.which("piper") or "piper"
 
-SAMPLE_RATE = int(os.getenv("SAMPLE_RATE", "16000"))
+SAMPLE_RATE: int = int(os.getenv("SAMPLE_RATE", "16000"))
 
-# Player de Áudio (pw-play do PipeWire ou paplay do PulseAudio)
-AUDIO_PLAYER = shutil.which("pw-play") or shutil.which("paplay") or shutil.which("aplay") or "aplay"
+# Player de Áudio compatível com PipeWire / PulseAudio / ALSA
+AUDIO_PLAYER: str = (
+    shutil.which("pw-play") or shutil.which("paplay") or shutil.which("aplay") or "aplay"
+)
 
-# Cava
-CAVA_BIN = shutil.which("cava") or "cava"
+# Visualizador de Espectro de Frequência CAVA
+CAVA_BIN: str = shutil.which("cava") or "cava"
 
-def get_available_models():
-    """Retorna lista de modelos disponíveis no Ollama local."""
+# Flags de Controle de Modalidade e Rede
+SPEAK_ENABLED: bool = True     # Se True, sintetiza áudio e exibe ondas sonoras com CAVA
+LISTEN_ENABLED: bool = True    # Se True, microfone escuta ativamente; se False, digitação no teclado
+OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e clima
+
+
+def get_available_models() -> List[str]:
+    """
+    Consulta os modelos atualmente instalados no servidor Ollama local.
+
+    Returns:
+        List[str]: Lista de identificadores de modelos disponíveis (ex: 'qwen2.5:3b-instruct').
+    """
     try:
         import requests
         res = requests.get("http://localhost:11434/api/tags", timeout=5)
@@ -65,8 +92,13 @@ def get_available_models():
     return ["qwen2.5:3b-instruct", "bonsai-2:4b", "bonsai-2:9b", "llama3.2:latest"]
 
 
-def unload_inactive_models(keep_model: str = ""):
-    """Descarrega imediatamente da RAM qualquer modelo do Ollama que não seja o atual."""
+def unload_inactive_models(keep_model: str = "") -> None:
+    """
+    Descarrega imediatamente da RAM qualquer modelo do Ollama que não seja o modelo ativo.
+
+    Args:
+        keep_model: Nome do modelo que deve ser preservado na memória RAM.
+    """
     try:
         import requests
         ps_res = requests.get("http://localhost:11434/api/ps", timeout=5)
@@ -87,11 +119,18 @@ def unload_inactive_models(keep_model: str = ""):
 
 
 def set_model(model_name: str) -> str:
-    """Altera o modelo do Ollama em tempo de execução e libera a RAM do modelo anterior."""
+    """
+    Altera dinamicamente o modelo LLM do Ollama em tempo de execução, liberando a RAM do modelo anterior.
+
+    Args:
+        model_name: Nome ou prefixo do modelo alvo (ex: 'bonsai-2:4b').
+
+    Returns:
+        str: Mensagem de confirmação da troca de modelo.
+    """
     global OLLAMA_MODEL
     model_name = model_name.strip()
     available = get_available_models()
-    # Verifica correspondência exata ou parcial
     matched = None
     for m in available:
         if m.lower() == model_name.lower():
@@ -102,14 +141,13 @@ def set_model(model_name: str) -> str:
             break
 
     target = matched or model_name
-    old_model = OLLAMA_MODEL
     OLLAMA_MODEL = target
 
-    # Libera imediatamente a RAM matando/descarregando o modelo antigo
+    # Libera imediatamente a RAM expulsando modelos inativos
     unload_inactive_models(keep_model=target)
 
     # Pré-aquece o novo modelo em segundo plano
-    def _warmup():
+    def _warmup() -> None:
         try:
             import requests
             requests.post(
@@ -125,16 +163,20 @@ def set_model(model_name: str) -> str:
         except Exception:
             pass
 
-    import threading
     threading.Thread(target=_warmup, daemon=True).start()
-
     return f"Modelo alterado com sucesso para: {target} (memória do anterior liberada)"
-SPEAK_ENABLED = True    # Se True, sintetiza áudio e usa o CAVA; se False, apenas exibe texto
-LISTEN_ENABLED = True   # Se True, ouve o microfone; se False, entrada via teclado
-OFFLINE_MODE = False    # Se True, desativa acesso à internet e ferramentas de rede
 
 
 def set_mode(mode: str) -> str:
+    """
+    Alterna o modo de operação do assistente entre Texto, Voz e Híbrido.
+
+    Args:
+        mode: Modalidade desejada ('texto', 'voz' ou 'hibrido').
+
+    Returns:
+        str: Mensagem descritiva da nova modalidade ativada.
+    """
     global SPEAK_ENABLED, LISTEN_ENABLED
     mode = mode.lower().strip()
     if mode in ("texto", "text", "2", "silent"):
@@ -153,6 +195,15 @@ def set_mode(mode: str) -> str:
 
 
 def set_offline_mode(enabled: bool = True) -> str:
+    """
+    Ativa ou desativa o isolamento offline do assistente.
+
+    Args:
+        enabled: Se True, desliga ferramentas com dependência de internet.
+
+    Returns:
+        str: Mensagem de confirmação de status da conectividade.
+    """
     global OFFLINE_MODE, SYSTEM_PROMPT
     OFFLINE_MODE = enabled
     SYSTEM_PROMPT = SYSTEM_PROMPT_OFFLINE if enabled else SYSTEM_PROMPT_ONLINE
@@ -161,10 +212,14 @@ def set_offline_mode(enabled: bool = True) -> str:
         reset_history()
     except Exception:
         pass
-    return "Modo OFFLINE ativado (100% local, ferramentas de rede desativadas)." if enabled else "Modo ONLINE ativado (acesso à internet habilitado)."
+    return (
+        "Modo OFFLINE ativado (100% local, ferramentas de rede desativadas)."
+        if enabled
+        else "Modo ONLINE ativado (acesso à internet habilitado)."
+    )
 
 
-# Prompts do Sistema (Online e Offline)
+# Prompts de Sistema para Modos Online e Offline
 SYSTEM_PROMPT_ONLINE = """Você é um assistente pessoal e inteligente chamado Jarvis que roda localmente no Linux (CachyOS/Arch).
 Você conversa em português de forma natural, amigável, concisa e direta.
 
@@ -200,4 +255,4 @@ Você possui ferramentas (skills) 100% locais para interagir com o computador:
 Se o usuário solicitar busca na web, notícias online ou previsão do tempo em tempo real, explique gentilmente que você está em MODO OFFLINE (sem acesso à rede) e sugira comandos ou manipulações locais.
 """
 
-SYSTEM_PROMPT = SYSTEM_PROMPT_ONLINE
+SYSTEM_PROMPT: str = SYSTEM_PROMPT_ONLINE

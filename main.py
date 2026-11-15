@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """
-Assistente Local (Jarvis) com CAVA Visualizer & Modo Híbrido Texto/Voz
+Assistente Local (Jarvis) com CAVA Visualizer & Modo Híbrido Texto/Voz.
+
+Ponto de entrada principal da aplicação, responsável pelo parsing de argumentos CLI,
+orquestração do banner de inicialização, gerenciamento do loop de eventos e despacho
+de comandos internos de modalidade (voz, texto, híbrido, offline e modelos).
 """
 
 import argparse
 import os
 import sys
+import threading
 from pathlib import Path
+from typing import Optional
+
 import numpy as np
 
-# Adiciona o diretório 'src' ao sys.path
+# Adiciona o diretório 'src' ao sys.path para resolução de módulos internos
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 from colorama import Fore, Style, init
@@ -19,7 +26,13 @@ from config import config
 init(autoreset=True)
 
 
-def parse_args():
+def parse_args() -> argparse.Namespace:
+    """
+    Analisa os argumentos passados via linha de comando.
+
+    Returns:
+        argparse.Namespace: Objeto contendo os argumentos e opções parseados.
+    """
     parser = argparse.ArgumentParser(description="Assistente Local de Voz e Texto (Jarvis)")
     parser.add_argument(
         "-m", "--model",
@@ -53,7 +66,11 @@ def parse_args():
     return parser.parse_args()
 
 
-def print_banner():
+def print_banner() -> None:
+    """
+    Renderiza o banner informativo estilizado no terminal, exibindo o status da conexão,
+    modalidade de interação ativa, modelo LLM em uso, sintetizador de voz e atalhos rápidos.
+    """
     mode_desc = (
         f"{Fore.GREEN}🎙️ VOZ (Microfone + CAVA Ativo){Style.RESET_ALL}"
         if config.SPEAK_ENABLED and config.LISTEN_ENABLED
@@ -82,7 +99,7 @@ def print_banner():
 {Fore.LIGHTBLACK_EX}• Modalidade     :{Style.RESET_ALL} {mode_desc}
 {Fore.LIGHTBLACK_EX}• Modelo IA      :{Style.RESET_ALL} {Fore.GREEN}{config.OLLAMA_MODEL}{Style.RESET_ALL}
 {Fore.LIGHTBLACK_EX}• Navegação Web  :{Style.RESET_ALL} {web_desc}
-{Fore.LIGHTBLACK_EX}• Síntese Voz    :{Style.RESET_ALL} {Fore.GREEN}Piper TTS (pt_BR-faber-medium){Style.RESET_ALL}
+{Fore.LIGHTBLACK_EX}• Síntese Voz    :{Style.RESET_ALL} {Fore.GREEN}Piper TTS (pt_BR-cadu-medium){Style.RESET_ALL}
 {Fore.LIGHTBLACK_EX}• Visualizador   :{Style.RESET_ALL} {Fore.GREEN}CAVA (Ondas de Frequência){Style.RESET_ALL}
 {Fore.CYAN}------------------------------------------------------------------------{Style.RESET_ALL}
 {Fore.LIGHTBLACK_EX}Comandos rápidos a qualquer momento:{Style.RESET_ALL}
@@ -101,7 +118,15 @@ def print_banner():
 
 
 def handle_commands(user_text: str) -> bool:
-    """Verifica e executa comandos de controle de modalidade."""
+    """
+    Processa comandos de controle de modalidade, modelos ou utilitários inseridos pelo usuário.
+
+    Args:
+        user_text: Texto inserido ou transcrito da fala do usuário.
+
+    Returns:
+        bool: True se o texto corresponde a um comando interno manipulado com sucesso, False caso contrário.
+    """
     cmd = user_text.lower().strip()
 
     if cmd.startswith("/modelo") or cmd.startswith("/model"):
@@ -183,7 +208,12 @@ def handle_commands(user_text: str) -> bool:
 
 
 def select_interaction_mode_interactive() -> str:
-    """Apresenta um menu amigável para escolha de modalidade caso não informada."""
+    """
+    Apresenta um menu interativo para escolha de modalidade caso não informada via CLI.
+
+    Returns:
+        str: Modalidade selecionada ('voz', 'texto' ou 'hibrido').
+    """
     print(f"""{Fore.YELLOW}
 ╔══════════════════════════════════════════════════════════════════════╗
 ║  🔒 MODO OFFLINE ATIVADO (100% Local / Sem Acesso à Internet)        ║
@@ -205,6 +235,10 @@ Escolha a modalidade de interação:
 
 
 def main() -> None:
+    """
+    Ponto de entrada do loop de execução principal.
+    Inicializa parâmetros, descarrega modelos ociosos da RAM e escuta as entradas do usuário.
+    """
     args = parse_args()
 
     # Configuração de Modelo Ollama personalizado via CLI
@@ -245,7 +279,8 @@ def main() -> None:
     config.unload_inactive_models(keep_model=config.OLLAMA_MODEL)
 
     # Pré-aquece o modelo no Ollama em segundo plano (evita espera de carregamento do disco no primeiro comando)
-    def _warmup_ollama():
+    def _warmup_ollama() -> None:
+        """Envia ping de aquecimento com keep_alive para persistir o modelo na RAM."""
         try:
             import requests
             requests.post(
@@ -261,7 +296,6 @@ def main() -> None:
         except Exception:
             pass
 
-    import threading
     threading.Thread(target=_warmup_ollama, daemon=True).start()
 
     # Saudação inicial (falada se modo voz, apenas texto se modo texto)

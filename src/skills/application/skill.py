@@ -1,19 +1,49 @@
+"""
+Skill de Gerenciamento de Aplicativos do Sistema Operacional.
+
+Permite que o assistente abra programas (ex: firefox, kate, dolphin, konsole),
+encerre instâncias em execução e liste janelas/processos de usuários ativos.
+"""
+
 import os
 import subprocess
+from typing import Any, Dict
 from skills.base import Skill
 
 
 class ApplicationsSkill(Skill):
+    """
+    Controlador de ciclo de vida de aplicativos desktop locais.
+    """
+
     @property
     def name(self) -> str:
+        """
+        Identificador único da ferramenta.
+
+        Returns:
+            str: 'application'
+        """
         return "application"
 
     @property
     def description(self) -> str:
+        """
+        Descrição da ferramenta para o LLM.
+
+        Returns:
+            str: Resumo funcional para abertura, encerramento e listagem de apps.
+        """
         return "Gerencia aplicativos do sistema: abre ou fecha programas como navegador, editor de texto, terminal, arquivos, etc."
 
     @property
     def parameters(self) -> dict:
+        """
+        Schema dos parâmetros aceitos pela ferramenta.
+
+        Returns:
+            dict: Schema com action ('open', 'close', 'list') e application.
+        """
         return {
             "type": "object",
             "properties": {
@@ -30,7 +60,8 @@ class ApplicationsSkill(Skill):
             "required": ["action"],
         }
 
-    APP_MAP = {
+    # Mapeamento de apelidos comuns para os binários reais no CachyOS/Arch
+    APP_MAP: Dict[str, str] = {
         "navegador": "firefox",
         "browser": "firefox",
         "firefox": "firefox",
@@ -46,43 +77,70 @@ class ApplicationsSkill(Skill):
         "calc": "kcalc",
     }
 
-    def execute(self, **kwargs) -> str:
-        action = kwargs.get("action", "open")
-        app_name = kwargs.get("application", "").lower().strip()
+    def execute(self, **kwargs: Any) -> str:
+        """
+        Executa a ação solicitada sobre os aplicativos.
 
-        target_cmd = self.APP_MAP.get(app_name, app_name)
+        Args:
+            **kwargs: Dicionário contendo 'action' e opcionalmente 'application'.
+
+        Returns:
+            str: Mensagem de confirmação ou erro de execução.
+        """
+        action = kwargs.get("action", "open")
+        app_name = kwargs.get("application", "")
 
         if action == "open":
-            if not target_cmd:
-                return "Informe qual aplicativo deseja abrir."
+            if not app_name:
+                return "Informe o nome do aplicativo que deseja abrir."
+            binary = self.APP_MAP.get(app_name.lower().strip(), app_name.lower().strip())
             try:
-                subprocess.Popen([target_cmd], start_new_session=True)
-                return f"Aplicativo {app_name} iniciado com sucesso."
+                subprocess.Popen(
+                    [binary],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                return f"Aplicativo '{binary}' iniciado com sucesso."
             except FileNotFoundError:
-                return f"Aplicativo '{app_name}' não encontrado no sistema."
+                return f"Não foi possível encontrar o aplicativo '{binary}'. Verifique se está instalado."
             except Exception as e:
-                return f"Erro ao abrir {app_name}: {e}"
+                return f"Erro ao abrir {binary}: {e}"
 
         elif action == "close":
-            if not target_cmd:
-                return "Informe qual aplicativo deseja fechar."
+            if not app_name:
+                return "Informe o nome do aplicativo que deseja fechar."
+            binary = self.APP_MAP.get(app_name.lower().strip(), app_name.lower().strip())
             try:
-                res = subprocess.run(["pkill", "-f", target_cmd], capture_output=True)
-                if res.returncode == 0:
-                    return f"Aplicativo {app_name} finalizado."
-                return f"Nenhum processo em execução encontrado para {app_name}."
+                ret = subprocess.run(["killall", binary], capture_output=True, text=True)
+                if ret.returncode == 0:
+                    return f"Aplicativo '{binary}' fechado com sucesso."
+                else:
+                    return f"Nenhuma instância de '{binary}' encontrada em execução."
             except Exception as e:
-                return f"Erro ao fechar {app_name}: {e}"
+                return f"Erro ao fechar {binary}: {e}"
 
         elif action == "list":
-            running = []
-            for known, cmd in set(self.APP_MAP.items()):
-                check = subprocess.run(["pgrep", "-f", cmd], capture_output=True)
-                if check.returncode == 0:
-                    running.append(cmd)
-            running = sorted(list(set(running)))
-            if running:
-                return f"Aplicativos principais em execução: {', '.join(running)}"
-            return "Nenhum aplicativo principal detectado em execução."
+            try:
+                # Lista processos gráficos comuns em execução pelo usuário atual
+                user = os.environ.get("USER", "")
+                cmd = ["pgrep", "-u", user, "-l"]
+                ret = subprocess.run(cmd, capture_output=True, text=True)
+                if ret.returncode == 0:
+                    lines = ret.stdout.strip().split("\n")
+                    known_open = set()
+                    for line in lines:
+                        parts = line.split(maxsplit=1)
+                        if len(parts) == 2:
+                            pname = parts[1].lower()
+                            for alias, binary in self.APP_MAP.items():
+                                if binary in pname:
+                                    known_open.add(binary)
+                    if known_open:
+                        return f"Aplicativos conhecidos abertos: {', '.join(sorted(known_open))}."
+                    return "Nenhum dos aplicativos monitorados está aberto no momento."
+                return "Não foi possível listar os processos abertos."
+            except Exception as e:
+                return f"Erro ao listar aplicativos: {e}"
 
-        return "Ação não suportada."
+        return f"Ação '{action}' não reconhecida para aplicativos."
