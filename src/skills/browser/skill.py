@@ -2,8 +2,8 @@ import json
 import re
 import subprocess
 import urllib.parse
-from bs4 import BeautifulSoup
 import requests
+from bs4 import BeautifulSoup
 from skills.base import Skill
 
 
@@ -15,8 +15,8 @@ class BrowserSkill(Skill):
     @property
     def description(self) -> str:
         return (
-            "Acessa a internet via Chromium headless: realiza pesquisas na web "
-            "ou visita páginas e URLs diretamente para extrair conteúdo atualizado."
+            "Pesquisa e navega na internet via Chromium headless e múltiplos motores de busca "
+            "(Bing, Google, DuckDuckGo, Yahoo). Permite buscar qualquer assunto ou visitar URLs diretamente."
         )
 
     @property
@@ -27,15 +27,25 @@ class BrowserSkill(Skill):
                 "action": {
                     "type": "string",
                     "enum": ["search", "visit"],
-                    "description": "Ação a executar: 'search' para pesquisar na web ou 'visit' para abrir uma URL específica.",
+                    "description": "Ação: 'search' para pesquisar na web ou 'visit' para abrir e ler uma URL específica.",
                 },
                 "query": {
                     "type": "string",
-                    "description": "Termo de busca quando a ação for 'search'.",
+                    "description": "Termo ou pergunta a ser pesquisada na internet.",
                 },
                 "url": {
                     "type": "string",
-                    "description": "URL completa quando a ação for 'visit'.",
+                    "description": "URL completa para visitar (quando action for 'visit').",
+                },
+                "engine": {
+                    "type": "string",
+                    "enum": ["auto", "bing", "google", "duckduckgo", "yahoo"],
+                    "description": "Motor de busca a utilizar. Padrão: 'auto' (usa Bing/Yahoo/Google com fallback automático).",
+                },
+                "lang": {
+                    "type": "string",
+                    "enum": ["pt", "en"],
+                    "description": "Idioma da pesquisa ('pt' para português ou 'en' para inglês). Padrão: 'pt'.",
                 },
             },
             "required": ["action"],
@@ -48,9 +58,12 @@ class BrowserSkill(Skill):
             return self._visit_url(url)
         else:
             query = kwargs.get("query") or kwargs.get("url", "")
-            return self._search_web(query)
+            engine = kwargs.get("engine", "auto").lower()
+            lang = kwargs.get("lang", "pt").lower()
+            return self._multi_search(query, engine=engine, lang=lang)
 
     def _visit_url(self, url: str) -> str:
+        """Visita qualquer URL usando Chromium Headless e extrai o texto do DOM."""
         if not url:
             return "Erro: Nenhuma URL fornecida."
         if not url.startswith("http://") and not url.startswith("https://"):
@@ -67,7 +80,7 @@ class BrowserSkill(Skill):
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
             if proc.returncode != 0:
-                return f"Falha ao carregar a página {url} via Chromium: {proc.stderr[:150]}"
+                return f"Falha ao carregar {url} via Chromium: {proc.stderr[:150]}"
 
             soup = BeautifulSoup(proc.stdout, "html.parser")
             for tag in soup(["script", "style", "nav", "footer", "header", "noscript", "svg", "aside"]):
@@ -80,33 +93,147 @@ class BrowserSkill(Skill):
 
             return f"Título da Página: {title}\nConteúdo Extraído:\n{text}"
         except subprocess.TimeoutExpired:
-            return f"Tempo esgotado ao tentar acessar {url} via Chromium headless."
+            return f"Tempo limite esgotado ao acessar {url} via Chromium headless."
         except Exception as e:
             return f"Erro ao acessar {url}: {e}"
 
-    def _search_web(self, query: str) -> str:
+    def _multi_search(self, query: str, engine: str = "auto", lang: str = "pt") -> str:
         if not query:
-            return "Erro: Nenhuma busca informada."
+            return "Erro: Nenhum termo de busca fornecido."
 
+        results = []
+        engine_used = ""
+
+        # Mapeia tentativa de motores
+        if engine == "bing":
+            results = self._search_bing(query, lang)
+            engine_used = "Bing"
+        elif engine == "yahoo":
+            results = self._search_yahoo(query, lang)
+            engine_used = "Yahoo"
+        elif engine == "google":
+            results = self._search_google(query, lang)
+            engine_used = "Google"
+        elif engine == "duckduckgo":
+            results = self._search_duckduckgo(query, lang)
+            engine_used = "DuckDuckGo"
+        else:
+            # Modo AUTO: tenta Bing primeiro (mais rápido e assertivo), depois Yahoo, depois DuckDuckGo, depois Google
+            for eng_name, eng_func in [
+                ("Bing", self._search_bing),
+                ("Yahoo", self._search_yahoo),
+                ("DuckDuckGo", self._search_duckduckgo),
+                ("Google", self._search_google),
+            ]:
+                try:
+                    res = eng_func(query, lang)
+                    if res:
+                        results = res
+                        engine_used = eng_name
+                        break
+                except Exception:
+                    continue
+
+        if not results:
+            return f"Não foram encontrados resultados relevantes na internet para '{query}'."
+
+        formatted = [f"Resultados da pesquisa na web para '{query}' (via {engine_used}):\n"]
+        for idx, r in enumerate(results[:5], 1):
+            formatted.append(f"{idx}. {r['title']}")
+            if r.get("snippet"):
+                formatted.append(f"   {r['snippet']}")
+            if r.get("url"):
+                formatted.append(f"   Link: {r['url']}")
+
+        return "\n".join(formatted)
+
+    def _search_bing(self, query: str, lang: str = "pt") -> list:
+        lang_param = "pt-br" if lang == "pt" else "en-us"
+        url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(query)}&setlang={lang_param}"
+        headers = {
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+            "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7" if lang == "pt" else "en-US,en;q=0.9",
+        }
+        r = requests.get(url, headers=headers, timeout=8)
+        if r.status_code != 200:
+            return []
+
+        soup = BeautifulSoup(r.text, "html.parser")
+        items = []
+        for li in soup.select("li.b_algo"):
+            h2 = li.select_one("h2")
+            p = li.select_one(".b_caption p") or li.select_one("p")
+            a = h2.find("a") if h2 else None
+            if h2:
+                title = h2.get_text(strip=True)
+                snippet = p.get_text(strip=True) if p else ""
+                link = a.get("href") if a else ""
+                items.append({"title": title, "snippet": snippet, "url": link})
+        return items
+
+    def _search_yahoo(self, query: str, lang: str = "pt") -> list:
+        base = "https://br.search.yahoo.com/search" if lang == "pt" else "https://search.yahoo.com/search"
+        url = f"{base}?p={urllib.parse.quote_plus(query)}"
+        headers = {
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+            "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7" if lang == "pt" else "en-US,en;q=0.9",
+        }
+        r = requests.get(url, headers=headers, timeout=8)
+        if r.status_code != 200:
+            return []
+
+        soup = BeautifulSoup(r.text, "html.parser")
+        items = []
+        for div in soup.select("div.algo"):
+            h3 = div.select_one("h3.title")
+            p = div.select_one("div.compText") or div.select_one("p")
+            a = h3.find("a") if h3 else None
+            if h3:
+                title = h3.get_text(strip=True)
+                snippet = p.get_text(strip=True) if p else ""
+                link = a.get("href") if a else ""
+                items.append({"title": title, "snippet": snippet, "url": link})
+        return items
+
+    def _search_duckduckgo(self, query: str, lang: str = "pt") -> list:
         try:
-            # 1. Tenta API do DuckDuckGo para resumos diretos
-            ddg_api = f"https://api.duckduckgo.com/?q={urllib.parse.quote_plus(query)}&format=json&no_html=1&skip_disambig=1"
-            resp = requests.get(ddg_api, timeout=8, headers={"User-Agent": "VoiceAssistant/1.0"}).json()
+            try:
+                from ddgs import DDGS
+            except ImportError:
+                from duckduckgo_search import DDGS
+            with DDGS() as ddgs:
+                region = "br-pt" if lang == "pt" else "us-en"
+                res = list(ddgs.text(query, region=region, max_results=5))
+                return [{"title": r.get("title", ""), "snippet": r.get("body", ""), "url": r.get("href", "")} for r in res]
+        except Exception:
+            # Fallback para Instant Answer API
+            api_url = f"https://api.duckduckgo.com/?q={urllib.parse.quote_plus(query)}&format=json&no_html=1"
+            resp = requests.get(api_url, timeout=6).json()
             abstract = resp.get("AbstractText", "")
             if abstract:
-                return f"Resultado para '{query}':\n{abstract}"
+                return [{"title": query, "snippet": abstract, "url": resp.get("AbstractURL", "")}]
+            return []
 
-            # 2. Busca na Wikipédia em português
-            wiki_api = f"https://pt.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(query)}"
-            wiki_resp = requests.get(wiki_api, timeout=8, headers={"User-Agent": "VoiceAssistant/1.0"})
-            if wiki_resp.status_code == 200:
-                data = wiki_resp.json()
-                extract = data.get("extract", "")
-                if extract:
-                    return f"Resultado (Wikipédia) para '{query}':\n{extract}"
-
-            # 3. Visita de busca via Chromium Headless
-            search_url = f"https://pt.wikipedia.org/wiki/{urllib.parse.quote(query)}"
-            return self._visit_url(search_url)
-        except Exception as e:
-            return f"Erro na pesquisa web: {e}"
+    def _search_google(self, query: str, lang: str = "pt") -> list:
+        hl = "pt-BR" if lang == "pt" else "en"
+        url = f"https://www.google.com/search?q={urllib.parse.quote_plus(query)}&hl={hl}"
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7" if lang == "pt" else "en-US,en;q=0.9",
+        }
+        try:
+            r = requests.get(url, headers=headers, timeout=7)
+            soup = BeautifulSoup(r.text, "html.parser")
+            items = []
+            for h3 in soup.select("h3"):
+                parent_a = h3.find_parent("a")
+                p = h3.find_next("div")
+                if parent_a:
+                    items.append({
+                        "title": h3.get_text(strip=True),
+                        "snippet": p.get_text(strip=True) if p else "",
+                        "url": parent_a.get("href", ""),
+                    })
+            return items
+        except Exception:
+            return []
