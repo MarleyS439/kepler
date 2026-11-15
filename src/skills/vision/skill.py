@@ -69,7 +69,7 @@ class VisionSkill(Skill):
                 },
                 "path": {
                     "type": "string",
-                    "description": "Caminho da imagem ou diretório (ex: '~/Downloads/print.png', '~/Downloads').",
+                    "description": "Caminho da imagem ou da pasta onde ela está (ex: '~/Downloads', '~/Imagens/foto.png').",
                 },
                 "prompt": {
                     "type": "string",
@@ -106,15 +106,51 @@ class VisionSkill(Skill):
             has_text_intent = any(k in user_prompt.lower() for k in text_keywords)
             action = "ocr" if has_text_intent or not user_prompt else "describe"
 
-        if action == "ocr":
+        if action == "ocr" or not self._find_available_vlm():
             ocr_text = self._run_ocr(target_file)
-            header = f"{resolve_info}Extração de Texto (OCR) da Imagem: '{target_file.name}':\n\n"
             if not ocr_text.strip():
                 return f"{resolve_info}Nenhum texto legível foi detectado na imagem '{target_file.name}'."
-            return header + ocr_text.strip()
+            context_hint = self._infer_context(ocr_text, target_file.name)
+            return (
+                f"{resolve_info}Análise da Imagem '{target_file.name}':\n"
+                f"• Tipo/Contexto detectado: {context_hint}\n"
+                f"• Texto completo extraído da imagem:\n"
+                f"\"\"\"\n{ocr_text.strip()}\n\"\"\"\n\n"
+                f"Orientações para o Assistente: Não copie o texto acima de forma crua. "
+                f"Interprete o que essa imagem representa (ex: terminal, aplicação, conversa, erro), "
+                f"resuma os pontos principais e explique de forma inteligente o conteúdo visual."
+            )
 
-        # Ação 'describe' ou análise multimodal
+        # Ação 'describe' ou análise multimodal via VLM
         return self._run_vlm(target_file, user_prompt, resolve_info)
+
+    def _infer_context(self, text: str, filename: str) -> str:
+        """
+        Infere de forma inteligente o tipo e contexto da imagem baseado no texto e metadados.
+
+        Args:
+            text: Conteúdo textual extraído via OCR.
+            filename: Nome do arquivo de imagem.
+
+        Returns:
+            str: Descrição contextual (ex: 'Captura de tela do terminal Linux com execução de assistente').
+        """
+        lower = text.lower()
+        hints: List[str] = []
+        if any(w in lower for w in ["konsole", "terminal", "bash", "zsh", "prompt", "assistente", "jarvis", "cachyos", "arch"]):
+            hints.append("Captura de tela do terminal Linux/Konsole com execução de comandos")
+        if any(w in lower for w in ["python", "def ", "class ", "import ", "public class", "void main"]):
+            hints.append("Código-fonte ou script de programação")
+        if any(w in lower for w in ["erro", "error", "traceback", "exception", "failed"]):
+            hints.append("Mensagem de erro ou log de falha de sistema")
+        if any(w in lower for w in ["http", "www", "aba", "guia", "browser", "navegador"]):
+            hints.append("Navegador web ou janela de aplicativo")
+        if not hints:
+            if "captura" in filename.lower() or "screenshot" in filename.lower() or "print" in filename.lower():
+                hints.append("Captura de tela de aplicativo de desktop")
+            else:
+                hints.append("Documento ou imagem contendo texto")
+        return " | ".join(hints)
 
     def _resolve_image_path(self, raw_path: str) -> Tuple[Optional[Path], str]:
         """
@@ -128,7 +164,11 @@ class VisionSkill(Skill):
         """
         p = Path(raw_path).expanduser().resolve()
         if not p.exists():
-            return None, f"Erro: Caminho não encontrado: '{raw_path}'."
+            # Fallback inteligente: se o arquivo não existe, mas a pasta pai existe (ex: o modelo chutou 'print.png' ou 'screenshot.png')
+            if p.parent.exists() and p.parent.is_dir() and p.parent != Path.home():
+                p = p.parent
+            else:
+                return None, f"Erro: Caminho não encontrado: '{raw_path}'."
 
         if p.is_file():
             if p.suffix.lower() in self.SUPPORTED_EXTS:

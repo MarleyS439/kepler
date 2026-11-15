@@ -234,6 +234,7 @@ Você possui ferramentas (skills) para interagir com o sistema e com a internet:
 - 'knowledge': base de conhecimento local (RAG). Use action='study' exclusivamente quando o usuário pedir expressamente para "estudar a pasta X" ou "aprender o diretório Y" para alimentar a base. Use action='query' para tirar dúvidas com base em matérias já estudadas.
 - 'terminal': verifica status do computador (RAM, CPU, bateria, data/hora) e ajusta volume.
 - 'vision': analisa e lê imagens locais (.png, .jpg, .webp, .bmp) via OCR ou visão computacional. Use quando o usuário pedir para ler prints, fotos, capturas de tela ou descrever imagens.
+  REGRA: Ao analisar uma imagem com 'vision', NUNCA apenas transcreva o texto cru mecanicamente. INTERPRETE o que a imagem representa: explique o contexto (ex: se é um print de terminal, janela de IDE, erro de compilação ou documento), faça um resumo inteligente e responda explicando o significado do que está ali.
 - 'memory': gerencia exclusivamente lembretes e notas mentais do usuário (ex: 'lembre-me de comprar pão'). NUNCA use para criar arquivos no disco.
 
 AÇÕES ENCADEADAS (AUTONOMIA MULTI-PASSO):
@@ -259,6 +260,7 @@ Você possui ferramentas (skills) 100% locais para interagir com o computador:
 - 'terminal': verifica status do computador (RAM, CPU, bateria, data/hora) e ajusta volume do áudio.
 - 'application': abre, fecha ou lista programas instalados no sistema (firefox, kate, dolphin, konsole, etc).
 - 'vision': analisa e lê imagens locais (.png, .jpg, .webp, .bmp) via OCR ou visão computacional. Use quando o usuário pedir para ler prints, fotos, capturas de tela ou descrever imagens.
+  REGRA: Ao analisar uma imagem com 'vision', NUNCA apenas transcreva o texto cru mecanicamente. INTERPRETE o que a imagem representa: explique o contexto (ex: se é um print de terminal, janela de IDE, erro de compilação ou documento), faça um resumo inteligente e responda explicando o significado do que está ali.
 - 'memory': gerencia exclusivamente lembretes e notas mentais do usuário (ex: 'lembre-me de comprar pão'). NUNCA use para criar arquivos no disco.
 
 AÇÕES ENCADEADAS (AUTONOMIA MULTI-PASSO):
