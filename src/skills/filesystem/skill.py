@@ -29,6 +29,8 @@ class FileSystemSkill(Skill):
     }
     PROTECTED_USER_DIRS: Set[str] = {".ssh", ".gnupg"}
 
+    SCRATCH_DIR: Path = Path.home() / ".voice_assistant_scratch"
+
     @property
     def name(self) -> str:
         """
@@ -45,9 +47,13 @@ class FileSystemSkill(Skill):
         Descrição da ferramenta para o LLM.
 
         Returns:
-            str: Resumo funcional com destaque para gravação com action='write'.
+            str: Resumo funcional com destaque para gravação, scan e rascunho temporário.
         """
-        return "Cria, edita e grava arquivos no disco com action='write' (passando 'path' e 'content'). Use sempre que solicitado para criar arquivos de código, scripts ou textos. Também lista pastas ('list'), lê arquivos ('read') e busca ('search')."
+        return (
+            "Gerencia arquivos locais: 'scan' (varre uma pasta e agrupa arquivos por tipo: imagens, PDFs, planilhas, códigos), "
+            "'write' (cria arquivos no disco com 'path' e 'content'), 'list' (lista pasta), 'read' (lê arquivo) "
+            "e 'scratch' (gerencia rascunhos temporários com subaction='write'/'read'/'clear' para economizar tokens)."
+        )
 
     @property
     def parameters(self) -> dict:
@@ -55,27 +61,36 @@ class FileSystemSkill(Skill):
         Schema dos parâmetros aceitos pela ferramenta.
 
         Returns:
-            dict: Schema com action ('write', 'list', 'read', 'search'), path, content e query.
+            dict: Schema com action ('scan', 'write', 'list', 'read', 'search', 'scratch'), path, content e query.
         """
         return {
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["write", "list", "read", "search"],
-                    "description": "Ação: 'write' (cria/grava arquivo no disco com o código em 'content'), 'list' (listar pasta), 'read' (ler arquivo) ou 'search' (procurar arquivo).",
+                    "enum": ["scan", "write", "list", "read", "search", "scratch"],
+                    "description": (
+                        "Ação: 'scan' (inventário inteligente agrupando por imagens, PDFs, códigos e planilhas), "
+                        "'write' (grava arquivo no disco com 'path' e 'content'), 'list' (listar pasta), "
+                        "'read' (ler arquivo) ou 'scratch' (pasta temporária de rascunho para reduzir tokens)."
+                    ),
                 },
                 "path": {
                     "type": "string",
-                    "description": "Caminho do arquivo ou diretório (ex: '~/Downloads/MediaSalario.java', '~/Downloads'). OBRIGATÓRIO para 'write' e 'read'.",
+                    "description": "Caminho do arquivo ou diretório (ex: '~/Downloads', '~/Downloads/script.py').",
                 },
                 "content": {
                     "type": "string",
-                    "description": "Código completo ou texto a ser gravado no arquivo quando action='write'. OBRIGATÓRIO para 'write'.",
+                    "description": "Código completo ou texto a ser gravado no arquivo quando action='write'.",
+                },
+                "subaction": {
+                    "type": "string",
+                    "enum": ["write", "read", "clear"],
+                    "description": "Sub-ação para 'scratch': 'write' (salvar rascunho), 'read' (ler rascunho) ou 'clear' (limpar temporários).",
                 },
                 "query": {
                     "type": "string",
-                    "description": "Padrão de busca para ação 'search' (ex: '*.java', '*.txt').",
+                    "description": "Padrão de busca para ação 'search' (ex: '*.java', '*.png').",
                 },
             },
             "required": ["action"],
@@ -95,7 +110,74 @@ class FileSystemSkill(Skill):
         raw_path = kwargs.get("path", "~")
         p = Path(raw_path).expanduser().resolve()
 
-        if action == "list":
+        if action == "scan":
+            if not p.exists():
+                return f"Caminho não existe: {raw_path}"
+            if not p.is_dir():
+                return f"{raw_path} é um arquivo, não um diretório para escanear."
+
+            # Categoriza os arquivos presentes na pasta
+            imgs, pdfs, sheets, codes, others = [], [], [], [], []
+            img_exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tiff"}
+            code_exts = {".py", ".java", ".c", ".cpp", ".h", ".sh", ".bash", ".js", ".ts", ".html", ".css", ".json", ".sql"}
+            sheet_exts = {".xlsx", ".xls", ".csv"}
+
+            for item in sorted(p.iterdir(), key=lambda f: f.stat().st_mtime, reverse=True):
+                if item.name.startswith("."):
+                    continue
+                if item.is_dir():
+                    others.append(f"[DIR] {item.name}/")
+                    continue
+                ext = item.suffix.lower()
+                size_kb = max(1, item.stat().st_size // 1024)
+                if ext in img_exts:
+                    imgs.append(f"🖼️ {item.name} ({size_kb} KB)")
+                elif ext == ".pdf":
+                    pdfs.append(f"📄 {item.name} ({size_kb} KB)")
+                elif ext in sheet_exts:
+                    sheets.append(f"📊 {item.name} ({size_kb} KB)")
+                elif ext in code_exts:
+                    codes.append(f"💻 {item.name} ({size_kb} KB)")
+                else:
+                    others.append(f"📁 {item.name} ({size_kb} KB)")
+
+            total_files = len(imgs) + len(pdfs) + len(sheets) + len(codes) + len(others)
+            report = [
+                f"📊 Inventário Completo da Pasta '{p.name}':",
+                f"• Total de itens encontrados: {total_files}",
+                f"• Imagens ({len(imgs)}): {', '.join(imgs[:6]) if imgs else 'Nenhuma'}",
+                f"• Documentos PDF ({len(pdfs)}): {', '.join(pdfs[:5]) if pdfs else 'Nenhum'}",
+                f"• Planilhas/CSV ({len(sheets)}): {', '.join(sheets[:5]) if sheets else 'Nenhuma'}",
+                f"• Códigos/Scripts ({len(codes)}): {', '.join(codes[:6]) if codes else 'Nenhum'}",
+            ]
+            if len(imgs) > 6:
+                report.append(f"  ... e mais {len(imgs) - 6} imagem(ns).")
+            return "\n".join(report)
+
+        elif action == "scratch":
+            self.SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
+            sub = kwargs.get("subaction", "read")
+            filename = Path(kwargs.get("path") or "memo.txt").name
+            scratch_file = self.SCRATCH_DIR / filename
+
+            if sub == "write":
+                content = kwargs.get("content", "")
+                scratch_file.write_text(content, encoding="utf-8")
+                return f"Rascunho temporário salvo com sucesso em '{filename}' ({len(content)} caracteres)."
+            elif sub == "clear":
+                cleared = 0
+                for f in self.SCRATCH_DIR.iterdir():
+                    if f.is_file():
+                        f.unlink()
+                        cleared += 1
+                return f"Pasta temporária de rascunhos limpa com sucesso ({cleared} arquivos removidos)."
+            else:  # read
+                if not scratch_file.exists():
+                    available = [f.name for f in self.SCRATCH_DIR.iterdir() if f.is_file()]
+                    return f"Rascunho '{filename}' não existe. Arquivos disponíveis: {available or 'Nenhum'}."
+                return f"Conteúdo do rascunho temporário '{filename}':\n" + scratch_file.read_text(encoding="utf-8", errors="ignore")[:3000]
+
+        elif action == "list":
             if not p.exists():
                 return f"Caminho não existe: {raw_path}"
             if not p.is_dir():

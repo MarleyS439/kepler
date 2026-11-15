@@ -23,6 +23,8 @@ class VisionSkill(Skill):
 
     SUPPORTED_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".gif"}
     TESSERACT_BIN = shutil.which("tesseract") or "/usr/bin/tesseract"
+    MAX_BATCH_IMAGES = 5
+    SCRATCH_DIR = Path.home() / ".voice_assistant_scratch"
 
     @property
     def name(self) -> str:
@@ -40,12 +42,12 @@ class VisionSkill(Skill):
         Descrição da ferramenta para o LLM.
 
         Returns:
-            str: Resumo funcional para OCR e interpretação visual de imagens locais.
+            str: Resumo funcional para OCR, contagem e interpretação de imagens individuais ou em lote.
         """
         return (
             "Lê, analisa e extrai texto de imagens locais (.png, .jpg, .webp, .bmp). "
-            "Use sempre que o usuário pedir para ler prints, capturas de tela, fotos de documentos "
-            "ou descrever imagens. Suporta caminho do arquivo ou diretório (localiza a imagem mais recente)."
+            "Suporta análise de arquivo individual ou varredura de múltiplos prints/fotos em uma pasta, "
+            "informando a quantidade total e interpretando o conteúdo de cada uma em etapas."
         )
 
     @property
@@ -54,26 +56,26 @@ class VisionSkill(Skill):
         Schema dos parâmetros aceitos pela ferramenta.
 
         Returns:
-            dict: Schema com action ('ocr', 'describe', 'auto'), path e prompt.
+            dict: Schema com action ('auto', 'ocr', 'describe', 'batch'), path e prompt.
         """
         return {
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["auto", "ocr", "describe"],
+                    "enum": ["auto", "ocr", "describe", "batch"],
                     "description": (
-                        "Ação: 'auto' (detecta automaticamente), 'ocr' (extrai texto de prints e documentos) "
-                        "ou 'describe' (descreve a imagem visualmente)."
+                        "Ação: 'auto' (detecta automaticamente), 'batch' (analisa todas as imagens de uma pasta), "
+                        "'ocr' (extrai texto de prints) ou 'describe' (descreve a imagem visualmente)."
                     ),
                 },
                 "path": {
                     "type": "string",
-                    "description": "Caminho da imagem ou da pasta onde ela está (ex: '~/Downloads', '~/Imagens/foto.png').",
+                    "description": "Caminho da imagem ou da pasta onde estão as imagens (ex: '~/Downloads', '~/Imagens/foto.png').",
                 },
                 "prompt": {
                     "type": "string",
-                    "description": "Pergunta ou instrução específica sobre a imagem (opcional).",
+                    "description": "Pergunta ou instrução específica sobre as imagens (opcional).",
                 },
             },
             "required": ["path"],
@@ -81,13 +83,13 @@ class VisionSkill(Skill):
 
     def execute(self, **kwargs: Any) -> str:
         """
-        Executa a interpretação da imagem ou extração via OCR.
+        Executa a interpretação da imagem individual ou varredura em lote com contagem e cache temporário.
 
         Args:
             **kwargs: Dicionário contendo 'path', 'action' e 'prompt'.
 
         Returns:
-            str: Texto extraído da imagem ou descrição semântica dos elementos visuais.
+            str: Relatório com total de imagens, contexto e texto extraído de cada uma.
         """
         raw_path = kwargs.get("path", "")
         action = kwargs.get("action", "auto").lower()
@@ -96,33 +98,115 @@ class VisionSkill(Skill):
         if not raw_path:
             return "Erro: Nenhum caminho de imagem ou diretório foi especificado."
 
-        target_file, resolve_info = self._resolve_image_path(raw_path)
-        if not target_file:
-            return resolve_info
+        p = Path(raw_path).expanduser().resolve()
+        if not p.exists():
+            if p.parent.exists() and p.parent.is_dir() and p.parent != Path.home():
+                p = p.parent
+            else:
+                return f"Erro: Caminho não encontrado: '{raw_path}'."
 
-        # Determina a ação inteligente se for 'auto'
-        if action == "auto":
-            text_keywords = {"ler", "texto", "escrito", "diz", "print", "código", "erro", "ocr", "conteúdo"}
-            has_text_intent = any(k in user_prompt.lower() for k in text_keywords)
-            action = "ocr" if has_text_intent or not user_prompt else "describe"
+        # Se for um diretório (ou action='batch'), executa análise multi-imagem em lote
+        if p.is_dir():
+            return self._execute_batch(p, user_prompt)
 
-        if action == "ocr" or not self._find_available_vlm():
-            ocr_text = self._run_ocr(target_file)
-            if not ocr_text.strip():
-                return f"{resolve_info}Nenhum texto legível foi detectado na imagem '{target_file.name}'."
-            context_hint = self._infer_context(ocr_text, target_file.name)
-            return (
-                f"{resolve_info}Análise da Imagem '{target_file.name}':\n"
-                f"• Tipo/Contexto detectado: {context_hint}\n"
-                f"• Texto completo extraído da imagem:\n"
-                f"\"\"\"\n{ocr_text.strip()}\n\"\"\"\n\n"
-                f"Orientações para o Assistente: Não copie o texto acima de forma crua. "
-                f"Interprete o que essa imagem representa (ex: terminal, aplicação, conversa, erro), "
-                f"resuma os pontos principais e explique de forma inteligente o conteúdo visual."
+        # Se for um arquivo individual
+        if p.is_file():
+            if p.suffix.lower() not in self.SUPPORTED_EXTS:
+                return f"Erro: O arquivo '{p.name}' não é um formato de imagem suportado."
+            return self._execute_single(p, action, user_prompt)
+
+        return f"Erro: Caminho inválido: '{raw_path}'."
+
+    def _execute_batch(self, dir_path: Path, prompt: str) -> str:
+        """
+        Processa todas as imagens encontradas em uma pasta de forma segura, mantendo cache em rascunho temporário.
+
+        Args:
+            dir_path: Diretório a ser varrido.
+            prompt: Pergunta ou instrução do usuário.
+
+        Returns:
+            str: Relatório estruturado com contagem e análise individual de cada imagem.
+        """
+        images: List[Path] = []
+        for ext in self.SUPPORTED_EXTS:
+            images.extend(dir_path.glob(f"*{ext}"))
+            images.extend(dir_path.glob(f"*{ext.upper()}"))
+
+        if not images:
+            return f"Nenhuma imagem suportada foi encontrada na pasta '{dir_path.name}'."
+
+        # Ordena da mais recente para a mais antiga
+        images.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+        total_found = len(images)
+        batch_to_process = images[: self.MAX_BATCH_IMAGES]
+
+        self.SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
+        results = [
+            f"📸 Varredura de Imagens na Pasta '{dir_path.name}':",
+            f"• Total de imagens encontradas: {total_found} arquivo(s)",
+            f"• Analisando as {len(batch_to_process)} imagens mais recentes em ordem cronológica:\n",
+        ]
+
+        from datetime import datetime
+
+        for idx, img in enumerate(batch_to_process, 1):
+            mtime_str = datetime.fromtimestamp(img.stat().st_mtime).strftime("%H:%M:%S")
+            size_kb = max(1, img.stat().st_size // 1024)
+            ocr_text = self._run_ocr(img)
+            context = self._infer_context(ocr_text, img.name)
+
+            # Salva o texto bruto integral na pasta temporária de rascunhos para economizar tokens
+            scratch_file = self.SCRATCH_DIR / f"ocr_{img.stem}.txt"
+            try:
+                scratch_file.write_text(ocr_text, encoding="utf-8")
+            except Exception:
+                pass
+
+            # Amostra condensada para o LLM
+            lines = [l.strip() for l in ocr_text.splitlines() if l.strip()]
+            sample_preview = " | ".join(lines[:4]) if lines else "Sem texto legível."
+            if len(sample_preview) > 220:
+                sample_preview = sample_preview[:220] + "..."
+
+            results.append(
+                f"[{idx}/{len(batch_to_process)}] Arquivo: '{img.name}' ({mtime_str}, {size_kb} KB)\n"
+                f"   • Contexto Visual: {context}\n"
+                f"   • Conteúdo identificado: {sample_preview}\n"
             )
 
-        # Ação 'describe' ou análise multimodal via VLM
-        return self._run_vlm(target_file, user_prompt, resolve_info)
+        if total_found > self.MAX_BATCH_IMAGES:
+            results.append(f"... e mais {total_found - self.MAX_BATCH_IMAGES} imagem(ns) antigas não inclusas neste lote.")
+
+        results.append(
+            "\nOrientações para o Assistente: Responda informando a quantidade total de imagens encontradas, "
+            "descreva o que cada uma delas representa em etapas cronológicas e explique o contexto do que o usuário estava fazendo."
+        )
+
+        return "\n".join(results)
+
+    def _execute_single(self, img_path: Path, action: str, prompt: str) -> str:
+        """Processa um arquivo individual de imagem."""
+        if action == "auto":
+            text_keywords = {"ler", "texto", "escrito", "diz", "print", "código", "erro", "ocr", "conteúdo"}
+            has_text_intent = any(k in prompt.lower() for k in text_keywords)
+            action = "ocr" if has_text_intent or not prompt else "describe"
+
+        if action == "ocr" or not self._find_available_vlm():
+            ocr_text = self._run_ocr(img_path)
+            if not ocr_text.strip():
+                return f"Nenhum texto legível foi detectado na imagem '{img_path.name}'."
+            context_hint = self._infer_context(ocr_text, img_path.name)
+            return (
+                f"Análise da Imagem '{img_path.name}':\n"
+                f"• Tipo/Contexto detectado: {context_hint}\n"
+                f"• Texto extraído da imagem:\n"
+                f"\"\"\"\n{ocr_text.strip()[:2000]}\n\"\"\"\n\n"
+                f"Orientações para o Assistente: Não copie o texto acima de forma crua. "
+                f"Interprete o que essa imagem representa e explique seu significado."
+            )
+
+        return self._run_vlm(img_path, prompt, "")
 
     def _infer_context(self, text: str, filename: str) -> str:
         """
