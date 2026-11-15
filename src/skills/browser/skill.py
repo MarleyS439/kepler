@@ -51,13 +51,23 @@ class BrowserSkill(Skill):
             "required": ["action"],
         }
 
+    def _clean_query(self, query: str) -> str:
+        """Limpa parâmetros espúrios que o LLM ou o usuário possam ter colado no query (ex: a=como fazer...)."""
+        if not query:
+            return ""
+        # Remove prefixos como 'a=', 'q=', 'search=', etc.
+        query = re.sub(r"^(?:a|q|query|search|termo)\s*=\s*", "", query, flags=re.IGNORECASE)
+        # Remove pontuações desnecessárias no início ou fim
+        return query.strip().strip("'\"")
+
     def execute(self, **kwargs) -> str:
         action = kwargs.get("action", "search")
         if action == "visit" or kwargs.get("url"):
             url = kwargs.get("url") or kwargs.get("query")
             return self._visit_url(url)
         else:
-            query = kwargs.get("query") or kwargs.get("url", "")
+            raw_query = kwargs.get("query") or kwargs.get("url", "")
+            query = self._clean_query(raw_query)
             engine = kwargs.get("engine", "auto").lower()
             lang = kwargs.get("lang", "pt").lower()
             return self._multi_search(query, engine=engine, lang=lang)
@@ -77,8 +87,6 @@ class BrowserSkill(Skill):
             "--disable-dev-shm-usage",
             "--disable-software-rasterizer",
             "--disable-extensions",
-            "--no-zygote",
-            "--single-process",
             "--dump-dom",
             url,
         ]
@@ -123,11 +131,11 @@ class BrowserSkill(Skill):
             results = self._search_duckduckgo(query, lang)
             engine_used = "DuckDuckGo"
         else:
-            # Modo AUTO: tenta Bing primeiro (mais rápido e assertivo), depois Yahoo, depois DuckDuckGo, depois Google
+            # Modo AUTO: DuckDuckGo em primeiro (mais assertivo para frases naturais/receitas/notícias), seguido de Bing, Yahoo e Google
             for eng_name, eng_func in [
+                ("DuckDuckGo", self._search_duckduckgo),
                 ("Bing", self._search_bing),
                 ("Yahoo", self._search_yahoo),
-                ("DuckDuckGo", self._search_duckduckgo),
                 ("Google", self._search_google),
             ]:
                 try:
@@ -152,11 +160,42 @@ class BrowserSkill(Skill):
 
         return "\n".join(formatted)
 
+    def _search_duckduckgo(self, query: str, lang: str = "pt") -> list:
+        """Busca no DuckDuckGo via parsing HTML direto (ultra-rápido, sem dependências ou bloqueios)."""
+        url = f"https://html.duckduckgo.com/html/?q={urllib.parse.quote_plus(query)}"
+        headers = {
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0",
+            "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7" if lang == "pt" else "en-US,en;q=0.9",
+        }
+        try:
+            r = requests.get(url, headers=headers, timeout=8)
+            if r.status_code != 200:
+                return []
+            soup = BeautifulSoup(r.text, "html.parser")
+            items = []
+            for res in soup.select(".result")[:5]:
+                t = res.select_one(".result__title")
+                s = res.select_one(".result__snippet")
+                a = t.find("a") if t else None
+                if t and a:
+                    title = t.get_text(strip=True)
+                    snippet = s.get_text(strip=True) if s else ""
+                    raw_href = a.get("href", "")
+                    clean_url = raw_href
+                    if "uddg=" in raw_href:
+                        m = re.search(r"uddg=([^&]+)", raw_href)
+                        if m:
+                            clean_url = urllib.parse.unquote(m.group(1))
+                    items.append({"title": title, "snippet": snippet, "url": clean_url})
+            return items
+        except Exception:
+            return []
+
     def _search_bing(self, query: str, lang: str = "pt") -> list:
         lang_param = "pt-br" if lang == "pt" else "en-us"
         url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(query)}&setlang={lang_param}"
         headers = {
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
             "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7" if lang == "pt" else "en-US,en;q=0.9",
         }
         r = requests.get(url, headers=headers, timeout=8)

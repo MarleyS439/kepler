@@ -239,6 +239,26 @@ class Interaction:
             except Exception:
                 pass
 
+        elif "Action:" in content:
+            # Captura simulação de ferramenta em formato texto gerada por alguns modelos (ex: Action: browser \n Path/Query: ...)
+            try:
+                m_action = re.search(r"Action:\s*(\w+)", content, re.IGNORECASE)
+                m_query = re.search(r"(?:Path|Query|Args?):\s*(.+)", content, re.IGNORECASE)
+                if m_action and registry.get(m_action.group(1).lower()):
+                    t_name = m_action.group(1).lower()
+                    t_arg = m_query.group(1).strip() if m_query else ""
+                    args = {"action": "search", "query": t_arg} if t_name == "browser" else {}
+                    print(f"{Fore.MAGENTA}⚡ Executando ferramenta detectada em texto: {t_name} ({args}){Style.RESET_ALL}")
+                    result = registry.execute(t_name, **args)
+                    print(f"{Fore.MAGENTA}✔ Resultado: {result}{Style.RESET_ALL}")
+                    HISTORY.append({
+                        "role": "tool",
+                        "content": f"Resultado da ferramenta {t_name}: {result}",
+                    })
+                    executed_any_tool = True
+            except Exception:
+                pass
+
         if executed_any_tool:
             try:
                 second_payload = {
