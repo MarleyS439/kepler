@@ -176,19 +176,25 @@ class Interaction:
             "messages": HISTORY,
             "tools": registry.to_ollama_tools(),
             "stream": False,
-            "keep_alive": "5m",
+            "keep_alive": "30m",
             "options": {
                 "num_ctx": 4096,
                 "temperature": 0.3,
             },
         }
 
+        print(f"{Fore.LIGHTBLACK_EX}🧠 Processando com Ollama ({config.OLLAMA_MODEL})...{Style.RESET_ALL}", end="\r", flush=True)
+
         try:
             resp = requests.post(config.OLLAMA_URL, json=payload, timeout=90)
+            sys.stdout.write(" " * 65 + "\r")
+            sys.stdout.flush()
             resp.raise_for_status()
             data = resp.json()
             message = data.get("message", {})
         except Exception as e:
+            sys.stdout.write(" " * 65 + "\r")
+            sys.stdout.flush()
             return f"Desculpe, tive um problema ao conectar com o modelo local Ollama: {e}"
 
         tool_calls = message.get("tool_calls")
@@ -237,10 +243,13 @@ class Interaction:
                     "model": config.OLLAMA_MODEL,
                     "messages": HISTORY,
                     "stream": False,
-                    "keep_alive": "5m",
+                    "keep_alive": "30m",
                     "options": {"num_ctx": 4096, "temperature": 0.4},
                 }
+                print(f"{Fore.LIGHTBLACK_EX}🤖 Sintetizando resposta final...{Style.RESET_ALL}", end="\r", flush=True)
                 sec_resp = requests.post(config.OLLAMA_URL, json=second_payload, timeout=90)
+                sys.stdout.write(" " * 65 + "\r")
+                sys.stdout.flush()
                 final_content = sec_resp.json().get("message", {}).get("content", "").strip()
                 HISTORY.append({"role": "assistant", "content": final_content})
                 if len(HISTORY) >= 12 or get_history_token_estimate() > 2500:

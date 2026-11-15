@@ -215,6 +215,21 @@ def main() -> None:
 
     print_banner()
 
+    # Pré-aquece o modelo no Ollama em segundo plano (evita espera de carregamento do disco no primeiro comando)
+    def _warmup_ollama():
+        try:
+            import requests
+            requests.post(
+                "http://localhost:11434/api/generate",
+                json={"model": config.OLLAMA_MODEL, "keep_alive": "30m"},
+                timeout=15,
+            )
+        except Exception:
+            pass
+
+    import threading
+    threading.Thread(target=_warmup_ollama, daemon=True).start()
+
     # Saudação inicial (falada se modo voz, apenas texto se modo texto)
     try:
         Interaction.talk("Assistente pronto. Como posso ajudar você hoje?")
