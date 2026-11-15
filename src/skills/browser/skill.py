@@ -74,6 +74,11 @@ class BrowserSkill(Skill):
             "--headless=new",
             "--disable-gpu",
             "--no-sandbox",
+            "--disable-dev-shm-usage",
+            "--disable-software-rasterizer",
+            "--disable-extensions",
+            "--no-zygote",
+            "--single-process",
             "--dump-dom",
             url,
         ]

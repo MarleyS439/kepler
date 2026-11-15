@@ -119,6 +119,12 @@ def handle_commands(user_text: str) -> bool:
         print(f"\n{Fore.GREEN}🌐 {msg}{Style.RESET_ALL}")
         return True
 
+    elif cmd in ("/limpar", "/clear", "/reset", "limpar conversa"):
+        from memory.memory import reset_history
+        reset_history()
+        print(f"\n{Fore.GREEN}🧹 Contexto e histórico limpos com sucesso. Tokens liberados!{Style.RESET_ALL}")
+        return True
+
     elif cmd in ("/ajuda", "/help"):
         print(f"""
 {Fore.CYAN}--- SKILLS DISPONÍVEIS ---{Style.RESET_ALL}
