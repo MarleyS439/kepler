@@ -61,6 +61,16 @@ class FileSystemSkill(Skill):
         elif action == "read":
             if not p.is_file():
                 return f"Arquivo não encontrado: {raw_path}"
+            
+            # Se for PDF ou Excel, delega transparentemente para DocumentSkill
+            ext = p.suffix.lower()
+            if ext == ".pdf":
+                from skills.document.skill import DocumentSkill
+                return DocumentSkill().execute(action="read_pdf", path=str(p))
+            elif ext in [".xlsx", ".xls"]:
+                from skills.document.skill import DocumentSkill
+                return DocumentSkill().execute(action="read_excel", path=str(p))
+
             try:
                 text = p.read_text(encoding="utf-8", errors="ignore")
                 if len(text) > 2000:

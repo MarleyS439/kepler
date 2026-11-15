@@ -79,6 +79,7 @@ Você possui ferramentas (skills) para interagir com o sistema e com a internet:
 - 'weather': consulta previsão do tempo e clima de qualquer cidade.
 - 'application': abre, fecha ou lista programas (firefox, kate, dolphin, konsole, etc).
 - 'filesystem': lista diretórios, lê arquivos ou busca no disco.
+- 'document': lê arquivos PDF (.pdf) com 'read_pdf', lê planilhas Excel/CSV (.xlsx, .csv) com 'read_excel', e edita ou cria planilhas Excel (.xlsx) com 'edit_excel' (alterando células ou adicionando linhas).
 - 'terminal': verifica status do computador (RAM, CPU, bateria, data/hora) e ajusta volume.
 - 'memory': salva e consulta lembretes e anotações.
 
