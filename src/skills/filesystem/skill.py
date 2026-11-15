@@ -23,7 +23,7 @@ class FileSystemSkill(Skill):
 
     @property
     def description(self) -> str:
-        return "Acessa o sistema de arquivos local: lista pastas, lê o conteúdo de arquivos de texto ou busca arquivos."
+        return "Gerencia arquivos locais: lista pastas, lê arquivos, busca arquivos ou cria/salva novos arquivos no computador com action='write'."
 
     @property
     def parameters(self) -> dict:
@@ -32,20 +32,20 @@ class FileSystemSkill(Skill):
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["list", "read", "search", "write"],
-                    "description": "Ação: 'list' (listar diretório), 'read' (ler arquivo), 'search' (procurar arquivo) ou 'write' (escrever).",
+                    "enum": ["write", "list", "read", "search"],
+                    "description": "Ação: 'write' (criar/gravar novo arquivo com o código ou texto), 'list' (listar diretório), 'read' (ler arquivo) ou 'search' (procurar arquivo).",
                 },
                 "path": {
                     "type": "string",
-                    "description": "Caminho do diretório ou arquivo (suporta ~). Ex: '~/Downloads', '~/Desktop'.",
+                    "description": "Caminho do arquivo ou diretório (ex: '~/Downloads/MediaSalario.java', '~/Downloads').",
+                },
+                "content": {
+                    "type": "string",
+                    "description": "Conteúdo de código ou texto completo a ser salvo no arquivo quando action='write'.",
                 },
                 "query": {
                     "type": "string",
                     "description": "Padrão de busca para ação 'search' (ex: '*.java', '*.txt').",
-                },
-                "content": {
-                    "type": "string",
-                    "description": "Conteúdo a escrever caso a ação seja 'write'.",
                 },
             },
             "required": ["action"],

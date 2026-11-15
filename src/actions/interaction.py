@@ -202,6 +202,22 @@ class Interaction:
         tool_calls = message.get("tool_calls")
         content = message.get("content", "").strip()
 
+        # Fallback: Se o modelo retornou vazio tanto em content quanto em tool_calls, refaz sem tools
+        if not content and not tool_calls:
+            try:
+                plain_payload = {
+                    "model": config.OLLAMA_MODEL,
+                    "messages": HISTORY,
+                    "stream": False,
+                    "keep_alive": "30m",
+                    "options": {"num_ctx": 4096, "temperature": 0.4},
+                }
+                fb_resp = requests.post(config.OLLAMA_URL, json=plain_payload, timeout=90)
+                if fb_resp.status_code == 200:
+                    content = fb_resp.json().get("message", {}).get("content", "").strip()
+            except Exception:
+                pass
+
         executed_any_tool = False
 
         if tool_calls:
@@ -243,11 +259,19 @@ class Interaction:
             # Captura simulação de ferramenta em formato texto gerada por alguns modelos (ex: Action: browser \n Path/Query: ...)
             try:
                 m_action = re.search(r"Action:\s*(\w+)", content, re.IGNORECASE)
-                m_query = re.search(r"(?:Path|Query|Args?):\s*(.+)", content, re.IGNORECASE)
+                m_path = re.search(r"(?:Path|File):\s*['\"]?([^'\"\n]+)['\"]?", content, re.IGNORECASE)
+                m_content = re.search(r"content=['\"]{1,3}([\s\S]+?)['\"]{1,3}", content, re.IGNORECASE)
                 if m_action and registry.get(m_action.group(1).lower()):
                     t_name = m_action.group(1).lower()
-                    t_arg = m_query.group(1).strip() if m_query else ""
-                    args = {"action": "search", "query": t_arg} if t_name == "browser" else {}
+                    if t_name == "filesystem" and m_path:
+                        f_path = m_path.group(1).strip()
+                        f_content = m_content.group(1) if m_content else ""
+                        args = {"action": "write", "path": f_path, "content": f_content}
+                    else:
+                        m_query = re.search(r"(?:Path|Query|Args?):\s*(.+)", content, re.IGNORECASE)
+                        t_arg = m_query.group(1).strip() if m_query else ""
+                        args = {"action": "search", "query": t_arg} if t_name == "browser" else {}
+
                     print(f"{Fore.MAGENTA}⚡ Executando ferramenta detectada em texto: {t_name} ({args}){Style.RESET_ALL}")
                     result = registry.execute(t_name, **args)
                     print(f"{Fore.MAGENTA}✔ Resultado: {result}{Style.RESET_ALL}")

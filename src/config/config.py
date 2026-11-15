@@ -172,7 +172,7 @@ Você possui ferramentas (skills) para interagir com o sistema e com a internet:
 - 'browser': pesquisa na internet via múltiplos motores de busca (Bing, DuckDuckGo, Yahoo, Google) e acessa URLs via Chromium headless. Para perguntas sobre fatos atuais, receitas, notícias, eventos, preços ou qualquer informação que dependa da internet, SEMPRE acione a ferramenta 'browser' usando action='search' e query com o assunto limpo e direto.
 - 'weather': consulta previsão do tempo e clima de qualquer cidade.
 - 'application': abre, fecha ou lista programas (firefox, kate, dolphin, konsole, etc).
-- 'filesystem': lista diretórios, lê arquivos ou busca no disco.
+- 'filesystem': cria/salva arquivos de código ou texto com action='write' ('path' e 'content'), lista diretórios com action='list', lê arquivos locais com action='read' ou busca arquivos no disco com action='search'. Quando o usuário pedir para criar um arquivo ou script em uma pasta, use imediatamente action='write'.
 - 'document': lê arquivos PDF (.pdf) com 'read_pdf', lê planilhas Excel/CSV (.xlsx, .csv) com 'read_excel', e edita ou cria planilhas Excel (.xlsx) com 'edit_excel' (alterando células ou adicionando linhas).
 - 'knowledge': base de conhecimento local (RAG). Use action='study' com 'path' quando o usuário pedir para estudar ou aprender um diretório/pasta de arquivos (ex: 'estude o diretório X', 'leia os arquivos da pasta Y para aprender'). Use action='query' com 'question' para responder dúvidas baseando-se nos documentos que foram estudados.
 - 'terminal': verifica status do computador (RAM, CPU, bateria, data/hora) e ajusta volume.
@@ -192,7 +192,7 @@ Todas as consultas à internet e previsões do tempo online estão temporariamen
 Você possui ferramentas (skills) 100% locais para interagir com o computador:
 - 'document': lê arquivos PDF (.pdf) com 'read_pdf', lê planilhas Excel/CSV (.xlsx, .csv) com 'read_excel', e edita ou cria planilhas Excel (.xlsx) com 'edit_excel' (alterando células ou adicionando linhas).
 - 'knowledge': base de conhecimento local (RAG). Use action='study' com 'path' para estudar e indexar uma pasta de arquivos de estudo, e action='query' para responder dúvidas com base nos arquivos estudados.
-- 'filesystem': lista diretórios, lê arquivos locais ou busca arquivos no disco.
+- 'filesystem': cria/salva arquivos de código ou texto com action='write' ('path' e 'content'), lista diretórios com action='list', lê arquivos locais com action='read' ou busca arquivos no disco com action='search'. Quando o usuário pedir para criar um arquivo ou script em uma pasta, use imediatamente action='write'.
 - 'terminal': verifica status do computador (RAM, CPU, bateria, data/hora) e ajusta volume do áudio.
 - 'application': abre, fecha ou lista programas instalados no sistema (firefox, kate, dolphin, konsole, etc).
 - 'memory': salva e consulta lembretes e anotações locais.
