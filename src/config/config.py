@@ -65,8 +65,29 @@ def get_available_models():
     return ["qwen2.5:3b-instruct", "bonsai-2:4b", "bonsai-2:9b", "llama3.2:latest"]
 
 
+def unload_inactive_models(keep_model: str = ""):
+    """Descarrega imediatamente da RAM qualquer modelo do Ollama que não seja o atual."""
+    try:
+        import requests
+        ps_res = requests.get("http://localhost:11434/api/ps", timeout=5)
+        if ps_res.status_code == 200:
+            for item in ps_res.json().get("models", []):
+                m_name = item.get("name")
+                if m_name and m_name != keep_model:
+                    try:
+                        requests.post(
+                            "http://localhost:11434/api/generate",
+                            json={"model": m_name, "keep_alive": 0},
+                            timeout=5,
+                        )
+                    except Exception:
+                        pass
+    except Exception:
+        pass
+
+
 def set_model(model_name: str) -> str:
-    """Altera o modelo do Ollama em tempo de execução."""
+    """Altera o modelo do Ollama em tempo de execução e libera a RAM do modelo anterior."""
     global OLLAMA_MODEL
     model_name = model_name.strip()
     available = get_available_models()
@@ -81,7 +102,11 @@ def set_model(model_name: str) -> str:
             break
 
     target = matched or model_name
+    old_model = OLLAMA_MODEL
     OLLAMA_MODEL = target
+
+    # Libera imediatamente a RAM matando/descarregando o modelo antigo
+    unload_inactive_models(keep_model=target)
 
     # Pré-aquece o novo modelo em segundo plano
     def _warmup():
@@ -103,7 +128,7 @@ def set_model(model_name: str) -> str:
     import threading
     threading.Thread(target=_warmup, daemon=True).start()
 
-    return f"Modelo alterado com sucesso para: {target}"
+    return f"Modelo alterado com sucesso para: {target} (memória do anterior liberada)"
 SPEAK_ENABLED = True    # Se True, sintetiza áudio e usa o CAVA; se False, apenas exibe texto
 LISTEN_ENABLED = True   # Se True, ouve o microfone; se False, entrada via teclado
 OFFLINE_MODE = False    # Se True, desativa acesso à internet e ferramentas de rede

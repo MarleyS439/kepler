@@ -241,13 +241,21 @@ def main() -> None:
 
     print_banner()
 
+    # Limpa outros modelos da RAM e mantém apenas o modelo ativo
+    config.unload_inactive_models(keep_model=config.OLLAMA_MODEL)
+
     # Pré-aquece o modelo no Ollama em segundo plano (evita espera de carregamento do disco no primeiro comando)
     def _warmup_ollama():
         try:
             import requests
             requests.post(
-                "http://localhost:11434/api/generate",
-                json={"model": config.OLLAMA_MODEL, "keep_alive": "30m"},
+                "http://localhost:11434/api/chat",
+                json={
+                    "model": config.OLLAMA_MODEL,
+                    "messages": [{"role": "user", "content": "1"}],
+                    "options": {"num_predict": 1},
+                    "keep_alive": "30m",
+                },
                 timeout=15,
             )
         except Exception:
