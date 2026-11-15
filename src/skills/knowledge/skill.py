@@ -164,7 +164,7 @@ class KnowledgeSkill(Skill):
     # Guardrails de Proteção de Memória e Escopo
     MAX_INDEX_FILES: int = 150
     MAX_CHUNKS: int = 2500
-    MAX_FILE_BYTES: int = 2 * 1024 * 1024  # 2 MB por arquivo
+    MAX_FILE_BYTES: int = 25 * 1024 * 1024  # 25 MB por arquivo (suporta apostilas e PDFs de aulas)
     MAX_DIR_DEPTH: int = 5
     CHUNK_SIZE: int = 700
     CHUNK_OVERLAP: int = 100
@@ -288,26 +288,41 @@ class KnowledgeSkill(Skill):
         }
 
         found_files: List[Path] = []
-        for root, dirs, files in os.walk(p):
-            rel_depth = len(Path(root).relative_to(p).parts)
-            if rel_depth > self.MAX_DIR_DEPTH:
-                dirs[:] = []
-                continue
-            dirs[:] = [d for d in dirs if not d.startswith(".") and d not in {"node_modules", "target", "build", "dist", ".git", ".venv"}]
-            for file in files:
-                if file.startswith("."):
+        if p.is_file():
+            if p.suffix.lower() in supported_exts and p.stat().st_size <= self.MAX_FILE_BYTES:
+                found_files.append(p)
+        else:
+            for root, dirs, files in os.walk(p):
+                rel_depth = len(Path(root).relative_to(p).parts)
+                if rel_depth > self.MAX_DIR_DEPTH:
+                    dirs[:] = []
                     continue
-                fp = Path(root) / file
-                if fp.suffix.lower() in supported_exts:
-                    try:
-                        if fp.stat().st_size <= self.MAX_FILE_BYTES:
-                            found_files.append(fp)
-                    except Exception:
-                        pass
+                # Ignora diretórios de dependências, builds e projetos de código-fonte
+                dirs[:] = [
+                    d for d in dirs
+                    if not d.startswith(".")
+                    and d not in {
+                        "node_modules", "target", "build", "dist", ".git", ".venv",
+                        "__pycache__", "voice-assistant",
+                    }
+                ]
+                # Ordena arquivos priorizando PDFs e documentos primeiro
+                doc_files = [f for f in files if Path(f).suffix.lower() in {".pdf", ".md", ".txt", ".csv"}]
+                other_files = [f for f in files if f not in doc_files]
+                for file in doc_files + other_files:
+                    if file.startswith("."):
+                        continue
+                    fp = Path(root) / file
+                    if fp.suffix.lower() in supported_exts:
+                        try:
+                            if fp.stat().st_size <= self.MAX_FILE_BYTES:
+                                found_files.append(fp)
+                        except Exception:
+                            pass
+                    if len(found_files) >= self.MAX_INDEX_FILES:
+                        break
                 if len(found_files) >= self.MAX_INDEX_FILES:
                     break
-            if len(found_files) >= self.MAX_INDEX_FILES:
-                break
 
         if not found_files:
             return f"Nenhum arquivo de texto ou documento suportado foi encontrado em '{p}'."

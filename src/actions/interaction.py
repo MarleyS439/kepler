@@ -204,8 +204,8 @@ class Interaction:
     @staticmethod
     def ask(text: str) -> str:
         """
-        Envia a mensagem ao modelo Ollama com Function Calling, executa as ferramentas solicitadas
-        e sintetiza a resposta final estruturada.
+        Envia a mensagem ao modelo Ollama com suporte a Agent Loop Multi-Turn (Ações Encadeadas),
+        executa as ferramentas solicitadas em sequência e sintetiza a resposta final estruturada.
 
         Args:
             text: Mensagem ou pergunta do usuário.
@@ -215,133 +215,161 @@ class Interaction:
         """
         HISTORY.append({"role": "user", "content": text})
 
-        payload = {
-            "model": config.OLLAMA_MODEL,
-            "messages": HISTORY,
-            "tools": registry.to_ollama_tools(),
-            "stream": False,
-            "keep_alive": "30m",
-            "options": {
-                "num_ctx": 4096,
-                "temperature": 0.3,
-            },
-        }
+        max_turns = 4
+        current_turn = 0
+        final_content = ""
 
-        print(f"{Fore.LIGHTBLACK_EX}🧠 Processando com Ollama ({config.OLLAMA_MODEL})...{Style.RESET_ALL}", end="\r", flush=True)
+        while current_turn < max_turns:
+            current_turn += 1
+            payload = {
+                "model": config.OLLAMA_MODEL,
+                "messages": HISTORY,
+                "tools": registry.to_ollama_tools(),
+                "stream": False,
+                "keep_alive": "30m",
+                "options": {
+                    "num_ctx": 4096,
+                    "temperature": 0.2 if current_turn == 1 else 0.35,
+                },
+            }
 
-        try:
-            resp = requests.post(config.OLLAMA_URL, json=payload, timeout=90)
-            sys.stdout.write(" " * 65 + "\r")
-            sys.stdout.flush()
-            resp.raise_for_status()
-            data = resp.json()
-            message = data.get("message", {})
-        except Exception as e:
-            sys.stdout.write(" " * 65 + "\r")
-            sys.stdout.flush()
-            return f"Desculpe, tive um problema ao conectar com o modelo local Ollama: {e}"
+            step_label = f" (passo {current_turn}/{max_turns})" if current_turn > 1 else ""
+            print(f"{Fore.LIGHTBLACK_EX}🧠 Processando com Ollama ({config.OLLAMA_MODEL}){step_label}...{Style.RESET_ALL}", end="\r", flush=True)
 
-        tool_calls = message.get("tool_calls")
-        content = message.get("content", "").strip()
-
-        # Fallback: Se o modelo retornou vazio tanto em content quanto em tool_calls, refaz sem tools
-        if not content and not tool_calls:
             try:
-                plain_payload = {
-                    "model": config.OLLAMA_MODEL,
-                    "messages": HISTORY,
-                    "stream": False,
-                    "keep_alive": "30m",
-                    "options": {"num_ctx": 4096, "temperature": 0.4},
-                }
-                fb_resp = requests.post(config.OLLAMA_URL, json=plain_payload, timeout=90)
-                if fb_resp.status_code == 200:
-                    content = fb_resp.json().get("message", {}).get("content", "").strip()
-            except Exception:
-                pass
+                resp = requests.post(config.OLLAMA_URL, json=payload, timeout=90)
+                sys.stdout.write(" " * 75 + "\r")
+                sys.stdout.flush()
+                resp.raise_for_status()
+                data = resp.json()
+                message = data.get("message", {})
+            except Exception as e:
+                sys.stdout.write(" " * 75 + "\r")
+                sys.stdout.flush()
+                return f"Desculpe, tive um problema ao conectar com o modelo local Ollama: {e}"
 
-        executed_any_tool = False
+            tool_calls = message.get("tool_calls")
+            content = message.get("content", "").strip()
 
-        if tool_calls:
-            for tc in tool_calls:
-                func = tc.get("function", {})
-                name = func.get("name")
-                args = func.get("arguments", {})
-                if isinstance(args, str):
-                    try:
-                        args = json.loads(args)
-                    except Exception:
-                        args = {}
-                print(f"{Fore.MAGENTA}⚡ Executando ferramenta: {name} ({args}){Style.RESET_ALL}")
-                result = registry.execute(name, **args)
-                print(f"{Fore.MAGENTA}✔ Resultado: {result}{Style.RESET_ALL}")
-                HISTORY.append({"role": "tool", "content": str(result), "name": name})
-                executed_any_tool = True
+            executed_any_tool = False
 
-        elif "{" in content and "}" in content:
-            try:
-                m = re.search(r"\{.*\}", content, re.DOTALL)
-                if m:
-                    j = json.loads(m.group(0))
-                    name = j.get("name") or j.get("action") or j.get("tool")
-                    args = j.get("arguments") or j.get("params") or {}
-                    if name and registry.get(name):
-                        print(f"{Fore.MAGENTA}⚡ Executando ferramenta (JSON): {name} ({args}){Style.RESET_ALL}")
-                        result = registry.execute(name, **args)
-                        print(f"{Fore.MAGENTA}✔ Resultado: {result}{Style.RESET_ALL}")
-                        HISTORY.append({
-                            "role": "tool",
-                            "content": f"Resultado da ferramenta {name}: {result}",
-                        })
-                        executed_any_tool = True
-            except Exception:
-                pass
-
-        elif "Action:" in content:
-            # Captura simulação de ferramenta em formato texto gerada por alguns modelos (ex: Action: filesystem / browser)
-            try:
-                import textwrap
-                m_action = re.search(r"Action:\s*(\w+)", content, re.IGNORECASE)
-                m_path = re.search(r"(?:Path|File|Caminho):\s*['\"]?([^\r\n'\"]+)['\"]?", content, re.IGNORECASE)
-                if m_action and registry.get(m_action.group(1).lower()):
-                    t_name = m_action.group(1).lower()
-                    if t_name == "filesystem" and m_path:
-                        f_path = m_path.group(1).strip()
-                        # Extrai o código-fonte em formato markdown ``` ou formato yaml content: | ou aspas
-                        m_code_block = re.search(r"```(?:\w+)?\s*\n([\s\S]+?)```", content)
-                        if m_code_block:
-                            f_content = m_code_block.group(1).strip()
-                        else:
-                            m_yaml = re.search(
-                                r"(?:content|conteúdo):\s*(?:\||>)?\s*\n([\s\S]+?)(?:\n[A-ZÀ-Úa-z_]+:|\n\n[A-ZÀ-Ú]|\Z)",
-                                content,
-                                re.IGNORECASE,
-                            )
-                            if m_yaml:
-                                f_content = textwrap.dedent(m_yaml.group(1)).strip()
-                            else:
-                                m_quote = re.search(r"content=[\'\"]{1,3}([\s\S]+?)[\'\"]{1,3}", content, re.IGNORECASE)
-                                f_content = m_quote.group(1).strip() if m_quote else ""
-                        args = {"action": "write", "path": f_path, "content": f_content}
-                    else:
-                        m_query = re.search(r"(?:Path|Query|Args?):\s*(.+)", content, re.IGNORECASE)
-                        t_arg = m_query.group(1).strip() if m_query else ""
-                        args = {"action": "search", "query": t_arg} if t_name == "browser" else {}
-
-                    print(f"{Fore.MAGENTA}⚡ Executando ferramenta detectada em texto: {t_name} ({args}){Style.RESET_ALL}")
-                    result = registry.execute(t_name, **args)
-                    print(f"{Fore.MAGENTA}✔ Resultado: {result}{Style.RESET_ALL}")
+            if tool_calls:
+                HISTORY.append({
+                    "role": "assistant",
+                    "content": content,
+                    "tool_calls": tool_calls,
+                })
+                for tc in tool_calls:
+                    func = tc.get("function", {})
+                    name = func.get("name")
+                    args = func.get("arguments", {})
+                    if isinstance(args, str):
+                        try:
+                            args = json.loads(args)
+                        except Exception:
+                            args = {}
+                    print(f"{Fore.MAGENTA}⚡ Executando ferramenta [{current_turn}]: {name} ({args}){Style.RESET_ALL}")
+                    result = registry.execute(name, **args)
+                    preview_res = str(result)[:300] + ("..." if len(str(result)) > 300 else "")
+                    print(f"{Fore.MAGENTA}✔ Resultado: {preview_res}{Style.RESET_ALL}")
                     HISTORY.append({
                         "role": "tool",
-                        "content": f"Resultado da ferramenta {t_name}: {result}",
+                        "content": str(result),
+                        "name": name,
                     })
                     executed_any_tool = True
-            except Exception:
-                pass
 
-        if executed_any_tool:
+            elif "{" in content and "}" in content:
+                try:
+                    m = re.search(r"\{.*\}", content, re.DOTALL)
+                    if m:
+                        j = json.loads(m.group(0))
+                        name = j.get("name") or j.get("action") or j.get("tool")
+                        args = j.get("arguments") or j.get("params") or {}
+                        if name and registry.get(name):
+                            print(f"{Fore.MAGENTA}⚡ Executando ferramenta (JSON) [{current_turn}]: {name} ({args}){Style.RESET_ALL}")
+                            result = registry.execute(name, **args)
+                            preview_res = str(result)[:300] + ("..." if len(str(result)) > 300 else "")
+                            print(f"{Fore.MAGENTA}✔ Resultado: {preview_res}{Style.RESET_ALL}")
+                            HISTORY.append({"role": "assistant", "content": content})
+                            HISTORY.append({
+                                "role": "tool",
+                                "content": f"Resultado da ferramenta {name}: {result}",
+                            })
+                            executed_any_tool = True
+                except Exception:
+                    pass
+
+            elif "Action:" in content:
+                try:
+                    import textwrap
+                    m_action = re.search(r"Action:\s*(\w+)", content, re.IGNORECASE)
+                    m_path = re.search(r"(?:Path|File|Caminho):\s*['\"]?([^\r\n'\"]+)['\"]?", content, re.IGNORECASE)
+                    if m_action and registry.get(m_action.group(1).lower()):
+                        t_name = m_action.group(1).lower()
+                        if t_name == "filesystem" and m_path:
+                            f_path = m_path.group(1).strip()
+                            m_code_block = re.search(r"```(?:\w+)?\s*\n([\s\S]+?)```", content)
+                            if m_code_block:
+                                f_content = m_code_block.group(1).strip()
+                            else:
+                                m_yaml = re.search(
+                                    r"(?:content|conteúdo):\s*(?:\||>)?\s*\n([\s\S]+?)(?:\n[A-ZÀ-Úa-z_]+:|\n\n[A-ZÀ-Ú]|\Z)",
+                                    content,
+                                    re.IGNORECASE,
+                                )
+                                if m_yaml:
+                                    f_content = textwrap.dedent(m_yaml.group(1)).strip()
+                                else:
+                                    m_quote = re.search(r"content=[\'\"]{1,3}([\s\S]+?)[\'\"]{1,3}", content, re.IGNORECASE)
+                                    f_content = m_quote.group(1).strip() if m_quote else ""
+                            args = {"action": "write", "path": f_path, "content": f_content}
+                        else:
+                            m_query = re.search(r"(?:Path|Query|Args?):\s*(.+)", content, re.IGNORECASE)
+                            t_arg = m_query.group(1).strip() if m_query else ""
+                            args = {"action": "search", "query": t_arg} if t_name == "browser" else {}
+
+                        print(f"{Fore.MAGENTA}⚡ Executando ferramenta detectada em texto [{current_turn}]: {t_name} ({args}){Style.RESET_ALL}")
+                        result = registry.execute(t_name, **args)
+                        preview_res = str(result)[:300] + ("..." if len(str(result)) > 300 else "")
+                        print(f"{Fore.MAGENTA}✔ Resultado: {preview_res}{Style.RESET_ALL}")
+                        HISTORY.append({"role": "assistant", "content": content})
+                        HISTORY.append({
+                            "role": "tool",
+                            "content": f"Resultado da ferramenta {t_name}: {result}",
+                        })
+                        executed_any_tool = True
+                except Exception:
+                    pass
+
+            if executed_any_tool:
+                # O assistente executou uma ação; o loop continua para permitir ação encadeada
+                continue
+
+            # Se nenhuma ferramenta foi chamada nesta iteração, temos a resposta final do assistente
+            if not content:
+                try:
+                    plain_payload = {
+                        "model": config.OLLAMA_MODEL,
+                        "messages": HISTORY,
+                        "stream": False,
+                        "keep_alive": "30m",
+                        "options": {"num_ctx": 4096, "temperature": 0.4},
+                    }
+                    fb_resp = requests.post(config.OLLAMA_URL, json=plain_payload, timeout=90)
+                    if fb_resp.status_code == 200:
+                        content = fb_resp.json().get("message", {}).get("content", "").strip()
+                except Exception:
+                    pass
+
+            final_content = content
+            HISTORY.append({"role": "assistant", "content": final_content})
+            break
+
+        # Se atingiu o limite de turnos e ainda não sintetizou a resposta final em texto
+        if not final_content and current_turn >= max_turns:
             try:
-                second_payload = {
+                final_payload = {
                     "model": config.OLLAMA_MODEL,
                     "messages": HISTORY,
                     "stream": False,
@@ -349,22 +377,18 @@ class Interaction:
                     "options": {"num_ctx": 4096, "temperature": 0.4},
                 }
                 print(f"{Fore.LIGHTBLACK_EX}🤖 Sintetizando resposta final...{Style.RESET_ALL}", end="\r", flush=True)
-                sec_resp = requests.post(config.OLLAMA_URL, json=second_payload, timeout=90)
+                sec_resp = requests.post(config.OLLAMA_URL, json=final_payload, timeout=90)
                 sys.stdout.write(" " * 65 + "\r")
                 sys.stdout.flush()
                 final_content = sec_resp.json().get("message", {}).get("content", "").strip()
                 HISTORY.append({"role": "assistant", "content": final_content})
-                if len(HISTORY) >= 12 or get_history_token_estimate() > 2500:
-                    compact_history()
-                return final_content
             except Exception as e:
                 trim_history(10)
-                return f"Ação executada com sucesso. (Erro na resposta falada: {e})"
+                final_content = f"Ações concluídas. (Erro na síntese: {e})"
 
-        HISTORY.append({"role": "assistant", "content": content})
-        if len(HISTORY) >= 12 or get_history_token_estimate() > 2500:
+        if len(HISTORY) >= 14 or get_history_token_estimate() > 2800:
             compact_history()
-        return content
+        return final_content
 
     @staticmethod
     def talk(text: str) -> None:
