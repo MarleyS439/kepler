@@ -1,27 +1,65 @@
-from skills.application import skill
+from typing import Any, Dict, List, Optional
 from skills.base import Skill
+from skills.browser.skill import BrowserSkill
+from skills.weather.skill import WeatherSkill
+from skills.application.skill import ApplicationsSkill
+from skills.filesystem.skill import FileSystemSkill
+from skills.terminal.skill import TerminalSkill
+from skills.memory.skill import MemorySkill
 
 
 class SkillRegistry:
-
     def __init__(self):
-        self._skills: dict[str, Skill] = {}
+        self._skills: Dict[str, Skill] = {}
+        self._register_defaults()
 
-    def register(self, skill):
+    def register(self, skill: Skill):
         self._skills[skill.name] = skill
 
-    def get(self, name: str) -> Skill | None:
+    def get(self, name: str) -> Optional[Skill]:
         return self._skills.get(name)
 
-    def all(self) -> list[Skill]:
+    def all(self) -> List[Skill]:
         return list(self._skills.values())
 
-    def descriptions(self) -> list[dict[str, str]]:
-        return [
-            {
-                "name": skill.name,
-                "description": skill.description
-            }
+    def execute(self, skill_name: str, **kwargs) -> Any:
+        skill = self.get(skill_name)
+        if not skill:
+            return f"Erro: Skill '{skill_name}' não encontrada."
+        try:
+            return skill.execute(**kwargs)
+        except Exception as e:
+            return f"Erro ao executar {skill_name}: {e}"
 
-            for skill in self._skills.values()
-        ]
+    def to_ollama_tools(self) -> List[Dict[str, Any]]:
+        """Gera lista de ferramentas no formato aceito pelo Ollama"""
+        tools = []
+        for s in self._skills.values():
+            tools.append({
+                "type": "function",
+                "function": {
+                    "name": s.name,
+                    "description": s.description,
+                    "parameters": s.parameters,
+                }
+            })
+        return tools
+
+    def system_prompt_tools(self) -> str:
+        """Descrição textual das ferramentas disponíveis"""
+        lines = []
+        for s in self._skills.values():
+            lines.append(f"- {s.name}: {s.description}")
+        return "\n".join(lines)
+
+    def _register_defaults(self):
+        self.register(BrowserSkill())
+        self.register(WeatherSkill())
+        self.register(ApplicationsSkill())
+        self.register(FileSystemSkill())
+        self.register(TerminalSkill())
+        self.register(MemorySkill())
+
+
+# Instância global do registro
+registry = SkillRegistry()

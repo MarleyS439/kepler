@@ -1,10 +1,18 @@
-from config import config
+from config.config import SYSTEM_PROMPT
 
 HISTORY = [
     {
         "role": "system",
-        "content": config.SYSTEM_PROMPT
+        "content": SYSTEM_PROMPT
     }
 ]
 
-MEMORY = []
+
+def reset_history():
+    global HISTORY
+    HISTORY = [
+        {
+            "role": "system",
+            "content": SYSTEM_PROMPT
+        }
+    ]
