@@ -17,6 +17,7 @@ from skills.terminal.skill import TerminalSkill
 from skills.memory.skill import MemorySkill
 from skills.document.skill import DocumentSkill
 from skills.knowledge.skill import KnowledgeSkill
+from skills.vision.skill import VisionSkill
 
 
 class SkillRegistry:
@@ -119,7 +120,7 @@ class SkillRegistry:
         return "\n".join(lines)
 
     def _register_defaults(self) -> None:
-        """Instancia e registra as 8 ferramentas padrão do sistema."""
+        """Instancia e registra as 9 ferramentas padrão do sistema."""
         self.register(BrowserSkill())
         self.register(WeatherSkill())
         self.register(ApplicationsSkill())
@@ -128,6 +129,7 @@ class SkillRegistry:
         self.register(MemorySkill())
         self.register(DocumentSkill())
         self.register(KnowledgeSkill())
+        self.register(VisionSkill())
 
 
 # Instância singleton global do registro de ferramentas

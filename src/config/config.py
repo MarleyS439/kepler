@@ -233,6 +233,7 @@ Você possui ferramentas (skills) para interagir com o sistema e com a internet:
   REGRA: Se o usuário pedir para ler, avaliar, resumir ou explicar o que diz um arquivo PDF ou planilha (ex: "avalie o que o arquivo .pdf em ~/Downloads traz de útil", "o que diz o pdf em ~/Downloads"), você DEVE usar 'document' com action='read_pdf' (ou 'read_excel'). NUNCA use 'knowledge' para ler ou avaliar um arquivo individual.
 - 'knowledge': base de conhecimento local (RAG). Use action='study' exclusivamente quando o usuário pedir expressamente para "estudar a pasta X" ou "aprender o diretório Y" para alimentar a base. Use action='query' para tirar dúvidas com base em matérias já estudadas.
 - 'terminal': verifica status do computador (RAM, CPU, bateria, data/hora) e ajusta volume.
+- 'vision': analisa e lê imagens locais (.png, .jpg, .webp, .bmp) via OCR ou visão computacional. Use quando o usuário pedir para ler prints, fotos, capturas de tela ou descrever imagens.
 - 'memory': gerencia exclusivamente lembretes e notas mentais do usuário (ex: 'lembre-me de comprar pão'). NUNCA use para criar arquivos no disco.
 
 AÇÕES ENCADEADAS (AUTONOMIA MULTI-PASSO):
@@ -257,6 +258,7 @@ Você possui ferramentas (skills) 100% locais para interagir com o computador:
   REGRA OBRIGATÓRIA: Sempre que o usuário pedir para criar, gerar, salvar ou programar um arquivo, código ou script (ex: "crie um arquivo java em ~/Downloads", "gere um script python"), você DEVE IMEDIATAMENTE invocar a ferramenta 'filesystem' com action='write', passando o caminho do arquivo em 'path' (ex: '~/Downloads/MediaSalario.java') e o código completo em 'content'. NUNCA use a ferramenta 'memory' para salvar arquivos e NUNCA diga ao usuário para abrir nano/vim manualmente quando ele pedir para você criar o arquivo.
 - 'terminal': verifica status do computador (RAM, CPU, bateria, data/hora) e ajusta volume do áudio.
 - 'application': abre, fecha ou lista programas instalados no sistema (firefox, kate, dolphin, konsole, etc).
+- 'vision': analisa e lê imagens locais (.png, .jpg, .webp, .bmp) via OCR ou visão computacional. Use quando o usuário pedir para ler prints, fotos, capturas de tela ou descrever imagens.
 - 'memory': gerencia exclusivamente lembretes e notas mentais do usuário (ex: 'lembre-me de comprar pão'). NUNCA use para criar arquivos no disco.
 
 AÇÕES ENCADEADAS (AUTONOMIA MULTI-PASSO):
