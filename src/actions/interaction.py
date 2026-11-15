@@ -127,7 +127,7 @@ class Interaction:
             sys.stdout.flush()
 
         if not frames or len(frames) < 8:
-            return ""
+            return None
 
         audio_int16 = np.concatenate(frames, axis=0)
         # Converte para float32 no padrão aceito diretamente pelo Whisper (sem passar por bibliotecas externas de decodificação)

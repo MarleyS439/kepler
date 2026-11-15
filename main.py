@@ -223,10 +223,14 @@ def main() -> None:
     try:
         while True:
             audio_or_text = Interaction.record()
-            if not audio_or_text:
+            if audio_or_text is None:
+                continue
+            if isinstance(audio_or_text, str) and not audio_or_text.strip():
+                continue
+            if isinstance(audio_or_text, np.ndarray) and audio_or_text.size == 0:
                 continue
 
-            user_text = Interaction.transcribe(path_wav=audio_or_text)
+            user_text = Interaction.transcribe(audio_or_text)
             if not user_text:
                 continue
 
