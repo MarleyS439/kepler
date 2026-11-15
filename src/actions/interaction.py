@@ -59,15 +59,16 @@ class Interaction:
             typed = input().strip()
             return f"__TEXT__:{typed}"
 
-        # Calibra ruído ambiente nos primeiros 250ms
-        time.sleep(0.25)
+        # Calibra ruído ambiente nos primeiros 200ms
+        time.sleep(0.20)
         recent = frames[-4:] if len(frames) >= 4 else frames
         if recent:
             baseline = int(np.mean([np.sqrt(np.mean(f.astype(float) ** 2)) for f in recent]))
         else:
-            baseline = 5000
+            baseline = 600
 
-        speech_threshold = max(3500, int(baseline * 1.30))
+        # Limiar de fala ajustado dinamicamente para falar suave ou alto
+        speech_threshold = max(500, int(baseline * 1.35))
 
         has_spoken = False
         silence_start = None
@@ -79,12 +80,18 @@ class Interaction:
                 # Verifica entrada por teclado
                 r, _, _ = select.select([sys.stdin], [], [], 0.04)
                 if r:
-                    line = sys.stdin.readline().strip()
+                    raw_line = sys.stdin.readline()
+                    if raw_line == "":  # EOF (Ctrl+D ou fim de pipe)
+                        stream.stop()
+                        stream.close()
+                        return "__TEXT__:sair"
+                    line = raw_line.strip()
                     if line:
                         stream.stop()
                         stream.close()
                         return f"__TEXT__:{line}"
                     else:
+                        # Tecla Enter pressionada para concluir fala
                         break
 
                 # Analisa áudio
@@ -92,24 +99,22 @@ class Interaction:
                     last_chunk = frames[-1]
                     rms = int(np.sqrt(np.mean(last_chunk.astype(float) ** 2)))
 
-                    bars_count = min(18, max(0, int((rms - (baseline * 0.8)) / max(200, baseline * 0.1))))
-                    meter = "█" * bars_count + "░" * (18 - bars_count)
-
                     if rms > speech_threshold:
                         has_spoken = True
                         silence_start = None
-                        status_str = f"{Fore.GREEN}● Detectando voz{Style.RESET_ALL}"
+                        status_str = f"{Fore.GREEN}● Ouvindo sua voz...{Style.RESET_ALL}"
                     else:
-                        status_str = f"{Fore.LIGHTBLACK_EX}○ Aguardando fala{Style.RESET_ALL}"
                         if has_spoken:
                             if silence_start is None:
                                 silence_start = time.time()
-                            status_str = f"{Fore.YELLOW}⏱ Silêncio detectado...{Style.RESET_ALL}"
+                            status_str = f"{Fore.YELLOW}⏱ Concluindo fala...{Style.RESET_ALL}"
+                        else:
+                            status_str = f"{Fore.LIGHTBLACK_EX}○ Aguardando fala...{Style.RESET_ALL}"
 
-                    sys.stdout.write(f"\r  Nível de voz: [{Fore.CYAN}{meter}{Style.RESET_ALL}] {status_str}   ")
+                    sys.stdout.write(f"\r  {status_str}       ")
                     sys.stdout.flush()
 
-                    if has_spoken and silence_start and (time.time() - silence_start >= 1.4):
+                    if has_spoken and silence_start and (time.time() - silence_start >= 1.3):
                         break
 
                 if time.time() - start_time > max_duration:
@@ -118,37 +123,35 @@ class Interaction:
         finally:
             stream.stop()
             stream.close()
-            sys.stdout.write("\r" + " " * 75 + "\r")
+            sys.stdout.write("\r" + " " * 50 + "\r")
             sys.stdout.flush()
 
-        if not frames or len(frames) < 10:
+        if not frames or len(frames) < 8:
             return ""
 
-        audio = np.concatenate(frames, axis=0)
-        temp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
-
-        with wave.open(temp.name, mode="wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(config.SAMPLE_RATE)
-            wf.writeframes(audio.tobytes())
-
-        return temp.name
+        audio_int16 = np.concatenate(frames, axis=0)
+        # Converte para float32 no padrão aceito diretamente pelo Whisper (sem passar por bibliotecas externas de decodificação)
+        audio_float32 = audio_int16.astype(np.float32) / 32768.0
+        return audio_float32
 
     @staticmethod
-    def transcribe(path_wav: str) -> str:
-        if not path_wav:
+    def transcribe(audio_input=None, path_wav=None) -> str:
+        audio = audio_input if audio_input is not None else path_wav
+        if audio is None:
             return ""
 
-        if path_wav.startswith("__TEXT__:"):
-            return path_wav.replace("__TEXT__:", "").strip()
+        if isinstance(audio, str):
+            if audio.startswith("__TEXT__:"):
+                return audio.replace("__TEXT__:", "").strip()
+            if not audio:
+                return ""
 
-        print(f"{Fore.LIGHTBLACK_EX}🔄 Transcrevendo fala (Whisper)...{Style.RESET_ALL}", end="\r", flush=True)
+        print(f"{Fore.LIGHTBLACK_EX}🔄 Processando fala (Whisper)...{Style.RESET_ALL}", end="\r", flush=True)
 
         try:
             whisper = config.get_whisper()
             segments, _ = whisper.transcribe(
-                path_wav,
+                audio,
                 language=config.WHISPER_LANG,
                 vad_filter=True,
             )
@@ -157,14 +160,8 @@ class Interaction:
             sys.stdout.flush()
             return text.strip()
         except Exception as e:
-            print(f"{Fore.RED}Erro na transcrição: {e}{Style.RESET_ALL}")
+            print(f"\n{Fore.RED}Erro na transcrição: {e}{Style.RESET_ALL}")
             return ""
-        finally:
-            if os.path.exists(path_wav) and not path_wav.startswith("__TEXT__:"):
-                try:
-                    os.unlink(path_wav)
-                except Exception:
-                    pass
 
     @staticmethod
     def ask(text: str) -> str:
