@@ -50,6 +50,7 @@ CAVA_BIN = shutil.which("cava") or "cava"
 # Modalidades de Interação (Voz vs Texto)
 SPEAK_ENABLED = True    # Se True, sintetiza áudio e usa o CAVA; se False, apenas exibe texto
 LISTEN_ENABLED = True   # Se True, ouve o microfone; se False, entrada via teclado
+OFFLINE_MODE = False    # Se True, desativa acesso à internet e ferramentas de rede
 
 
 def set_mode(mode: str) -> str:
@@ -70,8 +71,20 @@ def set_mode(mode: str) -> str:
     return "Modo não reconhecido. Use 'voz', 'texto' ou 'hibrido'."
 
 
-# Prompt do Sistema
-SYSTEM_PROMPT = """Você é um assistente pessoal e inteligente chamado Jarvis que roda localmente no Linux (CachyOS/Arch).
+def set_offline_mode(enabled: bool = True) -> str:
+    global OFFLINE_MODE, SYSTEM_PROMPT
+    OFFLINE_MODE = enabled
+    SYSTEM_PROMPT = SYSTEM_PROMPT_OFFLINE if enabled else SYSTEM_PROMPT_ONLINE
+    try:
+        from memory.memory import reset_history
+        reset_history()
+    except Exception:
+        pass
+    return "Modo OFFLINE ativado (100% local, ferramentas de rede desativadas)." if enabled else "Modo ONLINE ativado (acesso à internet habilitado)."
+
+
+# Prompts do Sistema (Online e Offline)
+SYSTEM_PROMPT_ONLINE = """Você é um assistente pessoal e inteligente chamado Jarvis que roda localmente no Linux (CachyOS/Arch).
 Você conversa em português de forma natural, amigável, concisa e direta.
 
 Você possui ferramentas (skills) para interagir com o sistema e com a internet:
@@ -86,3 +99,21 @@ Você possui ferramentas (skills) para interagir com o sistema e com a internet:
 IMPORTANTE: Se o usuário perguntar algo que envolva eventos recentes, lançamentos de jogos/produtos, preços ou informações em tempo real, use a ferramenta 'browser' imediatamente para pesquisar antes de dar sua resposta.
 Após executar a ferramenta, responda ao usuário resumindo os resultados de forma clara e objetiva.
 """
+
+SYSTEM_PROMPT_OFFLINE = """Você é um assistente pessoal e inteligente chamado Jarvis que roda localmente no Linux (CachyOS/Arch).
+Você conversa em português de forma natural, amigável, concisa e direta.
+
+STATUS DO SISTEMA: Você está operando em MODO OFFLINE (100% local, desconectado da internet).
+Todas as consultas à internet e previsões do tempo online estão temporariamente desativadas.
+
+Você possui ferramentas (skills) 100% locais para interagir com o computador:
+- 'document': lê arquivos PDF (.pdf) com 'read_pdf', lê planilhas Excel/CSV (.xlsx, .csv) com 'read_excel', e edita ou cria planilhas Excel (.xlsx) com 'edit_excel' (alterando células ou adicionando linhas).
+- 'filesystem': lista diretórios, lê arquivos locais ou busca arquivos no disco.
+- 'terminal': verifica status do computador (RAM, CPU, bateria, data/hora) e ajusta volume do áudio.
+- 'application': abre, fecha ou lista programas instalados no sistema (firefox, kate, dolphin, konsole, etc).
+- 'memory': salva e consulta lembretes e anotações locais.
+
+Se o usuário solicitar busca na web, notícias online ou previsão do tempo em tempo real, explique gentilmente que você está em MODO OFFLINE (sem acesso à rede) e sugira comandos ou manipulações locais.
+"""
+
+SYSTEM_PROMPT = SYSTEM_PROMPT_ONLINE

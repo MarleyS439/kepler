@@ -20,10 +20,22 @@ Assistente de inteligência artificial executado localmente no terminal com visu
   ```bash
   ./run.sh --hybrid
   ```
+* **Modo Offline (100% local, sem acesso à internet):**
+  ```bash
+  # Escolhendo interativamente no menu:
+  ./run.sh --offline-mode
+
+  # Ou especificando a modalidade diretamente:
+  ./run.sh --offline-mode voz       # Microfone ativo + fala com CAVA
+  ./run.sh --offline-mode texto     # Digitação e respostas silenciosas
+  ./run.sh --offline-mode hibrido   # Teclado + fala com CAVA
+  ```
 
 ### 2. Em uma janela dedicada no Konsole:
 ```bash
 ~/Downloads/voice-assistant/start_terminal.sh
+# Suporta também os mesmos parâmetros, ex:
+~/Downloads/voice-assistant/start_terminal.sh --offline-mode
 ```
 
 ---
@@ -33,6 +45,8 @@ Durante a conversa, basta digitar ou falar:
 * `/texto` -> Silencia a voz e passa a responder apenas em texto.
 * `/voz` -> Reativa o microfone e as respostas faladas com CAVA.
 * `/hibrido` -> Digita pelo teclado e escuta a resposta falada.
+* `/offline` -> Desativa conexões de rede em tempo real.
+* `/online` -> Reativa ferramentas de internet (pesquisa e clima).
 * `/ajuda` -> Exibe a lista de comandos e skills.
 
 ---

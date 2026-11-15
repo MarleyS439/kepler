@@ -24,6 +24,10 @@ class SkillRegistry:
         return list(self._skills.values())
 
     def execute(self, skill_name: str, **kwargs) -> Any:
+        from config import config
+        if config.OFFLINE_MODE and skill_name in ("browser", "weather"):
+            return f"Aviso: A ferramenta '{skill_name}' está desativada no momento porque o assistente está operando em MODO OFFLINE (100% local)."
+
         skill = self.get(skill_name)
         if not skill:
             return f"Erro: Skill '{skill_name}' não encontrada."
@@ -34,8 +38,11 @@ class SkillRegistry:
 
     def to_ollama_tools(self) -> List[Dict[str, Any]]:
         """Gera lista de ferramentas no formato aceito pelo Ollama"""
+        from config import config
         tools = []
         for s in self._skills.values():
+            if config.OFFLINE_MODE and s.name in ("browser", "weather"):
+                continue
             tools.append({
                 "type": "function",
                 "function": {

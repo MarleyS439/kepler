@@ -35,6 +35,14 @@ def parse_args():
         action="store_true",
         help="Inicia em modo híbrido (digitação no teclado e respostas faladas com CAVA)",
     )
+    parser.add_argument(
+        "--offline-mode",
+        nargs="?",
+        const="prompt",
+        default=None,
+        metavar="MODALIDADE",
+        help="Executa totalmente offline (sem internet). Opcionalmente escolha a modalidade: 'voz', 'texto' ou 'hibrido'.",
+    )
     return parser.parse_args()
 
 
@@ -47,22 +55,37 @@ def print_banner():
         else f"{Fore.CYAN}🔀 HÍBRIDO (Teclado + CAVA Falado){Style.RESET_ALL}"
     )
 
+    offline_desc = (
+        f"{Fore.RED}🔒 OFFLINE (100% Local - Sem Internet){Style.RESET_ALL}"
+        if config.OFFLINE_MODE
+        else f"{Fore.GREEN}🌐 ONLINE (Rede & Internet Habilitadas){Style.RESET_ALL}"
+    )
+
+    web_desc = (
+        f"{Fore.LIGHTBLACK_EX}Desativada (Modo Offline){Style.RESET_ALL}"
+        if config.OFFLINE_MODE
+        else f"{Fore.GREEN}Chromium Headless / Bing / DDG{Style.RESET_ALL}"
+    )
+
     print(f"""{Fore.CYAN}
 ========================================================================
    🤖  ASSISTENTE LOCAL INTELIGENTE (IA + CAVA + CHROMIUM)
 ========================================================================{Style.RESET_ALL}
-{Fore.LIGHTBLACK_EX}• Modo Atual     :{Style.RESET_ALL} {mode_desc}
+{Fore.LIGHTBLACK_EX}• Conexão        :{Style.RESET_ALL} {offline_desc}
+{Fore.LIGHTBLACK_EX}• Modalidade     :{Style.RESET_ALL} {mode_desc}
 {Fore.LIGHTBLACK_EX}• Modelo IA      :{Style.RESET_ALL} {Fore.GREEN}{config.OLLAMA_MODEL}{Style.RESET_ALL}
-{Fore.LIGHTBLACK_EX}• Navegação Web  :{Style.RESET_ALL} {Fore.GREEN}Chromium Headless (Ativo){Style.RESET_ALL}
+{Fore.LIGHTBLACK_EX}• Navegação Web  :{Style.RESET_ALL} {web_desc}
 {Fore.LIGHTBLACK_EX}• Síntese Voz    :{Style.RESET_ALL} {Fore.GREEN}Piper TTS (pt_BR-faber-medium){Style.RESET_ALL}
 {Fore.LIGHTBLACK_EX}• Visualizador   :{Style.RESET_ALL} {Fore.GREEN}CAVA (Ondas de Frequência){Style.RESET_ALL}
 {Fore.CYAN}------------------------------------------------------------------------{Style.RESET_ALL}
 {Fore.LIGHTBLACK_EX}Comandos rápidos a qualquer momento:{Style.RESET_ALL}
-  {Fore.YELLOW}/texto{Style.RESET_ALL}  -> Alterna para modo texto silencioso
-  {Fore.YELLOW}/voz{Style.RESET_ALL}    -> Alterna para modo voz com CAVA
-  {Fore.YELLOW}/hibrido{Style.RESET_ALL}-> Alterna para digitar e ouvir a resposta falada
-  {Fore.YELLOW}/ajuda{Style.RESET_ALL}  -> Mostra as skills e comandos
-  {Fore.YELLOW}sair{Style.RESET_ALL}    -> Encerra o assistente
+  {Fore.YELLOW}/texto{Style.RESET_ALL}    -> Alterna para modo texto silencioso
+  {Fore.YELLOW}/voz{Style.RESET_ALL}      -> Alterna para modo voz com CAVA
+  {Fore.YELLOW}/hibrido{Style.RESET_ALL}  -> Alterna para digitar e ouvir a resposta falada
+  {Fore.YELLOW}/offline{Style.RESET_ALL}  -> Desativa conexões de rede (100% offline)
+  {Fore.YELLOW}/online{Style.RESET_ALL}   -> Reativa ferramentas de internet
+  {Fore.YELLOW}/ajuda{Style.RESET_ALL}    -> Mostra as skills e comandos
+  {Fore.YELLOW}sair{Style.RESET_ALL}      -> Encerra o assistente
 {Fore.CYAN}========================================================================{Style.RESET_ALL}
 """)
 
@@ -86,29 +109,84 @@ def handle_commands(user_text: str) -> bool:
         print(f"\n{Fore.CYAN}✔ {msg}{Style.RESET_ALL}")
         return True
 
+    elif cmd in ("/offline", "modo offline", "ativar modo offline"):
+        msg = config.set_offline_mode(True)
+        print(f"\n{Fore.RED}🔒 {msg}{Style.RESET_ALL}")
+        return True
+
+    elif cmd in ("/online", "modo online", "desativar modo offline"):
+        msg = config.set_offline_mode(False)
+        print(f"\n{Fore.GREEN}🌐 {msg}{Style.RESET_ALL}")
+        return True
+
     elif cmd in ("/ajuda", "/help"):
         print(f"""
 {Fore.CYAN}--- SKILLS DISPONÍVEIS ---{Style.RESET_ALL}
-1. {Fore.GREEN}Navegação Web (Chromium Headless):{Style.RESET_ALL} "Pesquise na web sobre...", "Acesse o site..."
-2. {Fore.GREEN}Clima em Tempo Real:{Style.RESET_ALL} "Como está o tempo em São Paulo?"
-3. {Fore.GREEN}Aplicativos:{Style.RESET_ALL} "Abra o Firefox", "Abra o Kate", "Feche o Dolphin"
-4. {Fore.GREEN}Arquivos e Pastas:{Style.RESET_ALL} "Liste a pasta Downloads", "Procure arquivos .java"
-5. {Fore.GREEN}Sistema e Volume:{Style.RESET_ALL} "Qual o status do PC?", "Aumente o volume", "Que horas são?"
-6. {Fore.GREEN}Lembretes / Memória:{Style.RESET_ALL} "Anote que...", "Quais são meus lembretes?"
+1. {Fore.GREEN}Documentos & Planilhas:{Style.RESET_ALL} "Leia o PDF manual.pdf", "Edite a planilha gastos.xlsx" (100% Offline)
+2. {Fore.GREEN}Arquivos e Pastas:{Style.RESET_ALL} "Liste a pasta Downloads", "Procure arquivos .java" (100% Offline)
+3. {Fore.GREEN}Aplicativos Locais:{Style.RESET_ALL} "Abra o Kate", "Feche o Dolphin" (100% Offline)
+4. {Fore.GREEN}Sistema e Volume:{Style.RESET_ALL} "Qual o status do PC?", "Aumente o volume", "Que horas são?" (100% Offline)
+5. {Fore.GREEN}Lembretes / Memória:{Style.RESET_ALL} "Anote que...", "Quais são meus lembretes?" (100% Offline)
+6. {Fore.GREEN}Navegação Web (Chromium Headless):{Style.RESET_ALL} "Pesquise na web sobre...", "Acesse o site..." (Requer Online)
+7. {Fore.GREEN}Clima em Tempo Real:{Style.RESET_ALL} "Como está o tempo em São Paulo?" (Requer Online)
 """)
         return True
 
     return False
 
 
+def select_interaction_mode_interactive() -> str:
+    """Apresenta um menu amigável para escolha de modalidade caso não informada."""
+    print(f"""{Fore.YELLOW}
+╔══════════════════════════════════════════════════════════════════════╗
+║  🔒 MODO OFFLINE ATIVADO (100% Local / Sem Acesso à Internet)        ║
+╚══════════════════════════════════════════════════════════════════════╝{Style.RESET_ALL}
+Escolha a modalidade de interação:
+  {Fore.GREEN}[1] 🎙️  Voz{Style.RESET_ALL}     -> Microfone ativo e respostas faladas com CAVA
+  {Fore.YELLOW}[2] ⌨️  Texto{Style.RESET_ALL}   -> Digitação no teclado e respostas silenciosas
+  {Fore.CYAN}[3] 🔀  Híbrido{Style.RESET_ALL} -> Digitação no teclado e respostas faladas com CAVA
+""")
+    try:
+        choice = input(f"{Fore.LIGHTCYAN_EX}Selecione a opção [1-3] (padrão: 1): {Style.RESET_ALL}").strip()
+        if choice in ("2", "texto", "text"):
+            return "texto"
+        elif choice in ("3", "hibrido", "hybrid"):
+            return "hibrido"
+        return "voz"
+    except (EOFError, KeyboardInterrupt):
+        return "voz"
+
+
 def main() -> None:
     args = parse_args()
-    if args.text:
-        config.set_mode("texto")
-    elif args.hybrid:
-        config.set_mode("hibrido")
-    elif args.voice:
-        config.set_mode("voz")
+
+    # Configuração de Modo Offline
+    if args.offline_mode is not None:
+        config.set_offline_mode(True)
+        raw_mode = args.offline_mode.lower().strip()
+
+        if raw_mode in ("texto", "text", "2"):
+            config.set_mode("texto")
+        elif raw_mode in ("voz", "voice", "1"):
+            config.set_mode("voz")
+        elif raw_mode in ("hibrido", "hybrid", "3"):
+            config.set_mode("hibrido")
+        elif args.text:
+            config.set_mode("texto")
+        elif args.hybrid:
+            config.set_mode("hibrido")
+        elif args.voice:
+            config.set_mode("voz")
+        else:
+            chosen = select_interaction_mode_interactive()
+            config.set_mode(chosen)
+    else:
+        if args.text:
+            config.set_mode("texto")
+        elif args.hybrid:
+            config.set_mode("hibrido")
+        elif args.voice:
+            config.set_mode("voz")
 
     print_banner()
 
