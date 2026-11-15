@@ -319,6 +319,7 @@ class KnowledgeSkill(Skill):
 
         new_chunks_count = 0
         indexed_files_count = 0
+        summaries = []
 
         for fp in found_files:
             text = self._extract_text(fp)
@@ -333,17 +334,26 @@ class KnowledgeSkill(Skill):
             new_chunks_count += len(file_chunks)
             indexed_files_count += 1
 
+            if len(summaries) < 6:
+                first_lines = [l.strip() for l in text.splitlines() if l.strip() and len(l.strip()) > 3][:3]
+                sample = " | ".join(first_lines)
+                if len(sample) > 180:
+                    sample = sample[:180] + "..."
+                summaries.append(f"  • {fp.name}: {sample}")
+
         existing_sources.add(str(p))
 
         self._save_data({"sources": sorted(list(existing_sources)), "chunks": chunks})
         self.index.build(chunks)
 
+        files_summary_text = "\n".join(summaries) if summaries else "Nenhum detalhe extraível."
+
         return (
             f"✅ Estudo concluído com sucesso para '{p.name}'!\n"
-            f"• Arquivos indexados: {indexed_files_count} arquivo(s)\n"
+            f"• Arquivos indexados ({indexed_files_count} arquivo(s)):\n{files_summary_text}\n"
             f"• Trechos de conhecimento gerados: {new_chunks_count} fragmentos\n"
             f"• Total acumulado na base: {len(chunks)} trechos de {len(existing_sources)} pasta(s).\n"
-            f"Agora você pode fazer perguntas sobre o conteúdo desses documentos!"
+            f"Agora você pode fazer perguntas específicas sobre esses documentos!"
         )
 
     def _query_knowledge(self, question: str, top_k: int = 4) -> str:

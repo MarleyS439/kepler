@@ -111,6 +111,26 @@ class FileSystemSkill(Skill):
             return res
 
         elif action == "read":
+            if p.is_dir():
+                items = sorted([f for f in p.iterdir() if f.is_file()], key=lambda f: f.stat().st_mtime, reverse=True)
+                if not items:
+                    return f"A pasta '{p.name}' não contém nenhum arquivo."
+                # Se houver PDF na pasta, delega automaticamente para leitura do PDF
+                pdfs = [f for f in items if f.suffix.lower() == ".pdf"]
+                if pdfs:
+                    from skills.document.skill import DocumentSkill
+                    return DocumentSkill().execute(action="read_pdf", path=str(pdfs[0]))
+                # Se houver planilhas
+                excels = [f for f in items if f.suffix.lower() in [".xlsx", ".xls", ".csv"]]
+                if excels:
+                    from skills.document.skill import DocumentSkill
+                    return DocumentSkill().execute(action="read_excel", path=str(excels[0]))
+                if len(items) == 1:
+                    p = items[0]
+                else:
+                    preview_files = ", ".join([f.name for f in items[:8]])
+                    return f"'{raw_path}' é uma pasta com {len(items)} arquivos: {preview_files}. Especifique qual arquivo deseja ler."
+
             if not p.is_file():
                 return f"Arquivo não encontrado: {raw_path}"
 

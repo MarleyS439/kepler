@@ -139,20 +139,30 @@ class DocumentSkill(Skill):
 
         return f"Erro: Ação de documento '{action}' não reconhecida. Use 'read_pdf', 'read_excel' ou 'edit_excel'."
 
-    def _read_pdf(self, path: Path, page: Optional[int] = None, max_pages: int = 5) -> str:
+    def _read_pdf(self, path: Path, page: Optional[int] = None, max_pages: int = 8) -> str:
         """
         Extrai texto de um arquivo PDF utilizando pypdf ou o utilitário do sistema pdftotext.
+        Se um diretório for informado, localiza e lê automaticamente o arquivo .pdf mais recente na pasta.
 
         Args:
-            path: Caminho do arquivo PDF.
+            path: Caminho do arquivo PDF ou diretório onde ele se encontra.
             page: Página específica para extração (1-indexada).
-            max_pages: Limite máximo de páginas a ler.
+            max_pages: Limite máximo de páginas a ler (padrão: 8).
 
         Returns:
             str: Texto consolidado das páginas extraídas.
         """
         if not path.exists():
-            return f"Erro: Arquivo PDF não encontrado: {path}"
+            return f"Erro: Arquivo ou pasta não encontrado: {path}"
+
+        resolved_msg = ""
+        if path.is_dir():
+            pdfs = sorted(list(path.glob("*.pdf")) + list(path.glob("*/*.pdf")), key=lambda f: f.stat().st_mtime, reverse=True)
+            if not pdfs:
+                return f"Nenhum arquivo .pdf foi encontrado dentro da pasta '{path}'."
+            resolved_msg = f"[Localizado automaticamente o arquivo '{pdfs[0].name}' na pasta '{path.name}']\n"
+            path = pdfs[0]
+
         if not path.is_file():
             return f"Erro: O caminho {path} não é um arquivo."
 
@@ -166,15 +176,15 @@ class DocumentSkill(Skill):
             total_pages = len(reader.pages)
 
             if total_pages == 0:
-                return f"O arquivo PDF '{path.name}' está vazio."
+                return f"{resolved_msg}O arquivo PDF '{path.name}' está vazio."
 
             if page is not None:
                 p_idx = int(page) - 1
                 if 0 <= p_idx < total_pages:
                     text = reader.pages[p_idx].extract_text() or ""
-                    return f"Documento PDF: {path.name} (Página {page} de {total_pages})\n\n{text.strip() or '[Página sem texto extraível]'}"
+                    return f"{resolved_msg}Documento PDF: {path.name} (Página {page} de {total_pages})\n\n{text.strip() or '[Página sem texto extraível]'}"
                 else:
-                    return f"Página {page} inválida. O PDF '{path.name}' possui {total_pages} página(s)."
+                    return f"{resolved_msg}Página {page} inválida. O PDF '{path.name}' possui {total_pages} página(s)."
 
             limit = min(total_pages, max_pages)
             for i in range(limit):
@@ -195,26 +205,27 @@ class DocumentSkill(Skill):
                     cmd.extend([str(path), "-"])
                     res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
                     if res.returncode == 0 and res.stdout.strip():
-                        return f"Documento PDF: {path.name} (extraído via pdftotext)\n\n{res.stdout.strip()[:3500]}"
+                        return f"{resolved_msg}Documento PDF: {path.name} (extraído via pdftotext)\n\n{res.stdout.strip()[:3800]}"
                 except Exception:
                     pass
-            return f"Erro ao ler PDF '{path.name}': Instale o pacote python 'pypdf' ou a ferramenta de sistema 'poppler'."
+            return f"{resolved_msg}Erro ao ler PDF '{path.name}': Instale o pacote python 'pypdf' ou a ferramenta de sistema 'poppler'."
 
         if not extracted_text:
-            return f"Nenhum texto legível foi extraído do PDF '{path.name}'. O documento pode conter apenas imagens escaneadas."
+            return f"{resolved_msg}Nenhum texto legível foi extraído do PDF '{path.name}'. O documento pode conter apenas imagens escaneadas."
 
-        header = f"Documento PDF: {path.name} (Visualizando {len(extracted_text)} de {total_pages} páginas):\n\n"
+        header = f"{resolved_msg}Documento PDF: {path.name} (Visualizando {len(extracted_text)} de {total_pages} páginas):\n\n"
         full = header + "\n\n".join(extracted_text)
-        if len(full) > 4000:
-            full = full[:4000] + "\n\n... [conteúdo truncado para economizar tokens]"
+        if len(full) > 4200:
+            full = full[:4200] + "\n\n... [conteúdo truncado para economizar tokens]"
         return full
 
     def _read_excel(self, path: Path, sheet: Optional[str] = None, max_rows: int = 35) -> str:
         """
         Lê e formata dados tabulares de planilhas Excel (.xlsx, .xls) ou CSV.
+        Se um diretório for informado, localiza e lê automaticamente a planilha mais recente na pasta.
 
         Args:
-            path: Caminho da planilha ou CSV.
+            path: Caminho da planilha, CSV ou diretório onde se encontra.
             sheet: Nome da aba (opcional).
             max_rows: Limite de linhas a carregar.
 
@@ -222,7 +233,19 @@ class DocumentSkill(Skill):
             str: Tabela textual formatada.
         """
         if not path.exists():
-            return f"Erro: Arquivo de planilha não encontrado: {path}"
+            return f"Erro: Arquivo ou pasta não encontrado: {path}"
+
+        resolved_msg = ""
+        if path.is_dir():
+            excels = sorted(
+                list(path.glob("*.xlsx")) + list(path.glob("*.xls")) + list(path.glob("*.csv")),
+                key=lambda f: f.stat().st_mtime,
+                reverse=True,
+            )
+            if not excels:
+                return f"Nenhum arquivo Excel (.xlsx, .xls) ou CSV foi encontrado na pasta '{path}'."
+            resolved_msg = f"[Localizado automaticamente o arquivo '{excels[0].name}' na pasta '{path.name}']\n"
+            path = excels[0]
 
         ext = path.suffix.lower()
 
