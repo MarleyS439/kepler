@@ -248,6 +248,19 @@ class RobustIntentRouter:
             ],
             "weight": 3,
         },
+        "gemini": {
+            "keywords": {
+                "gemini", "google gemini", "pergunte ao gemini", "consulte o gemini",
+                "perguntar pro gemini", "ia da google", "google ia"
+            },
+            "patterns": [
+                re.compile(r"\b(pergunte|perguntar|consulte|consultar|questione)\s+(ao?|o|pro)\s+gemini\b"),
+                re.compile(r"\b(o\s+que\s+o\s+gemini\s+(acha|diz|pensa))\b"),
+                re.compile(r"\b(abra|abrir)\s+(o\s+)?gemini(\s+no\s+chromium)?\b"),
+                re.compile(r"\bgemini\b"),
+            ],
+            "weight": 4,
+        },
     }
 
     @classmethod

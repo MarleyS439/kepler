@@ -54,10 +54,11 @@ Durante a conversa, você pode digitar ou falar diretamente:
 
 ---
 
-## 🛠️ Catálogo de Habilidades (16 Skills)
+## 🛠️ Catálogo de Habilidades (17 Skills)
 
 | Skill | Escopo | Descrição | Exemplo de Comando |
 | :--- | :---: | :--- | :--- |
+| **`gemini`** | 🌐 Nuvem | Consultor avançado Google Gemini para respostas objetivas, rápidas e factuais quando o modelo local não souber determinar, via API direta ou abertura visual no Chromium com prompt no clipboard | *"Pergunte ao Gemini como funciona X"*, *"Consulte o Gemini sobre a arquitetura do kernel"* |
 | **`document`** | 🔒 Local | Lê PDFs (`.pdf`), lê e edita planilhas Excel (`.xlsx`, `.csv`) e mantém os fatos do documento ativos na sessão para perguntas de acompanhamento | *"Leia o PDF termo.pdf"*, *"Quem assinou o contrato?"* |
 | **`desktop`** | 🔒 Local | Controle de desktop Wayland (KDE Spectacle), multi-monitores (Monitor 1, 2, Atual ou Todos), análise de tela visual via OCR/VLM, bloqueio de sessão e suspensão | *"Tire um print do monitor 1"*, *"O que tem na minha tela?"*, *"Bloqueie a tela"* |
 | **`docker`** | 🔒 Local | Gerenciamento e monitoramento de containers Docker locais (`ps`, `stats`, `start`, `stop`, `restart`) | *"Quais containers estão rodando?"*, *"Como está o consumo de RAM dos containers?"* |
@@ -86,7 +87,8 @@ Todos os dados gerados, notas e arquivos de cache são centralizados e padroniza
 ├── scratch/          # Rascunhos rápidos, caches efêmeros e active_document.json
 ├── screenshots/      # Capturas de tela (KDE Spectacle com suporte a multi-monitores)
 ├── notes.txt         # Lembretes e notas rápidas do usuário
-└── knowledge.json    # Base vetorial/léxica RAG de matérias e estudos
+├── knowledge.json    # Base vetorial/léxica RAG de matérias e estudos
+└── gemini.key        # (Opcional) Chave da API do Google Gemini para consultas autônomas
 ```
 
 A inicialização do assistente realiza a detecção e migração automática e transparente de arquivos legados que estavam soltos na raiz da pasta pessoal (`$HOME`).

@@ -25,6 +25,7 @@ from skills.notify.skill import NotifySkill
 from skills.docker.skill import DockerSkill
 from skills.ports.skill import PortsSkill
 from skills.desktop.skill import DesktopSkill
+from skills.gemini.skill import GeminiSkill
 
 
 class SkillRegistry:
@@ -79,7 +80,7 @@ class SkillRegistry:
             Any: Resultado da execução ou mensagem amigável de erro/bloqueio.
         """
         from config import config
-        if config.OFFLINE_MODE and skill_name in ("browser", "weather"):
+        if config.OFFLINE_MODE and skill_name in ("browser", "weather", "gemini"):
             return (
                 f"Aviso: A ferramenta '{skill_name}' está desativada no momento "
                 "porque o assistente está operando em MODO OFFLINE (100% local)."
@@ -120,7 +121,7 @@ class SkillRegistry:
             s = self.get(name)
             if not s:
                 continue
-            if config.OFFLINE_MODE and s.name in ("browser", "weather"):
+            if config.OFFLINE_MODE and s.name in ("browser", "weather", "gemini"):
                 continue
             tools.append({
                 "type": "function",
@@ -160,6 +161,7 @@ class SkillRegistry:
         self.register(DockerSkill())
         self.register(PortsSkill())
         self.register(DesktopSkill())
+        self.register(GeminiSkill())
 
 
 # Instância singleton global do registro de ferramentas

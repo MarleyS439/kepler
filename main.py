@@ -209,6 +209,7 @@ def handle_commands(user_text: str) -> bool:
 14. {Fore.GREEN}Containers Docker:{Style.RESET_ALL} "Quais containers estão rodando?", "Docker stats", "Reinicie o container api" (100% Offline)
 15. {Fore.GREEN}Portas & Sockets (ss/lsof):{Style.RESET_ALL} "Quais portas estão abertas?", "Quem está usando a porta 11434?" (100% Offline)
 16. {Fore.GREEN}Desktop Wayland & Print:{Style.RESET_ALL} "Tire um print da tela e me diga o que vê", "Bloqueie a tela", "Suspenda o PC" (100% Offline)
+17. {Fore.GREEN}Consultor Google Gemini:{Style.RESET_ALL} "Pergunte ao Gemini como funciona X", "Abra o Gemini no Chromium" (Requer Online)
 """)
         return True
 
