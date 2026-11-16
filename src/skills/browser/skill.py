@@ -232,15 +232,25 @@ class BrowserSkill(Skill):
                 return f"Falha ao carregar {url} via Chromium: {proc.stderr[:150]}"
 
             soup = BeautifulSoup(proc.stdout, "html.parser")
-            for tag in soup(["script", "style", "nav", "footer", "header", "noscript", "svg", "aside"]):
+            # 1. Remove elementos estruturais, scripts, banners e anúncios
+            junk_tags = ["script", "style", "nav", "footer", "header", "noscript", "svg", "aside", "form", "iframe"]
+            for tag in soup(junk_tags):
                 tag.decompose()
+
+            # 2. Remove caixas de cookies e popups conhecidos
+            for selector in [".cookie", ".consent", ".banner", ".advertisement", ".ad-container", "#cookie-notice"]:
+                for el in soup.select(selector):
+                    el.decompose()
 
             title = soup.title.string.strip() if soup.title and soup.title.string else url
             text = " ".join(soup.stripped_strings)
-            if len(text) > 2500:
-                text = text[:2500] + "... [conteúdo truncado]"
+            # Remove múltiplos espaços em branco
+            text = re.sub(r"\s+", " ", text).strip()
 
-            return f"Título da Página: {title}\nConteúdo Extraído:\n{text}"
+            if len(text) > 2500:
+                text = text[:2500] + "... [conteúdo truncado para economia de tokens]"
+
+            return f"Título da Página: {title}\nConteúdo Textual Sanitizado:\n{text}"
         except subprocess.TimeoutExpired:
             return f"Tempo limite esgotado ao acessar {url} via Chromium headless."
         except Exception as e:
