@@ -33,13 +33,21 @@ from skills.registry import registry
 
 def clean_terminal_markdown(text: str) -> str:
     """
-    Remove marcadores de negrito e ênfase markdown (**) preservando
-    parágrafos, quebras de linha e marcadores para visualização limpa no terminal.
+    Remove marcadores de negrito (**) e podas de clichês prolixos de abertura,
+    preservando parágrafos, quebras de linha e marcadores para visualização limpa no terminal.
     """
     if not text:
         return ""
     cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
     cleaned = cleaned.replace("**", "")
+
+    # Remove aberturas prolixas e clichês de IA corporativa
+    cleaned = re.sub(
+        r"^(certamente[!.,]?|com certeza[!.,]?|com prazer[!.,]?|olá[!.,]?|claro[!.,]?|com certeza vou ajudar[!.,]?)\s*",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
     return cleaned.strip()
 
 
@@ -278,7 +286,9 @@ class Interaction:
                     "keep_alive": "30m",
                     "options": {
                         "num_ctx": 8192,
-                        "temperature": 0.2,
+                        "temperature": 0.25,
+                        "top_p": 0.9,
+                        "repeat_penalty": 1.15,
                         "num_predict": 500,
                         "num_thread": threads_limit,
                     },
@@ -292,7 +302,7 @@ class Interaction:
                         answer = clean_terminal_markdown(answer)
                         HISTORY.append({"role": "assistant", "content": answer})
                         fast_cache.set(text, answer)
-                        if len(HISTORY) >= 14 or get_history_token_estimate() > 4500:
+                        if len(HISTORY) >= 18 or get_history_token_estimate() > 5000:
                             compact_history()
                         return answer
             except Exception:
@@ -323,7 +333,9 @@ class Interaction:
                 "keep_alive": "30m",
                 "options": {
                     "num_ctx": 8192,
-                    "temperature": 0.2 if current_turn == 1 else 0.35,
+                    "temperature": 0.25 if current_turn == 1 else 0.3,
+                    "top_p": 0.9,
+                    "repeat_penalty": 1.15,
                     "num_predict": 500,
                     "num_thread": threads_limit,
                 },
@@ -450,7 +462,7 @@ class Interaction:
                         "messages": HISTORY,
                         "stream": False,
                         "keep_alive": "30m",
-                        "options": {"num_ctx": 4096, "temperature": 0.4},
+                        "options": {"num_ctx": 4096, "temperature": 0.25, "top_p": 0.9, "repeat_penalty": 1.15},
                     }
                     fb_resp = requests.post(config.OLLAMA_URL, json=plain_payload, timeout=90)
                     if fb_resp.status_code == 200:
@@ -470,7 +482,7 @@ class Interaction:
                     "messages": HISTORY,
                     "stream": False,
                     "keep_alive": "30m",
-                    "options": {"num_ctx": 4096, "temperature": 0.4},
+                    "options": {"num_ctx": 4096, "temperature": 0.25, "top_p": 0.9, "repeat_penalty": 1.15},
                 }
                 print(f"{Fore.LIGHTBLACK_EX}🤖 Sintetizando resposta final...{Style.RESET_ALL}", end="\r", flush=True)
                 sec_resp = requests.post(config.OLLAMA_URL, json=final_payload, timeout=90)
@@ -483,7 +495,7 @@ class Interaction:
                 final_content = f"Ações concluídas. (Erro na síntese: {e})"
 
         final_content = clean_terminal_markdown(final_content)
-        if len(HISTORY) >= 14 or get_history_token_estimate() > 4500:
+        if len(HISTORY) >= 18 or get_history_token_estimate() > 5000:
             compact_history()
         fast_cache.set(text, final_content)
         return final_content

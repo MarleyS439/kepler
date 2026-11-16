@@ -58,11 +58,12 @@ class RobustIntentRouter:
                 "ram", "memoria", "swap", "cpu", "processador", "processo", "processos",
                 "top", "htop", "disco", "armazenamento", "bateria", "volume", "som",
                 "audio", "mudo", "mute", "diagnostico", "saude", "status", "uptime",
-                "sistema", "servico", "systemctl", "systemd", "mariadb",
+                "sistema", "servico", "systemctl", "systemd", "mariadb", "maquina", "pc", "computador",
                 "ollama", "hora", "horas", "data", "dia"
             },
             "patterns": [
                 re.compile(r"\b(qual\s+o\s+uso|consumo\s+de|quanto\s+de\s+(ram|cpu|memoria))\b"),
+                re.compile(r"\b(como\s+(ta|esta)|status\s+da?|saude\s+da?)\s+(a\s+)?(maquina|pc|computador)\b"),
                 re.compile(r"\b(aument(e|ar)|abaix(e|ar)|mut(e|ar)|ajust(e|ar))\s+(o\s+)?volume\b"),
                 re.compile(r"\b(que\s+horas?\s+sao|data\s+de\s+hoje|dia\s+de\s+hoje)\b"),
                 re.compile(r"\b(servico|daemon)\s+[a-z0-9_\-]+\b"),
@@ -227,7 +228,7 @@ class RobustIntentRouter:
                 "monitor", "monitores", "display"
             },
             "patterns": [
-                re.compile(r"\b(tire|tirar|tira|capture|capturar|faca)\s+(um\s+)?(print|screenshot|captura\s+de\s+tela)\b"),
+                re.compile(r"\b(tire|tirar|tira|capture|capturar|faca|da|de|dar)\s+(um\s+)?(print|screenshot|captura\s+de\s+tela)\b"),
                 re.compile(r"\b(print|screenshot|captura)\s+(do|da|de)\s+(monitor\s+[0-9]|tela|telas|todos\s+os\s+monitores)\b"),
                 re.compile(r"\b(quais|listar?)\s+(os\s+)?(monitores|telas|displays)\b"),
                 re.compile(r"\b(o\s+que\s+(tem|esta\s+aberto|esta\s+aparecendo)\s+(na|da)\s+(minha\s+)?tela)\b"),

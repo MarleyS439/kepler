@@ -85,15 +85,16 @@ def compact_history() -> Tuple[bool, str]:
     global HISTORY
     import requests
 
-    if len(HISTORY) <= 4:
-        return False, "O histórico ainda é muito curto para ser compactado."
+    if len(HISTORY) <= 8:
+        return False, "O histórico recente ainda é curto e está fluindo bem sem necessidade de compactação."
 
-    # Mensagens para resumir: do índice 1 até N-2 (mantém as 2 últimas intactas)
-    older_messages = HISTORY[1:-2]
-    recent_messages = HISTORY[-2:]
+    # Preserva o prompt de sistema (índice 0) e os últimos 6 turnos intactos (para conversa fluida e natural)
+    # Apenas condensa o passado mais distante que esses 6 turnos
+    older_messages = HISTORY[1:-6]
+    recent_messages = HISTORY[-6:]
 
     if not older_messages:
-        return False, "Nenhuma mensagem antiga para condensar."
+        return False, "Nenhuma mensagem antiga além da janela recente para condensar."
 
     transcript_lines = []
     for msg in older_messages:
