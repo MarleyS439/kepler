@@ -67,7 +67,7 @@ def parse_args() -> argparse.Namespace:
         "-w", "--wake", "--wakeword",
         action="store_true",
         dest="wakeword",
-        help="Inicia com a detecção de palavra de ativação ('Hey Jarvis') via openWakeWord",
+        help="Inicia com a detecção de palavra de ativação ('Jarvis') via openWakeWord",
     )
     return parser.parse_args()
 
@@ -98,7 +98,7 @@ def print_banner() -> None:
     )
 
     wake_desc = (
-        f"{Fore.GREEN}Ativo (ouvindo 'Hey Jarvis'){Style.RESET_ALL}"
+        f"{Fore.GREEN}Ativo (ouvindo 'Jarvis'){Style.RESET_ALL}"
         if config.WAKEWORD_ENABLED
         else f"{Fore.LIGHTBLACK_EX}Desativado (escuta direta){Style.RESET_ALL}"
     )
@@ -117,7 +117,7 @@ def print_banner() -> None:
 {Fore.CYAN}------------------------------------------------------------------------{Style.RESET_ALL}
 {Fore.LIGHTBLACK_EX}Comandos rápidos a qualquer momento:{Style.RESET_ALL}
   {Fore.YELLOW}/modelo [nome]{Style.RESET_ALL} -> Lista ou altera o modelo do Ollama (ex: /modelo bonsai-2:4b)
-  {Fore.YELLOW}/wake [on/off]{Style.RESET_ALL}  -> Ativa ou desativa a escuta sentinela de 'Hey Jarvis'
+  {Fore.YELLOW}/wake [on/off]{Style.RESET_ALL}  -> Ativa ou desativa a escuta sentinela de 'Jarvis'
   {Fore.YELLOW}/texto{Style.RESET_ALL}         -> Alterna para modo texto silencioso
   {Fore.YELLOW}/voz{Style.RESET_ALL}           -> Alterna para modo voz com microfone e CAVA
   {Fore.YELLOW}/hibrido{Style.RESET_ALL}       -> Alterna para digitar e ouvir a resposta falada

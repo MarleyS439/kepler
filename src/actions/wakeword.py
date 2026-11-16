@@ -1,5 +1,5 @@
 """
-Módulo de Detecção de Palavra de Ativação (Wake Word: 'Hey Jarvis') via openWakeWord.
+Módulo de Detecção de Palavra de Ativação (Wake Word: 'Jarvis') via openWakeWord.
 
 Opera em segundo plano com baixíssimo consumo de CPU (< 2%), ouvindo fatias
 de áudio de 80ms a 16kHz mono. Permite ativação/desativação instantânea
@@ -23,7 +23,7 @@ class WakeWordDetector:
     Controlador do detector ultraleve de Wake Word baseado em openWakeWord (ONNX).
     """
 
-    THRESHOLD: float = 0.55  # Limiar de confiança para disparo do "Hey Jarvis"
+    THRESHOLD: float = 0.68  # Limiar de confiança calibrado para ativação do "Jarvis"
     CHUNK_SIZE: int = 1280    # 80ms a 16000 Hz
 
     def __init__(self) -> None:
@@ -41,13 +41,13 @@ class WakeWordDetector:
         """Ativa a escuta sentinela de Wake Word."""
         self._is_enabled = True
         config.WAKEWORD_ENABLED = True
-        return "Modo Wake Word ativado! Diga 'Hey Jarvis' para acordar o assistente."
+        return "Modo Wake Word ativado! Diga 'Jarvis' para acordar o assistente."
 
     def disable(self) -> str:
         """Desativa a escuta de Wake Word, voltando para escuta direta ou texto."""
         self._is_enabled = False
         config.WAKEWORD_ENABLED = False
-        return "Modo Wake Word desativado! O assistente não ouvirá mais 'Hey Jarvis'."
+        return "Modo Wake Word desativado! O assistente não ouvirá mais 'Jarvis'."
 
     def toggle(self) -> str:
         """Alterna o estado do Wake Word entre ligado e desligado."""
@@ -64,14 +64,19 @@ class WakeWordDetector:
             import openwakeword
             from openwakeword.model import Model
 
+            # Prioriza o modelo dedicado 'jarvis.onnx' (calibrado para a palavra única "Jarvis")
+            custom_jarvis = os.path.join(os.path.dirname(__file__), "models", "jarvis.onnx")
             pkg_dir = os.path.dirname(openwakeword.__file__)
-            jarvis_onnx = os.path.join(pkg_dir, "resources", "models", "hey_jarvis_v0.1.onnx")
+            fallback_jarvis = os.path.join(pkg_dir, "resources", "models", "hey_jarvis_v0.1.onnx")
 
-            if not os.path.exists(jarvis_onnx):
-                print(f"{Fore.YELLOW}Aviso: Modelo 'hey_jarvis_v0.1.onnx' não encontrado em {jarvis_onnx}.{Style.RESET_ALL}")
+            if os.path.exists(custom_jarvis):
+                self._model_path = custom_jarvis
+            elif os.path.exists(fallback_jarvis):
+                self._model_path = fallback_jarvis
+            else:
+                print(f"{Fore.YELLOW}Aviso: Modelo de wake word Jarvis não encontrado.{Style.RESET_ALL}")
                 return False
 
-            self._model_path = jarvis_onnx
             # Carrega o modelo ONNX para CPU
             self._model = Model(wakeword_model_paths=[self._model_path])
             return True
@@ -81,11 +86,11 @@ class WakeWordDetector:
 
     def wait_for_wake(self) -> Tuple[bool, Optional[str]]:
         """
-        Bloqueia em modo sentinela ultraleve aguardando 'Hey Jarvis' ou entrada por teclado.
+        Bloqueia em modo sentinela ultraleve aguardando 'Jarvis' ou entrada por teclado.
 
         Returns:
             Tuple[bool, Optional[str]]:
-                - (True, None): 'Hey Jarvis' detectado com sucesso.
+                - (True, None): 'Jarvis' detectado com sucesso.
                 - (False, None): Usuário pressionou [Enter] para falar manualmente.
                 - (False, "__TEXT__:<texto>"): Usuário digitou comando ou texto no teclado.
         """
@@ -102,7 +107,7 @@ class WakeWordDetector:
             pass
 
         print(
-            f"\n{Fore.LIGHTBLACK_EX}👂 [Sentinela Wake Word] Aguardando {Style.BRIGHT}'Hey Jarvis'{Style.NORMAL}... "
+            f"\n{Fore.LIGHTBLACK_EX}👂 [Sentinela Wake Word] Aguardando {Style.BRIGHT}'Jarvis'{Style.NORMAL}... "
             f"([Enter] p/ falar agora | digite '/wake off' p/ desativar){Style.RESET_ALL}"
         )
 
@@ -137,14 +142,14 @@ class WakeWordDetector:
                     flat_chunk = chunk.flatten()
                     predictions = self._model.predict(flat_chunk)
 
-                    # Verifica pontuação de 'hey_jarvis'
+                    # Verifica pontuação de 'jarvis'
                     for model_key, score in predictions.items():
                         if "jarvis" in model_key.lower() and score >= self.THRESHOLD:
                             print(
                                 f"\n{Fore.GREEN}⚡ Palavra de ativação detectada! "
-                                f"{Fore.LIGHTGREEN_EX}('Hey Jarvis' - Confiança: {int(score * 100)}%){Style.RESET_ALL}"
+                                f"{Fore.LIGHTGREEN_EX}('Jarvis' - Confiança: {int(score * 100)}%){Style.RESET_ALL}"
                             )
-                            # Pequeno feedback visual/sonoro de ativação
+                            # Feedback visual de ativação
                             return True, None
 
         except Exception as e:

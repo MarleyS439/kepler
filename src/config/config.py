@@ -73,7 +73,7 @@ CAVA_BIN: str = shutil.which("cava") or "cava"
 SPEAK_ENABLED: bool = True     # Se True, sintetiza áudio e exibe ondas sonoras com CAVA
 LISTEN_ENABLED: bool = True    # Se True, microfone escuta ativamente; se False, digitação no teclado
 OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e clima
-WAKEWORD_ENABLED: bool = False # Se True, aguarda 'Hey Jarvis' antes de abrir o microfone
+WAKEWORD_ENABLED: bool = False # Se True, aguarda 'Jarvis' antes de abrir o microfone
 
 
 def get_available_models() -> List[str]:
@@ -170,7 +170,7 @@ def set_model(model_name: str) -> str:
 
 def set_wakeword(enabled: bool = True) -> str:
     """
-    Ativa ou desativa a escuta sentinela da palavra de ativação ('Hey Jarvis').
+    Ativa ou desativa a escuta sentinela da palavra de ativação ('Jarvis').
 
     Args:
         enabled: True para ligar, False para desligar.

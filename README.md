@@ -12,7 +12,7 @@ Assistente de inteligência artificial executado 100% localmente no terminal Lin
   cd ~/Downloads/voice-assistant
   ./run.sh
   ```
-* **Modo Wake Word Hands-Free ('Hey Jarvis'):**
+* **Modo Wake Word Hands-Free ('Jarvis'):**
   ```bash
   ./run.sh --wake
   ```
@@ -47,7 +47,7 @@ Assistente de inteligência artificial executado 100% localmente no terminal Lin
 ## 🔀 Comandos e Alternância em Tempo Real
 
 Durante a conversa, você pode digitar ou falar diretamente:
-* `/wake on` -> Ativa a escuta sentinela por palavra de ativação ("Hey Jarvis").
+* `/wake on` -> Ativa a escuta sentinela por palavra de ativação ("Jarvis").
 * `/wake off` -> Pausa/desativa o Wake Word imediatamente para não ativar sem necessidade.
 * `/texto` -> Silencia a voz e passa a responder apenas em texto.
 * `/voz` -> Reativa o microfone e as respostas faladas com CAVA.
