@@ -215,6 +215,20 @@ class DocumentSkill(Skill):
 
         header = f"{resolved_msg}Documento PDF: {path.name} (Visualizando {len(extracted_text)} de {total_pages} páginas):\n\n"
         full = header + "\n\n".join(extracted_text)
+
+        # Registra no ActiveContext (memória de trabalho + cache em disco)
+        try:
+            from memory.active_context import active_context
+            active_context.set_active_document(
+                name=path.name,
+                path=str(path),
+                doc_type="pdf",
+                full_text="\n\n".join(extracted_text),
+                pages=extracted_text,
+            )
+        except Exception:
+            pass
+
         if len(full) > 4200:
             full = full[:4200] + "\n\n... [conteúdo truncado para economizar tokens]"
         return full
@@ -261,7 +275,18 @@ class DocumentSkill(Skill):
                         rows.append(r)
                 if not rows:
                     return f"A planilha CSV '{path.name}' está vazia."
-                return self._format_table(f"Planilha CSV: {path.name}", rows)
+                formatted = self._format_table(f"Planilha CSV: {path.name}", rows)
+                try:
+                    from memory.active_context import active_context
+                    active_context.set_active_document(
+                        name=path.name,
+                        path=str(path),
+                        doc_type="csv",
+                        full_text=formatted,
+                    )
+                except Exception:
+                    pass
+                return formatted
             except Exception as e:
                 return f"Erro ao ler CSV '{path.name}': {e}"
 
@@ -283,7 +308,18 @@ class DocumentSkill(Skill):
                 return f"A aba '{active_sheet.title}' da planilha '{path.name}' está vazia."
 
             sheets_info = f"(Abas disponíveis: {', '.join(wb.sheetnames)})"
-            return self._format_table(f"Planilha Excel: {path.name} | Aba: {active_sheet.title} {sheets_info}", rows)
+            formatted = self._format_table(f"Planilha Excel: {path.name} | Aba: {active_sheet.title} {sheets_info}", rows)
+            try:
+                from memory.active_context import active_context
+                active_context.set_active_document(
+                    name=path.name,
+                    path=str(path),
+                    doc_type="excel",
+                    full_text=formatted,
+                )
+            except Exception:
+                pass
+            return formatted
 
         except ImportError:
             return "Erro: O pacote 'openpyxl' é necessário para ler arquivos Excel (.xlsx). Instale com: pip install openpyxl"

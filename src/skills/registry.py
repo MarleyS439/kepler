@@ -18,6 +18,13 @@ from skills.memory.skill import MemorySkill
 from skills.document.skill import DocumentSkill
 from skills.knowledge.skill import KnowledgeSkill
 from skills.vision.skill import VisionSkill
+from skills.timer.skill import TimerSkill
+from skills.network.skill import NetworkSkill
+from skills.clipboard.skill import ClipboardSkill
+from skills.notify.skill import NotifySkill
+from skills.docker.skill import DockerSkill
+from skills.ports.skill import PortsSkill
+from skills.desktop.skill import DesktopSkill
 
 
 class SkillRegistry:
@@ -86,17 +93,33 @@ class SkillRegistry:
         except Exception as e:
             return f"Erro ao executar {skill_name}: {e}"
 
-    def to_ollama_tools(self) -> List[Dict[str, Any]]:
+    def to_ollama_tools(self, query: Optional[str] = None) -> List[Dict[str, Any]]:
         """
         Converte o catálogo de skills para a lista de tools no formato aceito pelo Ollama.
+        Se 'query' for fornecida, aplica a poda léxica robusta selecionando apenas as
+        ferramentas pertinentes (ou todas em fallback), economizando até 80% dos tokens de schema.
         Filtra automaticamente ferramentas dependentes de internet caso o modo offline esteja ativo.
 
+        Args:
+            query: Texto do comando do usuário para filtragem contextual (opcional).
+
         Returns:
-            List[Dict[str, Any]]: Lista de definições no padrão Function Calling.
+            List[Dict[str, Any]]: Lista filtrada de definições no padrão Function Calling.
         """
         from config import config
+        from actions.intent_router import intent_router
+
+        available_names = list(self._skills.keys())
+        if query:
+            target_skills = intent_router.filter_skills(query, available_names, is_offline=config.OFFLINE_MODE)
+        else:
+            target_skills = available_names
+
         tools: List[Dict[str, Any]] = []
-        for s in self._skills.values():
+        for name in target_skills:
+            s = self.get(name)
+            if not s:
+                continue
             if config.OFFLINE_MODE and s.name in ("browser", "weather"):
                 continue
             tools.append({
@@ -130,6 +153,13 @@ class SkillRegistry:
         self.register(DocumentSkill())
         self.register(KnowledgeSkill())
         self.register(VisionSkill())
+        self.register(TimerSkill())
+        self.register(NetworkSkill())
+        self.register(ClipboardSkill())
+        self.register(NotifySkill())
+        self.register(DockerSkill())
+        self.register(PortsSkill())
+        self.register(DesktopSkill())
 
 
 # Instância singleton global do registro de ferramentas

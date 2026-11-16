@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
 from skills.base import Skill
+from config.paths import SCRATCH_DIR
 
 
 class VisionSkill(Skill):
@@ -24,7 +25,7 @@ class VisionSkill(Skill):
     SUPPORTED_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".gif"}
     TESSERACT_BIN = shutil.which("tesseract") or "/usr/bin/tesseract"
     MAX_BATCH_IMAGES = 5
-    SCRATCH_DIR = Path.home() / ".voice_assistant_scratch"
+    SCRATCH_DIR = SCRATCH_DIR
 
     @property
     def name(self) -> str:
@@ -183,7 +184,19 @@ class VisionSkill(Skill):
             "descreva o que cada uma delas representa em etapas cronológicas e explique o contexto do que o usuário estava fazendo."
         )
 
-        return "\n".join(results)
+        res_text = "\n".join(results)
+        try:
+            from memory.active_context import active_context
+            active_context.set_active_document(
+                name=f"Varredura de Imagens ({dir_path.name})",
+                path=str(dir_path),
+                doc_type="ocr_batch",
+                full_text=res_text,
+            )
+        except Exception:
+            pass
+
+        return res_text
 
     def _execute_single(self, img_path: Path, action: str, prompt: str) -> str:
         """Processa um arquivo individual de imagem."""
@@ -197,7 +210,7 @@ class VisionSkill(Skill):
             if not ocr_text.strip():
                 return f"Nenhum texto legível foi detectado na imagem '{img_path.name}'."
             context_hint = self._infer_context(ocr_text, img_path.name)
-            return (
+            res_str = (
                 f"Análise da Imagem '{img_path.name}':\n"
                 f"• Tipo/Contexto detectado: {context_hint}\n"
                 f"• Texto extraído da imagem:\n"
@@ -205,6 +218,17 @@ class VisionSkill(Skill):
                 f"Orientações para o Assistente: Não copie o texto acima de forma crua. "
                 f"Interprete o que essa imagem representa e explique seu significado."
             )
+            try:
+                from memory.active_context import active_context
+                active_context.set_active_document(
+                    name=img_path.name,
+                    path=str(img_path),
+                    doc_type="ocr",
+                    full_text=ocr_text,
+                )
+            except Exception:
+                pass
+            return res_str
 
         return self._run_vlm(img_path, prompt, "")
 

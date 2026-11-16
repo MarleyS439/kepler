@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 from typing import Any, Set, Tuple
 from skills.base import Skill
+from config.paths import SCRATCH_DIR
 
 
 class FileSystemSkill(Skill):
@@ -29,7 +30,7 @@ class FileSystemSkill(Skill):
     }
     PROTECTED_USER_DIRS: Set[str] = {".ssh", ".gnupg"}
 
-    SCRATCH_DIR: Path = Path.home() / ".voice_assistant_scratch"
+    SCRATCH_DIR: Path = SCRATCH_DIR
 
     @property
     def name(self) -> str:
@@ -227,6 +228,16 @@ class FileSystemSkill(Skill):
 
             try:
                 text = p.read_text(encoding="utf-8", errors="ignore")
+                try:
+                    from memory.active_context import active_context
+                    active_context.set_active_document(
+                        name=p.name,
+                        path=str(p),
+                        doc_type="text",
+                        full_text=text,
+                    )
+                except Exception:
+                    pass
                 if len(text) > 2000:
                     text = text[:2000] + "... [conteúdo truncado]"
                 return f"Conteúdo de {p.name}:\n{text}"

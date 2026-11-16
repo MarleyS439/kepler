@@ -10,8 +10,7 @@ import os
 from pathlib import Path
 from typing import Any
 from skills.base import Skill
-
-NOTES_FILE: Path = Path.home() / ".voice_assistant_notes.txt"
+from config.paths import NOTES_FILE
 
 
 class MemorySkill(Skill):

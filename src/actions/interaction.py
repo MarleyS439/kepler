@@ -23,8 +23,24 @@ import sounddevice as sd
 from colorama import Fore, Style
 
 from config import config
+from actions.deterministic_router import handle_deterministic_command
+from actions.speech_normalizer import normalize_for_speech
+from memory.active_context import active_context
+from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, compact_history, get_history_token_estimate, trim_history
 from skills.registry import registry
+
+
+def clean_terminal_markdown(text: str) -> str:
+    """
+    Remove marcadores de negrito e ênfase markdown (**) preservando
+    parágrafos, quebras de linha e marcadores para visualização limpa no terminal.
+    """
+    if not text:
+        return ""
+    cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
+    cleaned = cleaned.replace("**", "")
+    return cleaned.strip()
 
 
 class Interaction:
@@ -133,7 +149,9 @@ class Interaction:
                     sys.stdout.write(f"\r  {status_str}       ")
                     sys.stdout.flush()
 
-                    if has_spoken and silence_start and (time.time() - silence_start >= 1.3):
+                    # Poda adaptativa de silêncio: se já houve fala substancial (>1.2s), conclui com 0.75s de silêncio
+                    silence_limit = 0.75 if (time.time() - start_time >= 1.2) else 1.15
+                    if has_spoken and silence_start and (time.time() - silence_start >= silence_limit):
                         break
 
                 if time.time() - start_time > max_duration:
@@ -192,6 +210,7 @@ class Interaction:
                 best_of=1,
                 temperature=0.0,
                 vad_filter=True,
+                initial_prompt="Jarvis, CachyOS, Arch Linux, Ollama, Python, PDF, Excel, terminal, script, Konsole, Piper, CAVA, RA, Markdown, bash, zsh, Linux, RAM, CPU.",
             )
             text = " ".join(seg.text.strip() for seg in segments)
             sys.stdout.write(" " * 60 + "\r")
@@ -213,23 +232,100 @@ class Interaction:
         Returns:
             str: Resposta final gerada pelo assistente.
         """
-        HISTORY.append({"role": "user", "content": text})
+        # 1. Bypass Determinístico Instantâneo ('Zero-LLM' em ~1ms para horas, volume e sistema)
+        det_response = handle_deterministic_command(text)
+        if det_response:
+            print(f"{Fore.GREEN}⚡ [Bypass Determinístico Instantâneo]{Style.RESET_ALL}")
+            HISTORY.append({"role": "user", "content": text})
+            HISTORY.append({"role": "assistant", "content": det_response})
+            return det_response
+
+        # 2. Checagem ultrarrápida de cache efêmero em RAM (0ms de CPU para perguntas idênticas)
+        cached_res = fast_cache.get(text)
+        if cached_res:
+            print(f"{Fore.GREEN}⚡ [Cache Rápido em RAM]{Style.RESET_ALL} Resposta recuperada instantaneamente.")
+            HISTORY.append({"role": "user", "content": text})
+            HISTORY.append({"role": "assistant", "content": cached_res})
+            return cached_res
+
+        is_doc_related = active_context.is_query_related(text)
+        has_action = active_context.has_action_intent(text)
+
+        # FAST-PATH: Perguntas conversacionais sobre documento ativo (sem tools e com consumo mínimo de recursos)
+        if is_doc_related and not has_action:
+            doc_ctx = active_context.get_surgical_context(text)
+            active_doc = active_context.get_active_document()
+            doc_name = active_doc.get("name", "documento") if active_doc else "documento"
+
+            HISTORY.append({"role": "user", "content": text})
+
+            fast_messages = list(HISTORY[:-1])
+            prompt_instruction = (
+                f"{text}\n\n"
+                f"{doc_ctx}\n\n"
+                f"(Instrução: Responda à pergunta do usuário com base nas informações do documento acima de forma objetiva, natural e em português.)"
+            )
+            fast_messages.append({"role": "user", "content": prompt_instruction})
+
+            print(f"{Fore.LIGHTBLACK_EX}🧠 Consultando contexto do documento ({doc_name})...{Style.RESET_ALL}", end="\r", flush=True)
+
+            try:
+                threads_limit = max(2, (os.cpu_count() or 4) - 2)
+                fast_payload = {
+                    "model": config.OLLAMA_MODEL,
+                    "messages": fast_messages,
+                    "stream": False,
+                    "keep_alive": "30m",
+                    "options": {
+                        "num_ctx": 8192,
+                        "temperature": 0.2,
+                        "num_predict": 500,
+                        "num_thread": threads_limit,
+                    },
+                }
+                resp = requests.post(config.OLLAMA_URL, json=fast_payload, timeout=60)
+                sys.stdout.write(" " * 75 + "\r")
+                sys.stdout.flush()
+                if resp.status_code == 200:
+                    answer = resp.json().get("message", {}).get("content", "").strip()
+                    if answer:
+                        answer = clean_terminal_markdown(answer)
+                        HISTORY.append({"role": "assistant", "content": answer})
+                        fast_cache.set(text, answer)
+                        if len(HISTORY) >= 14 or get_history_token_estimate() > 4500:
+                            compact_history()
+                        return answer
+            except Exception:
+                sys.stdout.write(" " * 75 + "\r")
+                sys.stdout.flush()
+                pass
+
+        # Se houver menção ao documento mas exigir ferramentas de ação (ex: gravar arquivo, buscar)
+        if is_doc_related and has_action:
+            doc_ctx = active_context.get_surgical_context(text)
+            enriched_user_text = f"{text}\n\n{doc_ctx}"
+            HISTORY.append({"role": "user", "content": enriched_user_text})
+        elif not (is_doc_related and not has_action):
+            HISTORY.append({"role": "user", "content": text})
 
         max_turns = 4
         current_turn = 0
         final_content = ""
+        threads_limit = max(2, (os.cpu_count() or 4) - 2)
 
         while current_turn < max_turns:
             current_turn += 1
             payload = {
                 "model": config.OLLAMA_MODEL,
                 "messages": HISTORY,
-                "tools": registry.to_ollama_tools(),
+                "tools": registry.to_ollama_tools(query=text),
                 "stream": False,
                 "keep_alive": "30m",
                 "options": {
-                    "num_ctx": 4096,
+                    "num_ctx": 8192,
                     "temperature": 0.2 if current_turn == 1 else 0.35,
+                    "num_predict": 500,
+                    "num_thread": threads_limit,
                 },
             }
 
@@ -362,7 +458,7 @@ class Interaction:
                 except Exception:
                     pass
 
-            final_content = content
+            final_content = clean_terminal_markdown(content)
             HISTORY.append({"role": "assistant", "content": final_content})
             break
 
@@ -380,14 +476,16 @@ class Interaction:
                 sec_resp = requests.post(config.OLLAMA_URL, json=final_payload, timeout=90)
                 sys.stdout.write(" " * 65 + "\r")
                 sys.stdout.flush()
-                final_content = sec_resp.json().get("message", {}).get("content", "").strip()
+                final_content = clean_terminal_markdown(sec_resp.json().get("message", {}).get("content", "").strip())
                 HISTORY.append({"role": "assistant", "content": final_content})
             except Exception as e:
                 trim_history(10)
                 final_content = f"Ações concluídas. (Erro na síntese: {e})"
 
-        if len(HISTORY) >= 14 or get_history_token_estimate() > 2800:
+        final_content = clean_terminal_markdown(final_content)
+        if len(HISTORY) >= 14 or get_history_token_estimate() > 4500:
             compact_history()
+        fast_cache.set(text, final_content)
         return final_content
 
     @staticmethod
@@ -407,10 +505,15 @@ class Interaction:
         if not text:
             return
 
-        print(f"\n{Fore.CYAN}🤖 Assistente:{Style.RESET_ALL} {text}\n")
+        clean_display = clean_terminal_markdown(text)
+        print(f"\n{Fore.CYAN}🤖 Assistente:{Style.RESET_ALL} {clean_display}\n")
 
         # Se o modo de fala estiver desativado, apenas encerra aqui
         if not config.SPEAK_ENABLED:
+            return
+
+        spoken_text = normalize_for_speech(text)
+        if not spoken_text.strip():
             return
 
         temp_wav = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
@@ -427,7 +530,7 @@ class Interaction:
             ]
             subprocess.run(
                 p_cmd,
-                input=text.encode("utf-8"),
+                input=spoken_text.encode("utf-8"),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 check=True,

@@ -127,10 +127,16 @@ def compact_history() -> Tuple[bool, str]:
         summary_text = resp.json().get("message", {}).get("content", "").strip()
 
         if summary_text:
+            from memory.active_context import active_context
+            active_doc = active_context.get_active_document()
+            doc_note = ""
+            if active_doc:
+                doc_note = f"\n[DOCUMENTO ATIVO EM SESSÃO]: '{active_doc.get('name')}' ({active_doc.get('type')})"
+
             system_msg = HISTORY[0]
             context_summary_msg = {
                 "role": "system",
-                "content": f"[RESUMO DO CONTEXTO ANTERIOR]:\n{summary_text}",
+                "content": f"[RESUMO DO CONTEXTO ANTERIOR]:\n{summary_text}{doc_note}",
             }
             HISTORY.clear()
             HISTORY.append(system_msg)

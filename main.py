@@ -193,14 +193,22 @@ def handle_commands(user_text: str) -> bool:
     elif cmd in ("/ajuda", "/help"):
         print(f"""
 {Fore.CYAN}--- SKILLS DISPONÍVEIS ---{Style.RESET_ALL}
-1. {Fore.GREEN}Base de Conhecimento / Estudo (RAG Local):{Style.RESET_ALL} "Estude o diretório ~/estudos", "O que os arquivos de estudo dizem sobre X?" (100% Offline)
-2. {Fore.GREEN}Documentos & Planilhas:{Style.RESET_ALL} "Leia o PDF manual.pdf", "Edite a planilha gastos.xlsx" (100% Offline)
-3. {Fore.GREEN}Arquivos e Pastas:{Style.RESET_ALL} "Liste a pasta Downloads", "Procure arquivos .java" (100% Offline)
-4. {Fore.GREEN}Aplicativos Locais:{Style.RESET_ALL} "Abra o Kate", "Feche o Dolphin" (100% Offline)
-5. {Fore.GREEN}Sistema e Volume:{Style.RESET_ALL} "Qual o status do PC?", "Aumente o volume", "Que horas são?" (100% Offline)
-6. {Fore.GREEN}Lembretes / Memória:{Style.RESET_ALL} "Anote que...", "Quais são meus lembretes?" (100% Offline)
-7. {Fore.GREEN}Navegação Web (Chromium Headless):{Style.RESET_ALL} "Pesquise na web sobre...", "Acesse o site..." (Requer Online)
-8. {Fore.GREEN}Clima em Tempo Real:{Style.RESET_ALL} "Como está o tempo em São Paulo?" (Requer Online)
+1.  {Fore.GREEN}Documentos & Planilhas:{Style.RESET_ALL} "Leia o PDF manual.pdf", "Edite a planilha gastos.xlsx" (100% Offline)
+2.  {Fore.GREEN}Arquivos e Códigos:{Style.RESET_ALL} "Crie um script python em ~/Downloads", "Liste a pasta Downloads" (100% Offline)
+3.  {Fore.GREEN}Visão e Imagens (OCR / Moondream):{Style.RESET_ALL} "Analise o print print.png", "O que tem nesta imagem?" (100% Offline)
+4.  {Fore.GREEN}Sistema e Volume:{Style.RESET_ALL} "Qual o status do PC?", "Aumente o volume", "Que horas são?" (100% Offline)
+5.  {Fore.GREEN}Temporizadores & Pomodoro:{Style.RESET_ALL} "Coloque um timer de 15 minutos para o café", "Status do timer" (100% Offline)
+6.  {Fore.GREEN}Diagnóstico de Rede:{Style.RESET_ALL} "Qual é o meu IP?", "Faça um teste de ping", "Status do Wi-Fi" (100% Offline)
+7.  {Fore.GREEN}Área de Transferência:{Style.RESET_ALL} "Copie a resposta para o clipboard", "O que está copiado?" (100% Offline)
+8.  {Fore.GREEN}Notificações Desktop:{Style.RESET_ALL} "Me avise na tela quando terminar" (100% Offline)
+9.  {Fore.GREEN}Aplicativos Locais:{Style.RESET_ALL} "Abra o Firefox", "Feche o Dolphin" (100% Offline)
+10. {Fore.GREEN}Lembretes / Memória:{Style.RESET_ALL} "Lembre-me de pagar a conta", "Quais são meus lembretes?" (100% Offline)
+11. {Fore.GREEN}Navegação Web e Abertura no Navegador:{Style.RESET_ALL} "Pesquise sobre X", "Abra o site pesquisado no navegador" (Requer Online)
+12. {Fore.GREEN}Clima em Tempo Real:{Style.RESET_ALL} "Como está o tempo em São Paulo?" (Requer Online)
+13. {Fore.GREEN}Base de Estudo (RAG Local):{Style.RESET_ALL} "Estude o diretório ~/estudos", "Tire dúvidas sobre a matéria" (100% Offline)
+14. {Fore.GREEN}Containers Docker:{Style.RESET_ALL} "Quais containers estão rodando?", "Docker stats", "Reinicie o container api" (100% Offline)
+15. {Fore.GREEN}Portas & Sockets (ss/lsof):{Style.RESET_ALL} "Quais portas estão abertas?", "Quem está usando a porta 11434?" (100% Offline)
+16. {Fore.GREEN}Desktop Wayland & Print:{Style.RESET_ALL} "Tire um print da tela e me diga o que vê", "Bloqueie a tela", "Suspenda o PC" (100% Offline)
 """)
         return True
 

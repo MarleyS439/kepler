@@ -14,6 +14,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from skills.base import Skill
+from config.paths import KNOWLEDGE_FILE
 
 
 def normalize_text(text: str) -> str:
@@ -159,7 +160,7 @@ class KnowledgeSkill(Skill):
     Controlador de Base de Conhecimento RAG Local sem consumo de VRAM.
     """
 
-    DB_FILE: Path = Path.home() / ".voice_assistant_knowledge.json"
+    DB_FILE: Path = KNOWLEDGE_FILE
 
     # Guardrails de Proteção de Memória e Escopo
     MAX_INDEX_FILES: int = 150

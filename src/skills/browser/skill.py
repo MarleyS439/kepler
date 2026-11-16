@@ -31,17 +31,21 @@ class BrowserSkill(Skill):
         """
         return "browser"
 
+    def __init__(self) -> None:
+        self._last_search_results: List[Dict[str, str]] = []
+
     @property
     def description(self) -> str:
         """
         Descrição da ferramenta para o LLM.
 
         Returns:
-            str: Resumo funcional para busca na web e visita a URLs via Chromium.
+            str: Resumo funcional para busca na web, leitura headless e abertura no navegador visual.
         """
         return (
-            "Pesquisa e navega na internet via Chromium headless e múltiplos motores de busca "
-            "(Bing, Google, DuckDuckGo, Yahoo). Permite buscar qualquer assunto ou visitar URLs diretamente."
+            "Pesquisa e navega na internet via múltiplos motores de busca (Bing, Google, DuckDuckGo, Yahoo). "
+            "Ações: 'search' para pesquisar e listar resultados, 'visit' para ler texto da página sem abrir janela, "
+            "ou 'open' para abrir o site ou link da última pesquisa diretamente no navegador gráfico padrão do usuário."
         )
 
     @property
@@ -50,15 +54,18 @@ class BrowserSkill(Skill):
         Schema dos parâmetros aceitos pela ferramenta.
 
         Returns:
-            dict: Schema com action ('search', 'visit'), query, url, engine e lang.
+            dict: Schema com action ('search', 'visit', 'open'), query, url, index, engine e lang.
         """
         return {
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["search", "visit"],
-                    "description": "Ação: 'search' para pesquisar na web ou 'visit' para abrir e ler uma URL específica.",
+                    "enum": ["search", "visit", "open"],
+                    "description": (
+                        "Ação: 'search' para pesquisar na web, 'visit' para ler o texto da página via headless, "
+                        "ou 'open' para abrir a URL (ou o site da pesquisa recente) na tela do navegador do usuário."
+                    ),
                 },
                 "query": {
                     "type": "string",
@@ -66,7 +73,11 @@ class BrowserSkill(Skill):
                 },
                 "url": {
                     "type": "string",
-                    "description": "URL completa para visitar (quando action for 'visit').",
+                    "description": "URL completa para visitar ou abrir no navegador (quando action for 'visit' ou 'open').",
+                },
+                "index": {
+                    "type": "integer",
+                    "description": "Número do link da pesquisa anterior para abrir (ex: 1 para o primeiro resultado, 2 para o segundo).",
                 },
                 "engine": {
                     "type": "string",
@@ -99,16 +110,22 @@ class BrowserSkill(Skill):
 
     def execute(self, **kwargs: Any) -> str:
         """
-        Executa pesquisa ou visita a uma página web.
+        Executa pesquisa, visita headless ou abertura no navegador visual do sistema.
 
         Args:
-            **kwargs: Dicionário contendo 'action', 'query', 'url', 'engine' ou 'lang'.
+            **kwargs: Dicionário contendo 'action', 'query', 'url', 'index', 'engine' ou 'lang'.
 
         Returns:
-            str: Resultados formatados da pesquisa ou texto extraído da URL.
+            str: Resultados formatados da pesquisa, texto extraído ou confirmação de abertura.
         """
-        action = kwargs.get("action", "search")
-        if action == "visit" or kwargs.get("url"):
+        action = kwargs.get("action", "search").lower()
+        if action == "open":
+            return self._open_in_desktop_browser(
+                url=kwargs.get("url"),
+                index=kwargs.get("index"),
+                query=kwargs.get("query"),
+            )
+        elif action == "visit":
             url = kwargs.get("url") or kwargs.get("query")
             return self._visit_url(url)
         else:
@@ -117,6 +134,71 @@ class BrowserSkill(Skill):
             engine = kwargs.get("engine", "auto").lower()
             lang = kwargs.get("lang", "pt").lower()
             return self._multi_search(query, engine=engine, lang=lang)
+
+    def _open_in_desktop_browser(
+        self,
+        url: Optional[str] = None,
+        index: Optional[Any] = None,
+        query: Optional[str] = None,
+    ) -> str:
+        """
+        Abre a página solicitada diretamente na janela gráfica do navegador padrão do usuário via xdg-open.
+
+        Args:
+            url: Endereço web específico.
+            index: Índice do resultado da pesquisa anterior (1-indexado).
+            query: Termo para abrir caso nenhuma URL seja fornecida.
+
+        Returns:
+            str: Confirmação da abertura no navegador.
+        """
+        target_url = ""
+        target_title = ""
+
+        # 1. Se informou um índice da última pesquisa (ex: 1 para o primeiro link)
+        if index is not None and self._last_search_results:
+            try:
+                idx = int(index) - 1
+                if 0 <= idx < len(self._last_search_results):
+                    item = self._last_search_results[idx]
+                    target_url = item.get("url", "")
+                    target_title = item.get("title", "")
+            except (ValueError, TypeError):
+                pass
+
+        # 2. Se informou uma URL direta
+        if not target_url and url:
+            target_url = url.strip()
+            target_title = target_url
+
+        # 3. Se nenhuma URL nem índice foi passado, mas temos resultados da pesquisa anterior
+        if not target_url and self._last_search_results:
+            item = self._last_search_results[0]
+            target_url = item.get("url", "")
+            target_title = item.get("title", "")
+
+        # 4. Fallback: se passou uma query nova para abrir direto
+        if not target_url and query:
+            clean_q = self._clean_query(query)
+            target_url = f"https://www.google.com/search?q={urllib.parse.quote_plus(clean_q)}"
+            target_title = clean_q
+
+        if not target_url:
+            return "Nenhum site ou resultado recente encontrado para abrir no navegador. Faça uma pesquisa primeiro ou forneça a URL."
+
+        if not target_url.startswith("http://") and not target_url.startswith("https://"):
+            target_url = "https://" + target_url
+
+        try:
+            subprocess.Popen(
+                ["xdg-open", target_url],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            title_info = f"'{target_title}'" if target_title else target_url
+            return f"🌐 Aberto no seu navegador padrão: {title_info} ({target_url})"
+        except Exception as e:
+            return f"Erro ao abrir navegador com xdg-open: {e}"
 
     def _visit_url(self, url: str) -> str:
         """
@@ -212,6 +294,8 @@ class BrowserSkill(Skill):
 
         if not results:
             return f"Não foram encontrados resultados relevantes na internet para '{query}'."
+
+        self._last_search_results = results
 
         formatted = [f"Resultados da pesquisa na web para '{query}' (via {engine_used}):\n"]
         for idx, r in enumerate(results[:5], 1):

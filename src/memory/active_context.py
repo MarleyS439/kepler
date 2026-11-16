@@ -1,0 +1,318 @@
+"""
+Módulo de Gerenciamento de Contexto Ativo e Cache de Documentos e Mídias.
+
+Armazena em memória de trabalho (RAM) e em cache temporário no disco (~/.voice_assistant_scratch)
+o último documento ou conjunto de dados lidos pelo assistente (PDFs, planilhas, arquivos de texto, OCR).
+Permite responder instantaneamente a perguntas de acompanhamento do usuário com consumo mínimo de tokens
+e sem dispersão de atenção do LLM por chamadas desnecessárias de ferramentas.
+"""
+
+import json
+import re
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from config.paths import SCRATCH_DIR, ACTIVE_DOC_FILE
+
+# Arquivos de cache temporário local
+CACHE_FILE = ACTIVE_DOC_FILE
+CACHE_TEXT_FILE = SCRATCH_DIR / "active_document.txt"
+
+
+class ActiveDocumentManager:
+    """
+    Gerenciador singleton de documento ativo em sessão.
+    Mantém dados estruturados em RAM e persiste em cache leve no disco.
+    """
+
+    # Palavras de parada para ignorar na verificação de match léxico
+    STOP_WORDS: Set[str] = {
+        "a", "o", "as", "os", "um", "uma", "uns", "umas", "de", "do", "da", "dos", "das",
+        "em", "no", "na", "nos", "nas", "por", "pelo", "pela", "pelos", "pelas",
+        "para", "pra", "pro", "com", "sem", "sob", "sobre", "e", "ou", "mas", "que",
+        "se", "como", "qual", "quais", "quem", "quando", "onde", "porque", "porquê",
+        "ele", "ela", "eles", "elas", "esse", "essa", "esses", "essas", "este", "esta",
+        "isto", "isso", "aquilo", "aquele", "aquela", "ali", "aqui", "lá", "tem", "há",
+        "foi", "era", "são", "ser", "estar", "está", "estão", "me", "te", "lhe", "nos",
+        "você", "voce", "seu", "sua", "seus", "suas", "meu", "minha", "meus", "minhas",
+        "diga", "fale", "mostre", "conte", "explique", "analise", "resuma", "saber"
+    }
+
+    # Palavras que indicam explicitamente referência ao documento ou conversa recente
+    DOC_REFERENCE_TERMS: Set[str] = {
+        "documento", "doc", "pdf", "planilha", "excel", "csv", "arquivo", "texto",
+        "relatorio", "relatório", "termo", "contrato", "acordo", "clausula", "cláusula",
+        "pagina", "página", "paginas", "páginas", "assinatura", "assinaturas", "assinado",
+        "beneficiario", "beneficiário", "aluno", "alunos", "ra", "matricula", "matrícula",
+        "projeto", "nele", "nela", "neles", "nelas", "ali em cima", "acima", "anterior",
+        "leu", "lido", "aberto", "consta", "diz ali", "está escrito", "esta escrito",
+        "no que você leu", "no que voce leu", "que você abriu", "que voce abriu"
+    }
+
+    # Padrões que indicam intenção de disparar ferramenta externa (ação do sistema)
+    ACTION_PATTERNS = [
+        re.compile(r"\b(crie|criar|grave|gravar|salve|salvar|escreva|escrever|gere|gerar|programe|programar)\b.*\b(arquivo|pasta|código|script|doc|\.txt|\.py|\.java|\.sh)\b", re.IGNORECASE),
+        re.compile(r"\b(abra|abrir|feche|fechar|inicie|iniciar|execute|executar)\b.*\b(app|programa|firefox|kate|terminal|konsole|navegador)\b", re.IGNORECASE),
+        re.compile(r"\b(pesquise|pesquisar|busque|buscar|procure|procurar|google|bing|duckduckgo)\b", re.IGNORECASE),
+        re.compile(r"\b(clima|tempo|previsão|temperatura|vai chover)\b", re.IGNORECASE),
+        re.compile(r"\b(diagnostique|diagnóstico|memória ram|consumo de cpu|serviço|volume)\b", re.IGNORECASE),
+        re.compile(r"\b(leia|ler|analise|analisar|avalie|avaliar|veja|ver|verifique|verificar|abra|abrir|escaneie|escanear)\b.*(\~|\/|downloads|documentos|desktop|pasta|diretório|\.pdf|\.xlsx|\.csv|\.png|\.jpg)", re.IGNORECASE),
+        re.compile(r"(\~|\/home|\/tmp|downloads\/|\.pdf\b|\.xlsx\b|\.csv\b|\.png\b|\.jpg\b)", re.IGNORECASE),
+    ]
+
+    def __init__(self) -> None:
+        self._current_doc: Optional[Dict[str, Any]] = None
+        self._load_from_cache()
+
+    def _load_from_cache(self) -> None:
+        """Tenta recuperar o documento ativo mais recente a partir do cache em disco."""
+        if not CACHE_FILE.exists():
+            return
+        try:
+            data = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
+            # Só carrega se o cache for de até 12 horas atrás
+            if time.time() - data.get("timestamp", 0) < 43200:
+                self._current_doc = data
+        except Exception:
+            self._current_doc = None
+
+    def set_active_document(
+        self,
+        name: str,
+        path: str,
+        doc_type: str,
+        full_text: str,
+        pages: Optional[List[str]] = None,
+        summary: str = "",
+    ) -> None:
+        """
+        Registra e persiste o documento ativo no cache e na memória rápida.
+
+        Args:
+            name: Nome do arquivo (ex: 'TERMO DE COOPERAÇÃO INICIAL - GRUPO8.pdf').
+            path: Caminho completo do arquivo.
+            doc_type: 'pdf', 'excel', 'text', 'ocr'.
+            full_text: Texto integral extraído.
+            pages: Lista opcional de textos por página ou bloco.
+            summary: Resumo opcional dos principais pontos.
+        """
+        # Extrai palavras-chave únicas do documento para match léxico instantâneo
+        words = re.findall(r"\b[A-Za-zÀ-ÖØ-öø-ÿ0-9]{3,}\b", full_text.lower())
+        keywords = list(set(w for w in words if w not in self.STOP_WORDS))
+
+        fact_card = self._extract_fact_card(full_text)
+
+        doc_data = {
+            "name": name,
+            "path": path,
+            "type": doc_type,
+            "full_text": full_text,
+            "pages": pages or [],
+            "summary": summary,
+            "keywords": keywords[:1500],  # Limite seguro para cache JSON rápido
+            "fact_card": fact_card,
+            "timestamp": time.time(),
+        }
+
+        self._current_doc = doc_data
+
+        try:
+            SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
+            CACHE_FILE.write_text(json.dumps(doc_data, ensure_ascii=False, indent=2), encoding="utf-8")
+            CACHE_TEXT_FILE.write_text(full_text, encoding="utf-8")
+        except Exception:
+            pass
+
+    def get_active_document(self) -> Optional[Dict[str, Any]]:
+        """Retorna os dados do documento atualmente ativo, se houver."""
+        return self._current_doc
+
+    def clear(self) -> None:
+        """Limpa o documento ativo atual."""
+        self._current_doc = None
+        try:
+            if CACHE_FILE.exists():
+                CACHE_FILE.unlink()
+            if CACHE_TEXT_FILE.exists():
+                CACHE_TEXT_FILE.unlink()
+        except Exception:
+            pass
+
+    def is_query_related(self, query: str) -> bool:
+        """
+        Determina em milissegundos se a pergunta do usuário se refere ao documento ativo.
+
+        Args:
+            query: Pergunta ou fala do usuário.
+
+        Returns:
+            bool: True se a pergunta for sobre o documento recente.
+        """
+        if not self._current_doc:
+            return False
+
+        q_lower = query.lower()
+
+        # 1. Menção direta a termos de referência a documentos ou histórico recente
+        for term in self.DOC_REFERENCE_TERMS:
+            if term in q_lower:
+                return True
+
+        # 2. Menção ao próprio nome do arquivo ou parte dele
+        doc_name_lower = self._current_doc.get("name", "").lower()
+        doc_stem = Path(doc_name_lower).stem.lower()
+        if doc_stem and len(doc_stem) > 4 and doc_stem in q_lower:
+            return True
+
+        # 3. Match de termos raros/entidades específicas contidas no texto do documento
+        # Ex: "Qual o nome completo do Murilo?" -> "murilo" é termo chave presente no documento
+        query_words = set(re.findall(r"\b[A-Za-zÀ-ÖØ-öø-ÿ0-9]{4,}\b", q_lower))
+        significant_query_words = query_words - self.STOP_WORDS
+
+        if not significant_query_words:
+            return False
+
+        doc_keywords = set(self._current_doc.get("keywords", []))
+        matched = significant_query_words.intersection(doc_keywords)
+
+        # Se alguma entidade da pergunta bate exatamente com o conteúdo do documento
+        if len(matched) >= 1:
+            return True
+
+        return False
+
+    def has_action_intent(self, query: str) -> bool:
+        """
+        Detecta se a mensagem do usuário requer a invocação de ferramentas de ação do sistema
+        (ex: gravar arquivo, abrir app, buscar na web, clima, etc).
+
+        Args:
+            query: Texto do comando do usuário.
+
+        Returns:
+            bool: True se exigir tools do sistema.
+        """
+        for pattern in self.ACTION_PATTERNS:
+            if pattern.search(query):
+                return True
+        return False
+
+    def _extract_fact_card(self, text: str) -> Dict[str, List[str]]:
+        """
+        Extrai de forma ultra-rápida (Zero-LLM) entidades-chave estruturadas do documento:
+        nomes de pessoas, números de RA/matrícula, datas/prazos e registros (CNPJ/CPF).
+
+        Args:
+            text: Conteúdo textual do documento.
+
+        Returns:
+            Dict[str, List[str]]: Dicionário categorizado com fatos identificados.
+        """
+        facts: Dict[str, List[str]] = {
+            "pessoas": [],
+            "ras": [],
+            "datas": [],
+            "documentos_oficiais": [],
+        }
+
+        # 1. Extração de RAs e matrículas
+        ras = re.findall(r"\b0\d{7,8}\b|\bRA:?\s*(\d{5,9})\b", text, re.IGNORECASE)
+        facts["ras"] = sorted(list(set(r if isinstance(r, str) else r[0] for r in ras if r)))[:10]
+
+        # 2. Extração de Datas e Prazos
+        datas = re.findall(r"\b\d{1,2}\s+de\s+[a-zA-ZçÇ]+\s+de\s+\d{4}\b|\b\d{2}/\d{2}/\d{4}\b", text, re.IGNORECASE)
+        facts["datas"] = sorted(list(set(datas)))[:8]
+
+        # 3. Extração de CNPJ e CPF
+        docs = re.findall(r"\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b|\b\d{3}\.\d{3}\.\d{3}-\d{2}\b", text)
+        facts["documentos_oficiais"] = sorted(list(set(docs)))[:5]
+
+        # 4. Extração de Nomes Notáveis (Linhas de nomes em maiúsculas com RA ou após palavras de vínculo)
+        lines = text.splitlines()
+        ignored_headers = {
+            "TERMO DE COOPERACAO", "PESQUISA E INOVACAO", "PROJETO DE EXTENSAO",
+            "SEGURANCA DA INFORMACAO", "LICENCA DO PROJETO", "RECURSOS E APOIO",
+            "ASSINATURAS DE INICIO", "SAO PAULO TECH SCHOOL"
+        }
+        for line in lines:
+            clean_l = line.strip()
+            # Identifica linhas como 'MURILO DOS SANTOS SILVA VIEIRA, 04252053;'
+            m_student = re.search(r"^([A-ZÁÉÍÓÚÂÊÎÔÛÃÕÇ\s]{8,50}),?\s*(\d{6,9})?", clean_l)
+            if m_student:
+                name_candidate = m_student.group(1).strip()
+                norm_c = re.sub(r"[^A-Z\s]", "", name_candidate).strip()
+                if norm_c and not any(h in norm_c for h in ignored_headers) and len(norm_c.split()) >= 2:
+                    entry = name_candidate
+                    if m_student.group(2):
+                        entry += f" (RA: {m_student.group(2)})"
+                    if entry not in facts["pessoas"]:
+                        facts["pessoas"].append(entry)
+
+        return facts
+
+    def get_surgical_context(self, query: str, max_chars: int = 3500) -> str:
+        """
+        Extrai cirurgicamente os trechos mais pertinentes do documento para a pergunta do usuário,
+        economizando tokens e mantendo a alta relevância.
+        """
+        if not self._current_doc:
+            return ""
+
+        full_text = self._current_doc.get("full_text", "")
+        pages = self._current_doc.get("pages", [])
+        doc_name = self._current_doc.get("name", "Documento")
+        fact_card = self._current_doc.get("fact_card") or {}
+
+        # Constrói o cabeçalho com Cartão de Fatos se disponível
+        fact_card_lines = []
+        if fact_card.get("pessoas"):
+            fact_card_lines.append(f"• Pessoas/Envolvidos: {', '.join(fact_card['pessoas'][:8])}")
+        if fact_card.get("ras"):
+            fact_card_lines.append(f"• RAs/Matrículas: {', '.join(fact_card['ras'][:6])}")
+        if fact_card.get("datas"):
+            fact_card_lines.append(f"• Datas/Prazos: {', '.join(fact_card['datas'][:5])}")
+        if fact_card.get("documentos_oficiais"):
+            fact_card_lines.append(f"• Documentos/CNPJ: {', '.join(fact_card['documentos_oficiais'])}")
+
+        fact_card_block = ""
+        if fact_card_lines:
+            fact_card_block = "[CARTÃO DE FATOS RÁPIDOS DO DOCUMENTO]:\n" + "\n".join(fact_card_lines) + "\n\n"
+
+        # Se for uma pergunta direta de entidade factual (ex: "Qual o RA...", "Quem é...", "Qual a data...")
+        # o cartão de fatos já traz a resposta com precisão máxima!
+        q_lower = query.lower()
+        is_entity_query = any(k in q_lower for k in ["quem", "qual o ra", "ra do", "ra de", "data", "prazo", "cnpj", "alunos", "nomes"])
+
+        # Se o texto for pequeno, repassa na íntegra com o fact card
+        if len(full_text) <= max_chars:
+            return f"{fact_card_block}[DOCUMENTO ATIVO: '{doc_name}']:\n{full_text.strip()}"
+
+        q_words = set(re.findall(r"\b[A-Za-zÀ-ÖØ-öø-ÿ0-9]{3,}\b", query.lower())) - self.STOP_WORDS
+
+        # Se possuir divisão por páginas, seleciona as páginas com maior correlação
+        if pages:
+            scored_pages: List[Tuple[int, int, str]] = []
+            for idx, p_text in enumerate(pages, 1):
+                p_lower = p_text.lower()
+                score = sum(1 for w in q_words if w in p_lower)
+                scored_pages.append((score, idx, p_text))
+
+            scored_pages.sort(key=lambda x: x[0], reverse=True)
+
+            selected_chunks = []
+            curr_len = len(fact_card_block)
+            for score, idx, p_text in scored_pages:
+                if curr_len + len(p_text) > max_chars and selected_chunks:
+                    break
+                selected_chunks.append(f"--- Página/Trecho {idx} ---\n{p_text.strip()}")
+                curr_len += len(p_text)
+
+            selected_chunks.sort(key=lambda s: s)
+            return fact_card_block + f"[DOCUMENTO ATIVO: '{doc_name}' - Trechos Relevantes]:\n" + "\n\n".join(selected_chunks)
+
+        return fact_card_block + f"[DOCUMENTO ATIVO: '{doc_name}']: \n{full_text[:max_chars].strip()}..."
+
+
+# Instância global singleton
+active_context = ActiveDocumentManager()
