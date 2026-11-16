@@ -309,18 +309,35 @@ class RobustIntentRouter:
         # Filtra apenas skills com pontuação relevante (> 0)
         positive_skills = [(s, score) for s, score in scores.items() if score > 0]
 
-        # FALLBACK SEGURO: Se nenhuma skill pontuou com convicção suficiente (frase abstrata ou desconhecida)
+        # 1. Padrões Conversacionais Puros (Saudações, Identidade, Piadas, Bate-papo)
+        # Nenhuma ferramenta é necessária: economiza mais de 2.000 tokens de schema e evita timeouts
+        conversational_patterns = [
+            re.compile(r"^(oi|ola|hey|e\s+ai|opa|fala|bom\s+dia|boa\s+tarde|boa\s+noite|tudo\s+bem|como\s+vai|como\s+voce\s+esta|quem\s+e\s+voce|o\s+que\s+voce\s+faz|qual\s+seu\s+nome|obrigado|obrigada|valeu|beleza|show|perfeito|tchau|adeus)\b"),
+            re.compile(r"\b(me\s+conte\s+uma\s+piada|conte\s+uma\s+historia|o\s+que\s+acha|qual\s+sua\s+opiniao|voce\s+e\s+humano|voce\s+e\s+uma\s+ia)\b"),
+        ]
+        if not positive_skills and any(p.search(norm_q) for p in conversational_patterns):
+            return []
+
+        # 2. FALLBACK CONTROLADO: Se nenhuma skill pontuou, seleciona apenas ferramentas essenciais
+        # Em vez de enviar todas as 17 skills (o que sobrecarrega a CPU do Ollama com 6.500 tokens),
+        # envia apenas as 4 mais versáteis do sistema.
         if not positive_skills:
-            return [s for s in available_skills if not (is_offline and s in ("browser", "weather"))]
+            core_fallback = ["terminal", "filesystem", "document"]
+            if not is_offline:
+                core_fallback.append("browser")
+            return [s for s in core_fallback if s in available_skills]
 
         # Ordena da maior pontuação para a menor
         positive_skills.sort(key=lambda x: x[1], reverse=True)
         max_score = positive_skills[0][1]
 
         # Se a pontuação máxima for fraca (apenas 1 palavra solta comum sem certeza):
-        # Fallback seguro com todas as skills
+        # Fallback controlado com ferramentas essenciais
         if max_score < 3 and len(positive_skills) <= 1:
-            return [s for s in available_skills if not (is_offline and s in ("browser", "weather"))]
+            core_fallback = ["terminal", "filesystem", "document"]
+            if not is_offline:
+                core_fallback.append("browser")
+            return [s for s in core_fallback if s in available_skills]
 
         # Seleciona as skills com pontuação alta (score >= 40% da pontuação máxima)
         selected = [s for s, score in positive_skills if score >= max(3, int(max_score * 0.4))]

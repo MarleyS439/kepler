@@ -178,10 +178,15 @@ def set_wakeword(enabled: bool = True) -> str:
     Returns:
         str: Mensagem descritiva do novo estado.
     """
-    global WAKEWORD_ENABLED
+    global WAKEWORD_ENABLED, LISTEN_ENABLED, SPEAK_ENABLED
     WAKEWORD_ENABLED = enabled
     from actions.wakeword import wakeword_detector
-    return wakeword_detector.enable() if enabled else wakeword_detector.disable()
+    if enabled:
+        # Ativar wake word garante que o microfone e voz estejam ativos
+        LISTEN_ENABLED = True
+        SPEAK_ENABLED = True
+        return wakeword_detector.enable()
+    return wakeword_detector.disable()
 
 
 def set_mode(mode: str) -> str:

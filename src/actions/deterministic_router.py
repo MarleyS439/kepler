@@ -76,4 +76,8 @@ def handle_deterministic_command(query: str) -> Optional[str]:
         os.system("clear")
         return "Tela do terminal limpa com sucesso."
 
+    # 5. Saudações e Chamadas de Wake Word ("Hey Jarvis", "Jarvis", "Oi Jarvis", "Olá")
+    if re.search(r"^(hey\s+jarvis|jarvis|oi\s+jarvis|ola\s+jarvis|e\s+ai\s+jarvis|ola|oi|opa|fala\s+jarvis|bom\s+dia|boa\s+tarde|boa\s+noite)[!.,?]?$", norm):
+        return "Sim! Estou aqui. Como posso te ajudar?"
+
     return None
