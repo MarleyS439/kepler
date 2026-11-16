@@ -79,6 +79,13 @@ class Interaction:
             except (EOFError, KeyboardInterrupt):
                 return "__TEXT_PROMPTED__:sair"
 
+        # Se o modo Wake Word estiver ativado, aguarda 'Hey Jarvis' em modo sentinela
+        if config.WAKEWORD_ENABLED:
+            from actions.wakeword import wakeword_detector
+            woke, text_input = wakeword_detector.wait_for_wake()
+            if text_input:
+                return text_input
+
         # Modo Voz: escuta dinâmica do microfone
         frames: List[np.ndarray] = []
 

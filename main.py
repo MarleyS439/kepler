@@ -63,6 +63,12 @@ def parse_args() -> argparse.Namespace:
         metavar="MODALIDADE",
         help="Executa totalmente offline (sem internet). Opcionalmente escolha a modalidade: 'voz', 'texto' ou 'hibrido'.",
     )
+    parser.add_argument(
+        "-w", "--wake", "--wakeword",
+        action="store_true",
+        dest="wakeword",
+        help="Inicia com a detecção de palavra de ativação ('Hey Jarvis') via openWakeWord",
+    )
     return parser.parse_args()
 
 
@@ -91,12 +97,19 @@ def print_banner() -> None:
         else f"{Fore.GREEN}Chromium Headless / Bing / DDG{Style.RESET_ALL}"
     )
 
+    wake_desc = (
+        f"{Fore.GREEN}Ativo (ouvindo 'Hey Jarvis'){Style.RESET_ALL}"
+        if config.WAKEWORD_ENABLED
+        else f"{Fore.LIGHTBLACK_EX}Desativado (escuta direta){Style.RESET_ALL}"
+    )
+
     print(f"""{Fore.CYAN}
 ========================================================================
    🤖  ASSISTENTE LOCAL INTELIGENTE (IA + CAVA + CHROMIUM)
 ========================================================================{Style.RESET_ALL}
 {Fore.LIGHTBLACK_EX}• Conexão        :{Style.RESET_ALL} {offline_desc}
 {Fore.LIGHTBLACK_EX}• Modalidade     :{Style.RESET_ALL} {mode_desc}
+{Fore.LIGHTBLACK_EX}• Wake Word      :{Style.RESET_ALL} {wake_desc}
 {Fore.LIGHTBLACK_EX}• Modelo IA      :{Style.RESET_ALL} {Fore.GREEN}{config.OLLAMA_MODEL}{Style.RESET_ALL}
 {Fore.LIGHTBLACK_EX}• Navegação Web  :{Style.RESET_ALL} {web_desc}
 {Fore.LIGHTBLACK_EX}• Síntese Voz    :{Style.RESET_ALL} {Fore.GREEN}Piper TTS (pt_BR-cadu-medium){Style.RESET_ALL}
@@ -104,6 +117,7 @@ def print_banner() -> None:
 {Fore.CYAN}------------------------------------------------------------------------{Style.RESET_ALL}
 {Fore.LIGHTBLACK_EX}Comandos rápidos a qualquer momento:{Style.RESET_ALL}
   {Fore.YELLOW}/modelo [nome]{Style.RESET_ALL} -> Lista ou altera o modelo do Ollama (ex: /modelo bonsai-2:4b)
+  {Fore.YELLOW}/wake [on/off]{Style.RESET_ALL}  -> Ativa ou desativa a escuta sentinela de 'Hey Jarvis'
   {Fore.YELLOW}/texto{Style.RESET_ALL}         -> Alterna para modo texto silencioso
   {Fore.YELLOW}/voz{Style.RESET_ALL}           -> Alterna para modo voz com microfone e CAVA
   {Fore.YELLOW}/hibrido{Style.RESET_ALL}       -> Alterna para digitar e ouvir a resposta falada
@@ -142,6 +156,16 @@ def handle_commands(user_text: str) -> bool:
                 active_mark = f" {Fore.GREEN}(em uso){Style.RESET_ALL}" if m == config.OLLAMA_MODEL else ""
                 print(f"  • {Fore.YELLOW}{m}{Style.RESET_ALL}{active_mark}")
             print(f"{Fore.LIGHTBLACK_EX}Para trocar de modelo, use: /modelo <nome> (ex: /modelo bonsai-2:4b){Style.RESET_ALL}")
+        return True
+
+    elif cmd in ("/wake", "/wakeword", "/wake on", "/wakeword on", "ativar wake", "ativar wakeword"):
+        msg = config.set_wakeword(True)
+        print(f"\n{Fore.GREEN}✔ {msg}{Style.RESET_ALL}")
+        return True
+
+    elif cmd in ("/wake off", "/wakeword off", "desativar wake", "desativar wakeword", "parar wake", "parar wakeword"):
+        msg = config.set_wakeword(False)
+        print(f"\n{Fore.YELLOW}⏹️  {msg}{Style.RESET_ALL}")
         return True
 
     elif cmd in ("/texto", "/text", "modo texto", "ativar modo texto"):
@@ -281,6 +305,9 @@ def main() -> None:
             config.set_mode("hibrido")
         elif args.voice:
             config.set_mode("voz")
+
+    if args.wakeword:
+        config.set_wakeword(True)
 
     print_banner()
 
