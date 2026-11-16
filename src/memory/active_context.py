@@ -54,9 +54,9 @@ class ActiveDocumentManager:
     ACTION_PATTERNS = [
         re.compile(r"\b(crie|criar|grave|gravar|salve|salvar|escreva|escrever|gere|gerar|programe|programar)\b.*\b(arquivo|pasta|código|script|doc|\.txt|\.py|\.java|\.sh)\b", re.IGNORECASE),
         re.compile(r"\b(abra|abrir|feche|fechar|inicie|iniciar|execute|executar)\b.*\b(app|programa|firefox|kate|terminal|konsole|navegador)\b", re.IGNORECASE),
-        re.compile(r"\b(pesquise|pesquisar|busque|buscar|procure|procurar|google|bing|duckduckgo)\b", re.IGNORECASE),
+        re.compile(r"\b(pesquis(e|ar|ando)|busc(ar|ando|que)|procur(e|ar|ando)|google|bing|duckduckgo|internet|web|online)\b", re.IGNORECASE),
         re.compile(r"\b(clima|tempo|previsão|temperatura|vai chover)\b", re.IGNORECASE),
-        re.compile(r"\b(diagnostique|diagnóstico|memória ram|consumo de cpu|serviço|volume)\b", re.IGNORECASE),
+        re.compile(r"\b(diagnostique|diagnóstico|memória ram|consumo de cpu|serviço|volume|docker|porta|portas|socket|sockets|print|screenshot)\b", re.IGNORECASE),
         re.compile(r"\b(leia|ler|analise|analisar|avalie|avaliar|veja|ver|verifique|verificar|abra|abrir|escaneie|escanear)\b.*(\~|\/|downloads|documentos|desktop|pasta|diretório|\.pdf|\.xlsx|\.csv|\.png|\.jpg)", re.IGNORECASE),
         re.compile(r"(\~|\/home|\/tmp|downloads\/|\.pdf\b|\.xlsx\b|\.csv\b|\.png\b|\.jpg\b)", re.IGNORECASE),
     ]
@@ -154,6 +154,18 @@ class ActiveDocumentManager:
 
         q_lower = query.lower()
 
+        # 0. Trava de Segurança: Se a solicitação expressa intenção externa (internet, pesquisa web, docker, portas, etc)
+        # NUNCA sequestrar para o documento local, a menos que mencione expressamente o documento/pdf
+        external_intent_pattern = re.compile(
+            r"\b(internet|web|online|google|bing|duckduckgo|noticia|noticias|tempo|clima|previsao|docker|socket|porta|portas|print|screenshot)\b|"
+            r"\b(pesquis(e|ar|ando)|busc(ar|ando|que)|procur(e|ar|ando))\b",
+            re.IGNORECASE
+        )
+        if external_intent_pattern.search(q_lower):
+            doc_explicit = any(t in q_lower for t in ["no documento", "no pdf", "na planilha", "no arquivo", "no doc", "no texto"])
+            if not doc_explicit:
+                return False
+
         # 1. Menção direta a termos de referência a documentos ou histórico recente
         for term in self.DOC_REFERENCE_TERMS:
             if term in q_lower:
@@ -166,18 +178,26 @@ class ActiveDocumentManager:
             return True
 
         # 3. Match de termos raros/entidades específicas contidas no texto do documento
-        # Ex: "Qual o nome completo do Murilo?" -> "murilo" é termo chave presente no documento
         query_words = set(re.findall(r"\b[A-Za-zÀ-ÖØ-öø-ÿ0-9]{4,}\b", q_lower))
         significant_query_words = query_words - self.STOP_WORDS
 
         if not significant_query_words:
             return False
 
+        # Verifica se corresponde a entidades estruturadas do Fact-Card (pessoas, RAs, registros)
+        fact_card = self._current_doc.get("fact_card", {})
+        for cat, items in fact_card.items():
+            for item in items:
+                item_lower = item.lower()
+                for w in significant_query_words:
+                    if len(w) >= 3 and w in item_lower:
+                        return True
+
+        # Se não for entidade direta, exige pelo menos 2 palavras-chave coincidentes
+        # para evitar que uma única palavra comum (ex: 'engenharia') sequestre uma dúvida genérica
         doc_keywords = set(self._current_doc.get("keywords", []))
         matched = significant_query_words.intersection(doc_keywords)
-
-        # Se alguma entidade da pergunta bate exatamente com o conteúdo do documento
-        if len(matched) >= 1:
+        if len(matched) >= 2:
             return True
 
         return False

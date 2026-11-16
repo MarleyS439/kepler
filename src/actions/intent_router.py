@@ -135,20 +135,21 @@ class RobustIntentRouter:
         },
         "browser": {
             "keywords": {
-                "pesquise", "pesquisar", "pesquisa", "busque", "buscar", "busca",
-                "procure", "procurar", "google", "bing", "duckduckgo", "internet",
+                "pesquise", "pesquisar", "pesquisando", "pesquisa", "busque", "buscar", "buscando", "busca",
+                "procure", "procurar", "procurando", "google", "bing", "duckduckgo", "internet",
                 "web", "online", "site", "pagina", "link", "url", "noticia", "noticias",
                 "preco", "precos", "quanto custa", "quem foi", "quem e", "quem sao",
                 "receita", "artigo", "wikipedia", "o que e", "como fazer", "abra o site",
                 "abrir site", "abra no navegador", "abrir no navegador"
             },
             "patterns": [
-                re.compile(r"\b(pesquise|pesquisar|busque|buscar|procure|procurar)\s+(na\s+internet|na\s+web|no\s+google|sobre)\b"),
+                re.compile(r"\b(pesquis(e|ar|ando)|busc(ar|ando|que)|procur(e|ar|ando))\b"),
+                re.compile(r"\b(na\s+internet|pela\s+internet|na\s+web|no\s+google|no\s+bing)\b"),
                 re.compile(r"\b(noticias\s+de\s+hoje|ultimas\s+noticias|preco\s+de|quem\s+foi|quem\s+e)\s+[a-z]+"),
                 re.compile(r"\b(abra|abrir)\s+(o\s+)?(site|link|pagina|resultado|noticia)\s+(no\s+navegador|no\s+browser)?\b"),
                 re.compile(r"https?:\/\/[a-z0-9_\-\.]+"),
             ],
-            "weight": 2,
+            "weight": 4,
         },
         "timer": {
             "keywords": {
@@ -164,13 +165,12 @@ class RobustIntentRouter:
         },
         "network": {
             "keywords": {
-                "ip", "rede", "wifi", "wi-fi", "ping", "latencia", "latência",
-                "conexao", "conexão", "internet", "dns"
+                "ip", "rede", "wifi", "wi-fi", "ping", "latencia", "latência", "dns"
             },
             "patterns": [
                 re.compile(r"\b(qual\s+(o\s+)?(meu\s+)?ip|meu\s+ip\s+(local|publico)?|diagnostico\s+de\s+rede)\b"),
-                re.compile(r"\b(teste\s+de\s+ping|latencia\s+da\s+internet|como\s+esta\s+a\s+conexao)\b"),
-                re.compile(r"\b(qual\s+rede\s+wi-?fi|status\s+do\s+wi-?fi|estou\s+conectado)\b"),
+                re.compile(r"\b(teste\s+de\s+ping|latencia\s+da\s+internet|como\s+esta\s+a\s+conexao|teste\s+de\s+conexao)\b"),
+                re.compile(r"\b(qual\s+rede\s+wi-?fi|status\s+do\s+wi-?fi|estou\s+conectado|caiu\s+a\s+internet|sem\s+internet)\b"),
             ],
             "weight": 3,
         },
