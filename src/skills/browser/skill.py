@@ -6,6 +6,7 @@ com fallback automático, e visita páginas web renderizando seu DOM via Chromiu
 para extração de texto limpo e leitura de conteúdos completos.
 """
 
+import concurrent.futures
 import json
 import re
 import subprocess
@@ -43,7 +44,7 @@ class BrowserSkill(Skill):
             str: Resumo funcional para busca na web, leitura headless e abertura no navegador visual.
         """
         return (
-            "Pesquisa e navega na internet via múltiplos motores de busca (Bing, Google, DuckDuckGo, Yahoo). "
+            "Pesquisa e navega na internet priorizando Google com fallback automático para DuckDuckGo, Bing e Yahoo. "
             "Ações: 'search' para pesquisar e listar resultados, 'visit' para ler texto da página sem abrir janela, "
             "ou 'open' para abrir o site ou link da última pesquisa diretamente no navegador gráfico padrão do usuário."
         )
@@ -81,8 +82,8 @@ class BrowserSkill(Skill):
                 },
                 "engine": {
                     "type": "string",
-                    "enum": ["auto", "bing", "google", "duckduckgo", "yahoo"],
-                    "description": "Motor de busca a utilizar. Padrão: 'auto' (usa Bing/Yahoo/Google com fallback automático).",
+                    "enum": ["auto", "mix", "google", "duckduckgo", "bing", "yahoo"],
+                    "description": "Motor de busca: 'auto'/'mix' (combina Google + DuckDuckGo em paralelo com fallback Bing/Yahoo) ou motor específico.",
                 },
                 "lang": {
                     "type": "string",
@@ -256,47 +257,103 @@ class BrowserSkill(Skill):
         except Exception as e:
             return f"Erro ao acessar {url}: {e}"
 
+    @staticmethod
+    def _norm_url_key(url: str) -> str:
+        """Normaliza URL para deduplicação entre motores de busca."""
+        if not url:
+            return ""
+        u = re.sub(r"^https?://(www\.)?", "", url.strip().lower()).rstrip("/")
+        return u.split("#", 1)[0]
+
+    def _merge_mix_results(self, batches: List[tuple]) -> List[Dict[str, str]]:
+        """
+        Mescla resultados de múltiplos motores priorizando consenso (URLs presentes em >1 motor)
+        e mantendo snippets enxutos para baixo consumo de tokens.
+        """
+        merged: Dict[str, Dict[str, Any]] = {}
+        order_keys: List[str] = []
+
+        for eng_name, items in batches:
+            for rank, item in enumerate(items[:4]):
+                url = (item.get("url") or "").strip()
+                title = re.sub(r"\s+", " ", (item.get("title") or "").strip())
+                snippet = re.sub(r"\s+", " ", (item.get("snippet") or "").strip())
+                if not title:
+                    continue
+                key = self._norm_url_key(url) or title.lower()[:60]
+                if key not in merged:
+                    merged[key] = {
+                        "title": title[:95],
+                        "snippet": snippet[:160] + ("..." if len(snippet) > 160 else ""),
+                        "url": url,
+                        "score": (4 - rank),
+                        "engines": [eng_name],
+                    }
+                    order_keys.append(key)
+                else:
+                    merged[key]["score"] += (4 - rank) + 3  # bônus de consenso entre motores
+                    if eng_name not in merged[key]["engines"]:
+                        merged[key]["engines"].append(eng_name)
+                    if len(snippet) > len(merged[key]["snippet"]):
+                        merged[key]["snippet"] = snippet[:160] + ("..." if len(snippet) > 160 else "")
+
+        ranked = sorted((merged[k] for k in order_keys), key=lambda x: x["score"], reverse=True)
+        return ranked[:4]
+
     def _multi_search(self, query: str, engine: str = "auto", lang: str = "pt") -> str:
         """
-        Executa pesquisa com fallback automático entre múltiplos motores de busca.
-
-        Args:
-            query: Termo a pesquisar.
-            engine: Motor específico ('bing', 'yahoo', 'duckduckgo', 'google', 'auto').
-            lang: Código de idioma ('pt' ou 'en').
-
-        Returns:
-            str: Lista formatada com os melhores resultados encontrados.
+        Executa pesquisa em modo mix paralelo (Google + DuckDuckGo, com fallback Bing/Yahoo)
+        ou motor específico com fallback automático, retornando até 4 resultados compactos.
         """
         if not query:
             return "Erro: Nenhum termo de busca fornecido."
 
+        engine_map = {
+            "google": ("Google", self._search_google),
+            "duckduckgo": ("DuckDuckGo", self._search_duckduckgo),
+            "bing": ("Bing", self._search_bing),
+            "yahoo": ("Yahoo", self._search_yahoo),
+        }
+
         results: List[Dict[str, str]] = []
         engine_used = ""
 
-        if engine == "bing":
-            results = self._search_bing(query, lang)
-            engine_used = "Bing"
-        elif engine == "yahoo":
-            results = self._search_yahoo(query, lang)
-            engine_used = "Yahoo"
-        elif engine == "google":
-            results = self._search_google(query, lang)
-            engine_used = "Google"
-        elif engine == "duckduckgo":
-            results = self._search_duckduckgo(query, lang)
-            engine_used = "DuckDuckGo"
+        if engine in ("auto", "mix"):
+            batches: List[tuple] = []
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                fut_g = pool.submit(self._search_google, query, lang)
+                fut_d = pool.submit(self._search_duckduckgo, query, lang)
+                for eng_name, fut in (("Google", fut_g), ("DuckDuckGo", fut_d)):
+                    try:
+                        res = fut.result(timeout=8)
+                        if res:
+                            batches.append((eng_name, res))
+                    except Exception:
+                        pass
+
+            # Fallback automático para Bing / Yahoo se mix inicial trouxe poucos resultados
+            if sum(len(b[1]) for b in batches) < 2:
+                for fb_name, fb_func in (("Bing", self._search_bing), ("Yahoo", self._search_yahoo)):
+                    try:
+                        res = fb_func(query, lang)
+                        if res:
+                            batches.append((fb_name, res))
+                            break
+                    except Exception:
+                        continue
+
+            if batches:
+                results = self._merge_mix_results(batches)
+                engine_used = " + ".join(b[0] for b in batches)
         else:
-            for eng_name, eng_func in [
-                ("Bing", self._search_bing),
-                ("DuckDuckGo", self._search_duckduckgo),
-                ("Yahoo", self._search_yahoo),
-                ("Google", self._search_google),
-            ]:
+            priority_order = ["google", "duckduckgo", "bing", "yahoo"]
+            order = [engine] + [e for e in priority_order if e != engine]
+            for key in order:
+                eng_name, eng_func = engine_map[key]
                 try:
                     res = eng_func(query, lang)
                     if res:
-                        results = res
+                        results = self._merge_mix_results([(eng_name, res)])
                         engine_used = eng_name
                         break
                 except Exception:
@@ -307,13 +364,14 @@ class BrowserSkill(Skill):
 
         self._last_search_results = results
 
-        formatted = [f"Resultados da pesquisa na web para '{query}' (via {engine_used}):\n"]
-        for idx, r in enumerate(results[:5], 1):
-            formatted.append(f"{idx}. {r['title']}")
+        formatted = [f"Busca '{query}' ({engine_used}):"]
+        for idx, r in enumerate(results[:4], 1):
+            line = f"{idx}. {r['title']}"
             if r.get("snippet"):
-                formatted.append(f"   {r['snippet']}")
+                line += f" — {r['snippet']}"
             if r.get("url"):
-                formatted.append(f"   Link: {r['url']}")
+                line += f"\n   Link: {r['url']}"
+            formatted.append(line)
 
         return "\n".join(formatted)
 
@@ -414,10 +472,15 @@ class BrowserSkill(Skill):
                 parent_a = h3.find_parent("a")
                 p = h3.find_next("div")
                 if parent_a:
+                    href = parent_a.get("href", "")
+                    if href.startswith("/url?q="):
+                        href = urllib.parse.unquote(href.split("/url?q=", 1)[1].split("&", 1)[0])
+                    if not href.startswith("http"):
+                        continue
                     items.append({
                         "title": h3.get_text(strip=True),
                         "snippet": p.get_text(strip=True) if p else "",
-                        "url": parent_a.get("href", ""),
+                        "url": href,
                     })
             return items
         except Exception:

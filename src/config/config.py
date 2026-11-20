@@ -28,20 +28,35 @@ _whisper_instance: Optional[object] = None
 def get_whisper():
     """
     Retorna a instância singleton do modelo Faster-Whisper, inicializando-a sob demanda (lazy loading).
+    Prioriza cache local (local_files_only=True) para inicialização instantânea e sem avisos do HF Hub.
 
     Returns:
-        WhisperModel: Instância do modelo Whisper configurada para CPU int8 e 4 threads.
+        WhisperModel: Instância do modelo Whisper configurada para CPU int8.
     """
     global _whisper_instance
     if _whisper_instance is None:
         from faster_whisper import WhisperModel
-        _whisper_instance = WhisperModel(
-            model_size_or_path=WHISPER_MODEL_SIZE,
-            device="cpu",
-            compute_type="int8",
-            cpu_threads=4,
-            num_workers=1,
-        )
+        threads = min(6, max(4, (os.cpu_count() or 4) - 2))
+        try:
+            _whisper_instance = WhisperModel(
+                model_size_or_path=WHISPER_MODEL_SIZE,
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=threads,
+                num_workers=1,
+                local_files_only=True,
+            )
+        except Exception:
+            if OFFLINE_MODE:
+                raise
+            _whisper_instance = WhisperModel(
+                model_size_or_path=WHISPER_MODEL_SIZE,
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=threads,
+                num_workers=1,
+                local_files_only=False,
+            )
     return _whisper_instance
 
 
@@ -347,12 +362,12 @@ SYSTEM_PROMPT: str = SYSTEM_PROMPT_ONLINE
 
 # Diretrizes modulares por skill para construção de System Prompt enxuto e focado
 SKILL_GUIDELINES: dict[str, str] = {
-    "browser": "- 'browser': use action='search' para fatos atuais/receitas/notícias/preços e resuma o resultado diretamente; use action='open' para abrir no navegador.",
+    "browser": "- 'browser': pesquisa na web priorizando Google (com fallback automático para DuckDuckGo, Bing e Yahoo). Use action='search' e resuma o resultado diretamente; use action='open' para abrir no navegador.",
     "gemini": "- 'gemini': use action='ask' com 'prompt' para consultar o Gemini no terminal, ou action='open' para abrir no Chromium.",
     "weather": "- 'weather': consulta previsão do tempo e clima de qualquer cidade.",
     "application": "- 'application': abre, fecha ou lista programas instalados.",
     "timer": "- 'timer': use action='set' ('duration', 'label'), action='status' ou action='cancel'.",
-    "network": "- 'network': use action='info' (IPs), action='ping' ('target') ou action='wifi'.",
+    "network": "- 'network': use action='info' (IPs), 'ping' ('target'), 'wifi' (Wi-Fi atual), 'wifi_scan' (redes disponíveis/livres) ou 'bluetooth' (dispositivos Bluetooth).",
     "docker": "- 'docker': use action='ps', 'stats', 'start', 'stop' ou 'restart' ('container').",
     "ports": "- 'ports': use action='list', 'check' ('port') ou 'connections'.",
     "desktop": "- 'desktop': use action='screenshot' ('monitor': '1'/'2'/'all'/'current', opcional 'prompt'), 'monitors', 'lock' ou 'suspend'.",

@@ -165,14 +165,19 @@ class RobustIntentRouter:
         },
         "network": {
             "keywords": {
-                "ip", "rede", "wifi", "wi-fi", "ping", "latencia", "latência", "dns"
+                "ip", "rede", "redes", "wifi", "wi-fi", "ping", "latencia", "latência", "dns",
+                "conexao", "conectado", "conectividade", "bluetooth", "pareado", "pareados"
             },
             "patterns": [
                 re.compile(r"\b(qual\s+(o\s+)?(meu\s+)?ip|meu\s+ip\s+(local|publico)?|diagnostico\s+de\s+rede)\b"),
                 re.compile(r"\b(teste\s+de\s+ping|latencia\s+da\s+internet|como\s+esta\s+a\s+conexao|teste\s+de\s+conexao)\b"),
                 re.compile(r"\b(qual\s+rede\s+wi-?fi|status\s+do\s+wi-?fi|estou\s+conectado|caiu\s+a\s+internet|sem\s+internet)\b"),
+                re.compile(r"\b(valida(r)?|testa(r)?|verifi(ca|car|que)|checa(r|que)?)\s+.*\b(internet|conexao|rede|wi-?fi|bluetooth)\b"),
+                re.compile(r"\b(internet|conexao|rede)\s+(esta|ta)\s+(ok|boa|funcionando|normal|lenta|fora|caindo)\b"),
+                re.compile(r"\b(redes?\s+wi-?fi\s+(disponiveis|livres|abertas|proximas)|dispositivos?\s+bluetooth)\b"),
+                re.compile(r"\bminha\s+internet\b"),
             ],
-            "weight": 3,
+            "weight": 4,
         },
         "clipboard": {
             "keywords": {

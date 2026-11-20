@@ -151,6 +151,52 @@ class TestOptimizations(unittest.TestCase):
         self.assertEqual(mock_post.call_count, 3)
         self.assertIn("RAM em 40%", ans)
 
+    def test_internet_validation_routes_to_network(self):
+        online = RobustIntentRouter.filter_skills("Valida se minha internet está ok.", self.ALL_SKILLS, is_offline=False)
+        offline = RobustIntentRouter.filter_skills("Valida se minha internet está ok.", self.ALL_SKILLS, is_offline=True)
+        self.assertIn("network", online)
+        self.assertIn("network", offline)
+
+    def test_clean_terminal_markdown_strips_tool_call_tags(self):
+        from actions.interaction import clean_terminal_markdown, _extract_text_tool_calls
+        cleaned = clean_terminal_markdown('<tool_call>\n{"name": "terminal"}\n</tool_call>\nTudo ok.')
+        self.assertEqual(cleaned, "Tudo ok.")
+        cleaned_json = clean_terminal_markdown('{"name": "terminal", "arguments": {"action": "status"}}')
+        self.assertEqual(cleaned_json, "")
+        extracted = _extract_text_tool_calls(
+            '<tool_call>{"name": "network", "arguments": {"action": "ping"}}</tool_call>\n'
+            '<tool_call>{"name": "terminal", "arguments": {"action": "status"}}</tool_call>'
+        )
+        self.assertEqual(
+            extracted,
+            [("network", {"action": "ping"}), ("terminal", {"action": "status"})],
+        )
+
+    def test_browser_mix_search_deduplicates_and_ranks_consensus(self):
+        from unittest.mock import patch
+        from skills.browser.skill import BrowserSkill
+
+        skill = BrowserSkill()
+        g_res = [
+            {"title": "Resultado Exclusivo Google", "snippet": "Detalhe A", "url": "https://a.com/x"},
+            {"title": "Consenso", "snippet": "Curto", "url": "https://consenso.com/artigo/"},
+        ]
+        d_res = [
+            {"title": "Consenso DDG", "snippet": "Snippet mais completo sobre o assunto", "url": "http://www.consenso.com/artigo"},
+            {"title": "Resultado DDG", "snippet": "X" * 250, "url": "https://b.com/y"},
+        ]
+
+        with patch.object(skill, "_search_google", return_value=g_res), \
+             patch.object(skill, "_search_duckduckgo", return_value=d_res):
+            out = skill._multi_search("teste mix", engine="auto")
+
+        self.assertIn("Google + DuckDuckGo", out)
+        # Consenso deve subir para 1º lugar e não duplicar
+        self.assertTrue(out.index("Consenso") < out.index("Resultado Exclusivo Google"))
+        self.assertEqual(len(skill._last_search_results), 3)
+        # Snippet longo truncado para economizar tokens
+        self.assertIn("...", out)
+
 
 if __name__ == "__main__":
     unittest.main()

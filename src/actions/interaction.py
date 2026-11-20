@@ -34,14 +34,84 @@ from memory.memory import HISTORY, compact_history, get_history_token_estimate, 
 from skills.registry import registry
 
 
+def _strip_tool_json_blocks(text: str) -> str:
+    """Remove objetos JSON residuais de tool_call (ex: {"name": ..., "arguments": ...}) do texto."""
+    if not text or "{" not in text:
+        return text
+    decoder = json.JSONDecoder()
+    out: List[str] = []
+    idx = 0
+    n = len(text)
+    while idx < n:
+        brace_pos = text.find("{", idx)
+        if brace_pos == -1:
+            out.append(text[idx:])
+            break
+        out.append(text[idx:brace_pos])
+        try:
+            obj, end_pos = decoder.raw_decode(text, brace_pos)
+            if isinstance(obj, dict) and any(k in obj for k in ("name", "tool", "action")) and (
+                "arguments" in obj or "params" in obj or "parameters" in obj or len(obj) <= 3
+            ):
+                idx = end_pos
+                continue
+        except Exception:
+            pass
+        out.append("{")
+        idx = brace_pos + 1
+    return "".join(out)
+
+
+def _extract_text_tool_calls(content: str) -> List[Tuple[str, Dict[str, Any]]]:
+    """
+    Extrai chamadas de ferramentas emitidas em texto puro (<tool_call>...</tool_call> ou JSONs),
+    suportando múltiplos blocos e chaves aninhadas sem regex guloso.
+    """
+    if not content:
+        return []
+    calls: List[Tuple[str, Dict[str, Any]]] = []
+    decoder = json.JSONDecoder()
+
+    # 1. Blocos explícitos <tool_call>...</tool_call>
+    tag_blocks = re.findall(r"<tool_call>\s*([\s\S]*?)\s*</tool_call>", content)
+    search_targets = tag_blocks if tag_blocks else [content]
+
+    for block in search_targets:
+        idx = 0
+        n = len(block)
+        while idx < n:
+            pos = block.find("{", idx)
+            if pos == -1:
+                break
+            try:
+                obj, end_pos = decoder.raw_decode(block, pos)
+                if isinstance(obj, dict):
+                    name = obj.get("name") or obj.get("action") or obj.get("tool")
+                    args = obj.get("arguments") or obj.get("params") or obj.get("parameters") or {}
+                    if isinstance(args, str):
+                        try:
+                            args = json.loads(args)
+                        except Exception:
+                            args = {}
+                    if name and isinstance(args, dict):
+                        calls.append((str(name), args))
+                idx = end_pos
+            except Exception:
+                idx = pos + 1
+    return calls
+
+
 def clean_terminal_markdown(text: str) -> str:
     """
-    Remove marcadores de negrito (**) e podas de clichês prolixos de abertura,
+    Remove marcadores de negrito (**), tags/JSONs residuais de tool_call e clichês de abertura,
     preservando parágrafos, quebras de linha e marcadores para visualização limpa no terminal.
     """
     if not text:
         return ""
-    cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
+    cleaned = re.sub(r"<tool_call>[\s\S]*?</tool_call>", "", text)
+    cleaned = re.sub(r"<tool_call>[\s\S]*$", "", cleaned)
+    cleaned = _strip_tool_json_blocks(cleaned)
+    cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", cleaned)
     cleaned = cleaned.replace("**", "")
 
     # Remove aberturas prolixas e clichês de IA corporativa
@@ -600,31 +670,26 @@ class Interaction:
                     break
 
             elif "{" in content and "}" in content:
-                try:
-                    m = re.search(r"\{.*\}", content, re.DOTALL)
-                    if m:
-                        j = json.loads(m.group(0))
-                        name = j.get("name") or j.get("action") or j.get("tool")
-                        args = j.get("arguments") or j.get("params") or {}
-                        if name and registry.get(name):
-                            call_sig = (str(name), json.dumps(args, sort_keys=True, ensure_ascii=False))
-                            if call_sig in executed_calls:
-                                repeated_call = True
-                            else:
-                                executed_calls.add(call_sig)
-                                print(f"{Fore.MAGENTA}⚡ Executando ferramenta (JSON) [{current_turn}]: {name} ({args}){Style.RESET_ALL}")
-                                result = registry.execute(name, **args)
-                                preview_res = str(result)[:300] + ("..." if len(str(result)) > 300 else "")
-                                print(f"{Fore.MAGENTA}✔ Resultado: {preview_res}{Style.RESET_ALL}")
-                                HISTORY.append({"role": "assistant", "content": content})
-                                HISTORY.append({
-                                    "role": "tool",
-                                    "content": f"Resultado da ferramenta {name}: {result}",
-                                })
-                                executed_any_tool = True
-                except Exception:
-                    pass
-                if repeated_call:
+                extracted = _extract_text_tool_calls(content)
+                for name, args in extracted:
+                    if not registry.get(name):
+                        continue
+                    call_sig = (str(name), json.dumps(args, sort_keys=True, ensure_ascii=False))
+                    if call_sig in executed_calls:
+                        repeated_call = True
+                        continue
+                    executed_calls.add(call_sig)
+                    print(f"{Fore.MAGENTA}⚡ Executando ferramenta (JSON) [{current_turn}]: {name} ({args}){Style.RESET_ALL}")
+                    result = registry.execute(name, **args)
+                    preview_res = str(result)[:300] + ("..." if len(str(result)) > 300 else "")
+                    print(f"{Fore.MAGENTA}✔ Resultado: {preview_res}{Style.RESET_ALL}")
+                    HISTORY.append({"role": "assistant", "content": content})
+                    HISTORY.append({
+                        "role": "tool",
+                        "content": f"Resultado da ferramenta {name}: {result}",
+                    })
+                    executed_any_tool = True
+                if repeated_call and not executed_any_tool:
                     allow_tools = False
                     break
 
@@ -725,6 +790,28 @@ class Interaction:
                 final_content = f"Ações concluídas. (Erro na síntese: {e})"
 
         final_content = clean_terminal_markdown(final_content)
+        if not final_content:
+            # Caso o modelo tenha emitido apenas JSON/tool_call inválido sem texto útil, solicita resposta em texto puro
+            try:
+                retry_msgs = [dynamic_sys_msg] + HISTORY[1:] + [{
+                    "role": "user",
+                    "content": "Responda diretamente em português natural, sem JSON e sem chamadas de ferramenta.",
+                }]
+                retry_payload = {
+                    "model": config.OLLAMA_MODEL,
+                    "messages": retry_msgs,
+                    "stream": False,
+                    "keep_alive": "30m",
+                    "options": {"num_ctx": num_ctx, "temperature": 0.25, "top_p": 0.9, "repeat_penalty": 1.15, "num_thread": threads_limit},
+                }
+                r_resp = requests.post(config.OLLAMA_URL, json=retry_payload, timeout=60)
+                if r_resp.status_code == 200:
+                    final_content = clean_terminal_markdown(r_resp.json().get("message", {}).get("content", "").strip())
+            except Exception:
+                pass
+        if not final_content:
+            final_content = "Não consegui executar essa ação automaticamente. Pode reformular o pedido?"
+
         if len(HISTORY) >= 18 or get_history_token_estimate() > 5000:
             compact_history()
         fast_cache.set(text, final_content)
@@ -734,7 +821,7 @@ class Interaction:
     def _stream_final_synthesis(messages: List[Dict[str, Any]], num_ctx: int, threads_limit: int, speak_stream: bool = True) -> str:
         """
         Realiza streaming de resposta textual do Ollama imprimindo tokens em tempo real
-        e alimentando a síntese Piper TTS sentença por sentença.
+        e alimentando a síntese Piper TTS sentença por sentença, suprimindo JSONs/tags de tool_call.
         """
         payload = {
             "model": config.OLLAMA_MODEL,
@@ -753,6 +840,8 @@ class Interaction:
         tts_session = _TTSStreamSession() if (speak_stream and config.SPEAK_ENABLED) else None
         full_chunks: List[str] = []
         sentence_buf = ""
+        prefix_buf = ""
+        stream_mode = "buffering"  # 'buffering' -> 'text' ou 'suppressed'
         header_printed = False
 
         try:
@@ -767,16 +856,32 @@ class Interaction:
                         continue
                     delta = chunk_json.get("message", {}).get("content", "")
                     if delta:
+                        full_chunks.append(delta)
+                        if stream_mode == "buffering":
+                            prefix_buf += delta
+                            stripped_prefix = prefix_buf.lstrip()
+                            if stripped_prefix.startswith("<tool_call") or re.match(r'^\{\s*"(name|tool|action)"', stripped_prefix):
+                                stream_mode = "suppressed"
+                                continue
+                            if len(stripped_prefix) >= 24 or ("\n" in prefix_buf and not stripped_prefix.startswith("{")):
+                                stream_mode = "text"
+                                delta_to_emit = prefix_buf.replace("**", "")
+                                prefix_buf = ""
+                            else:
+                                continue
+                        elif stream_mode == "suppressed":
+                            continue
+                        else:
+                            delta_to_emit = delta.replace("**", "")
+
                         if not header_printed:
                             sys.stdout.write(" " * 75 + "\r")
                             sys.stdout.write(f"\n{Fore.CYAN}🤖 Assistente:{Style.RESET_ALL} ")
                             header_printed = True
-                        clean_delta = delta.replace("**", "")
-                        sys.stdout.write(clean_delta)
+                        sys.stdout.write(delta_to_emit)
                         sys.stdout.flush()
-                        full_chunks.append(delta)
                         if tts_session is not None:
-                            sentence_buf += clean_delta
+                            sentence_buf += delta_to_emit
                             completed, sentence_buf = _split_complete_sentences(sentence_buf)
                             for sent in completed:
                                 tts_session.push_text(sent)
@@ -788,6 +893,31 @@ class Interaction:
                 sys.stdout.flush()
             return f"Desculpe, tive um problema ao conectar com o modelo local Ollama: {e}"
 
+        # Se terminou ainda em buffering (resposta curta), limpa e imprime normalmente
+        raw_full = "".join(full_chunks)
+        cleaned_full = clean_terminal_markdown(raw_full)
+
+        if stream_mode == "buffering" and cleaned_full:
+            sys.stdout.write(" " * 75 + "\r")
+            sys.stdout.write(f"\n{Fore.CYAN}🤖 Assistente:{Style.RESET_ALL} {cleaned_full}\n\n")
+            sys.stdout.flush()
+            if tts_session is not None:
+                tts_session.push_text(cleaned_full)
+                tts_session.finish()
+            return cleaned_full
+
+        if stream_mode == "suppressed":
+            sys.stdout.write(" " * 75 + "\r")
+            sys.stdout.flush()
+            if not cleaned_full:
+                cleaned_full = "Não consegui processar esse pedido diretamente. Pode reformular?"
+            sys.stdout.write(f"\n{Fore.CYAN}🤖 Assistente:{Style.RESET_ALL} {cleaned_full}\n\n")
+            sys.stdout.flush()
+            if tts_session is not None:
+                tts_session.push_text(cleaned_full)
+                tts_session.finish()
+            return cleaned_full
+
         if header_printed:
             sys.stdout.write("\n\n")
             sys.stdout.flush()
@@ -797,7 +927,7 @@ class Interaction:
                 tts_session.push_text(sentence_buf.strip())
             tts_session.finish()
 
-        return clean_terminal_markdown("".join(full_chunks))
+        return cleaned_full
 
     @staticmethod
     def ask_and_talk(text: str) -> str:

@@ -314,25 +314,41 @@ def main() -> None:
     # Limpa outros modelos da RAM e mantém apenas o modelo ativo
     config.unload_inactive_models(keep_model=config.OLLAMA_MODEL)
 
-    # Pré-aquece o modelo no Ollama em segundo plano (evita espera de carregamento do disco no primeiro comando)
-    def _warmup_ollama() -> None:
-        """Envia ping de aquecimento com keep_alive para persistir o modelo na RAM."""
-        try:
-            import requests
-            requests.post(
-                "http://localhost:11434/api/chat",
-                json={
-                    "model": config.OLLAMA_MODEL,
-                    "messages": [{"role": "user", "content": "1"}],
-                    "options": {"num_predict": 1},
-                    "keep_alive": "30m",
-                },
-                timeout=15,
-            )
-        except Exception:
-            pass
+    # Pré-aquece Ollama, Whisper, Piper e WakeWord em segundo plano para resposta instantânea
+    def _warmup_models() -> None:
+        """Pré-carrega modelos ativos na RAM em paralelo ao início da sessão."""
+        def _warm_ollama() -> None:
+            try:
+                import requests
+                requests.post(
+                    "http://localhost:11434/api/chat",
+                    json={
+                        "model": config.OLLAMA_MODEL,
+                        "messages": [{"role": "user", "content": "1"}],
+                        "options": {"num_predict": 1},
+                        "keep_alive": "30m",
+                    },
+                    timeout=15,
+                )
+            except Exception:
+                pass
 
-    threading.Thread(target=_warmup_ollama, daemon=True).start()
+        def _warm_audio() -> None:
+            try:
+                if config.SPEAK_ENABLED:
+                    config.get_piper_voice()
+                if config.LISTEN_ENABLED:
+                    config.get_whisper()
+                if config.WAKEWORD_ENABLED:
+                    from actions.wakeword import wakeword_detector
+                    wakeword_detector._ensure_model()
+            except Exception:
+                pass
+
+        threading.Thread(target=_warm_ollama, daemon=True).start()
+        threading.Thread(target=_warm_audio, daemon=True).start()
+
+    _warmup_models()
 
     # Saudação inicial (falada se modo voz, apenas texto se modo texto)
     try:

@@ -38,9 +38,9 @@ class NetworkSkill(Skill):
             str: Resumo funcional para diagnóstico de IP, Wi-Fi e latência de rede.
         """
         return (
-            "Diagnostica conexões de rede e internet: consulta endereço IP (local e público), "
-            "testa latência de conexão (ping) e verifica a rede Wi-Fi conectada. "
-            "Ações: 'info' (IPs e status geral), 'ping' (teste de latência) ou 'wifi' (rede sem fio)."
+            "Diagnostica conexões de rede, Wi-Fi e Bluetooth: consulta IP (local e público), "
+            "testa latência (ping), mostra detalhes do Wi-Fi conectado ('wifi'), lista redes Wi-Fi "
+            "disponíveis/abertas ('wifi_scan') e verifica dispositivos Bluetooth ('bluetooth')."
         )
 
     @property
@@ -49,15 +49,19 @@ class NetworkSkill(Skill):
         Schema dos parâmetros aceitos pela ferramenta.
 
         Returns:
-            dict: Schema com action ('info', 'ping', 'wifi') e target opcional.
+            dict: Schema com action ('info', 'ping', 'wifi', 'wifi_scan', 'bluetooth') e target opcional.
         """
         return {
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["info", "ping", "wifi"],
-                    "description": "Ação: 'info' (IP local e público), 'ping' (teste de latência) ou 'wifi' (status do Wi-Fi).",
+                    "enum": ["info", "ping", "wifi", "wifi_scan", "bluetooth"],
+                    "description": (
+                        "Ação: 'info' (IP local/público e interfaces), 'ping' (latência), "
+                        "'wifi' (rede Wi-Fi conectada e detalhes), 'wifi_scan' (redes Wi-Fi disponíveis/livres) "
+                        "ou 'bluetooth' (status e dispositivos Bluetooth)."
+                    ),
                 },
                 "target": {
                     "type": "string",
@@ -85,6 +89,12 @@ class NetworkSkill(Skill):
 
         elif action == "wifi":
             return self._get_wifi_status()
+
+        elif action == "wifi_scan":
+            return self._scan_wifi_networks()
+
+        elif action == "bluetooth":
+            return self._get_bluetooth_status()
 
         return self._get_network_info()
 
@@ -152,25 +162,121 @@ class NetworkSkill(Skill):
             return f"Erro ao executar teste de ping: {e}"
 
     def _get_wifi_status(self) -> str:
-        """Verifica a rede sem fio conectada via nmcli."""
+        """Verifica a rede sem fio conectada instantaneamente (--rescan no) com detalhes de sinal/banda/velocidade."""
         if not shutil.which("nmcli"):
             return "O utilitário 'nmcli' não está instalado para consulta de Wi-Fi."
 
         try:
             res = subprocess.run(
-                ["nmcli", "-t", "-f", "active,ssid,signal,bars", "dev", "wifi"],
+                ["nmcli", "-t", "-f", "active,ssid,signal,bars,freq,rate,security", "dev", "wifi", "list", "--rescan", "no"],
                 capture_output=True,
                 text=True,
-                timeout=4,
+                timeout=3,
             )
             for line in res.stdout.splitlines():
                 if line.startswith("yes:"):
                     parts = line.split(":")
-                    ssid = parts[1] if len(parts) > 1 else "Conectado"
-                    signal = parts[2] if len(parts) > 2 else "100"
-                    bars = parts[3] if len(parts) > 3 else "▂▄▆█"
-                    return f"📶 Wi-Fi Conectado: Rede '{ssid}' | Sinal: {signal}% ({bars})"
+                    ssid = parts[1] if len(parts) > 1 and parts[1] else "Conectado"
+                    signal = parts[2] if len(parts) > 2 else "?"
+                    bars = parts[3] if len(parts) > 3 else ""
+                    freq = parts[4] if len(parts) > 4 else ""
+                    rate = parts[5] if len(parts) > 5 else ""
+                    sec = parts[6] if len(parts) > 6 and parts[6] else "Aberta"
+                    details = [f"Sinal: {signal}% {bars}".strip()]
+                    if freq:
+                        details.append(f"Frequência: {freq}")
+                    if rate:
+                        details.append(f"Velocidade: {rate}")
+                    details.append(f"Segurança: {sec}")
+                    return f"📶 Wi-Fi Conectado: '{ssid}' | " + " | ".join(details)
 
-            return "Nenhuma rede Wi-Fi está ativa ou conectada no momento (você pode estar via cabo Ethernet)."
+            # Fallback rápido via conexões ativas (caso cache de scan esteja vazio ou Ethernet)
+            conn = subprocess.run(
+                ["nmcli", "-t", "-f", "NAME,TYPE,DEVICE", "connection", "show", "--active"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            wifi_conns = []
+            other_conns = []
+            for line in conn.stdout.splitlines():
+                parts = line.split(":")
+                if len(parts) < 3 or parts[1] == "loopback":
+                    continue
+                if "wireless" in parts[1]:
+                    wifi_conns.append(f"'{parts[0]}' (interface {parts[2]})")
+                else:
+                    other_conns.append(f"{parts[0]} ({parts[1]}, {parts[2]})")
+            if wifi_conns:
+                return "📶 Wi-Fi Conectado: " + ", ".join(wifi_conns)
+            if other_conns:
+                return "Nenhuma rede Wi-Fi ativa no momento. Conexões ativas: " + ", ".join(other_conns)
+            return "Nenhuma rede Wi-Fi está ativa ou conectada no momento."
         except Exception as e:
             return f"Erro ao verificar status do Wi-Fi: {e}"
+
+    def _scan_wifi_networks(self) -> str:
+        """Lista redes Wi-Fi disponíveis ao redor, destacando redes abertas/livres."""
+        if not shutil.which("nmcli"):
+            return "O utilitário 'nmcli' não está instalado para varredura de Wi-Fi."
+
+        try:
+            res = subprocess.run(
+                ["nmcli", "-t", "-f", "active,ssid,signal,security", "dev", "wifi", "list"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            networks = []
+            seen = set()
+            for line in res.stdout.splitlines():
+                parts = line.split(":")
+                if len(parts) < 4:
+                    continue
+                active, ssid, signal, sec = parts[0], parts[1].strip(), parts[2], parts[3].strip()
+                if not ssid or ssid in seen:
+                    continue
+                seen.add(ssid)
+                is_open = sec in ("", "--")
+                tag_open = " [ABERTA/LIVRE]" if is_open else f" [{sec}]"
+                tag_active = " (conectada)" if active == "yes" else ""
+                networks.append((int(signal) if signal.isdigit() else 0, f"• {ssid}{tag_active} — Sinal: {signal}%{tag_open}"))
+
+            if not networks:
+                return "Nenhuma rede Wi-Fi encontrada no alcance no momento."
+
+            networks.sort(key=lambda x: x[0], reverse=True)
+            lines = [item[1] for item in networks[:10]]
+            return "📡 Redes Wi-Fi disponíveis:\n" + "\n".join(lines)
+        except Exception as e:
+            return f"Erro ao escanear redes Wi-Fi: {e}"
+
+    def _get_bluetooth_status(self) -> str:
+        """Verifica estado do adaptador Bluetooth e dispositivos pareados/conectados via bluetoothctl."""
+        if not shutil.which("bluetoothctl"):
+            return "O utilitário 'bluetoothctl' não está instalado no sistema."
+
+        try:
+            show_res = subprocess.run(["bluetoothctl", "show"], capture_output=True, text=True, timeout=3)
+            powered = "Desconhecido"
+            for line in show_res.stdout.splitlines():
+                if "Powered:" in line:
+                    powered = "Ligado" if "yes" in line.lower() else "Desligado"
+                    break
+
+            conn_res = subprocess.run(["bluetoothctl", "devices", "Connected"], capture_output=True, text=True, timeout=3)
+            connected = [l.replace("Device ", "").strip() for l in conn_res.stdout.splitlines() if l.strip().startswith("Device ")]
+
+            all_res = subprocess.run(["bluetoothctl", "devices"], capture_output=True, text=True, timeout=3)
+            paired = [l.replace("Device ", "").strip() for l in all_res.stdout.splitlines() if l.strip().startswith("Device ")]
+
+            report = [f"🔵 Bluetooth: {powered}"]
+            if connected:
+                report.append("• Conectados agora: " + ", ".join(connected))
+            else:
+                report.append("• Conectados agora: Nenhum")
+            if paired:
+                report.append("• Pareados (" + str(len(paired)) + "): " + ", ".join(paired[:8]))
+            return "\n".join(report)
+        except Exception as e:
+            return f"Erro ao consultar Bluetooth: {e}"
