@@ -8,14 +8,17 @@ chamada com Function Calling ao Ollama e síntese de voz neural via Piper TTS + 
 
 import json
 import os
+import queue
 import re
 import select
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import wave
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 import numpy as np
 import requests
@@ -49,6 +52,166 @@ def clean_terminal_markdown(text: str) -> str:
         flags=re.IGNORECASE,
     )
     return cleaned.strip()
+
+
+def _split_complete_sentences(buffer: str) -> Tuple[List[str], str]:
+    """
+    Extrai sentenças completas de um buffer de streaming para síntese TTS incremental,
+    mantendo o fragmento incompleto restante no buffer.
+    """
+    sentences: List[str] = []
+    # Quebra em pontuação final seguida de espaço/quebra de linha, ou em quebras de linha
+    pattern = re.compile(r"(?<!\d)(?:[.!?]+|\n)\s+")
+    last_end = 0
+    for match in pattern.finditer(buffer):
+        chunk = buffer[last_end:match.end()].strip()
+        if chunk:
+            sentences.append(chunk)
+        last_end = match.end()
+    return sentences, buffer[last_end:]
+
+
+class _TTSStreamSession:
+    """
+    Sessão assíncrona de síntese e reprodução de voz por sentença usando PiperVoice
+    em memória (singleton) + CAVA, com interrupção imediata via Enter.
+    """
+
+    def __init__(self) -> None:
+        self._text_queue: "queue.Queue[Optional[str]]" = queue.Queue()
+        self._wav_queue: "queue.Queue[Optional[str]]" = queue.Queue(maxsize=3)
+        self._stop_event = threading.Event()
+        self._cava_proc: Optional[subprocess.Popen] = None
+        self._synth_thread = threading.Thread(target=self._synth_worker, daemon=True)
+        self._play_thread = threading.Thread(target=self._play_worker, daemon=True)
+        self._started = False
+
+    def start(self) -> None:
+        if not self._started:
+            self._started = True
+            self._start_cava()
+            self._synth_thread.start()
+            self._play_thread.start()
+
+    def push_text(self, text: str) -> None:
+        if self._stop_event.is_set():
+            return
+        spoken = normalize_for_speech(text)
+        if spoken.strip():
+            self.start()
+            self._text_queue.put(spoken)
+
+    def finish(self) -> None:
+        if not self._started:
+            return
+        self._text_queue.put(None)
+        self._synth_thread.join()
+        self._play_thread.join()
+        self._stop_cava()
+
+    def _start_cava(self) -> None:
+        cava_cfg = str(config.BASE_DIR / "cava_voice.conf")
+        cava_cmd = [config.CAVA_BIN]
+        if os.path.exists(cava_cfg):
+            cava_cmd.extend(["-p", cava_cfg])
+        try:
+            self._cava_proc = subprocess.Popen(cava_cmd)
+        except Exception:
+            self._cava_proc = None
+
+    def _stop_cava(self) -> None:
+        time.sleep(0.05)
+        if self._cava_proc and self._cava_proc.poll() is None:
+            self._cava_proc.terminate()
+            try:
+                self._cava_proc.wait(timeout=0.5)
+            except Exception:
+                self._cava_proc.kill()
+        sys.stdout.write("\033[?25h\033[0m\n")
+        sys.stdout.flush()
+
+    def _synthesize_to_wav(self, spoken_text: str, out_path: str) -> None:
+        voice = config.get_piper_voice()
+        if voice is not None:
+            from piper.config import SynthesisConfig
+            syn_cfg = SynthesisConfig(length_scale=0.95, noise_scale=0.667, noise_w_scale=0.8)
+            with wave.open(out_path, "wb") as wf:
+                voice.synthesize_wav(spoken_text, wf, syn_config=syn_cfg)
+            return
+
+        subprocess.run(
+            [
+                config.PIPER_BIN,
+                "--model", config.PIPER_VOICE,
+                "--output_file", out_path,
+                "--length-scale", "0.95",
+                "--noise-scale", "0.667",
+                "--noise-w-scale", "0.8",
+            ],
+            input=spoken_text.encode("utf-8"),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+        )
+
+    def _synth_worker(self) -> None:
+        try:
+            while not self._stop_event.is_set():
+                item = self._text_queue.get()
+                if item is None:
+                    break
+                tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
+                try:
+                    self._synthesize_to_wav(item, tmp)
+                    self._wav_queue.put(tmp)
+                except Exception:
+                    if os.path.exists(tmp):
+                        try:
+                            os.unlink(tmp)
+                        except Exception:
+                            pass
+        finally:
+            self._wav_queue.put(None)
+
+    def _play_worker(self) -> None:
+        while True:
+            wav_path = self._wav_queue.get()
+            if wav_path is None:
+                break
+            if self._stop_event.is_set():
+                if os.path.exists(wav_path):
+                    try:
+                        os.unlink(wav_path)
+                    except Exception:
+                        pass
+                continue
+            play_proc = None
+            try:
+                play_proc = subprocess.Popen(
+                    [config.AUDIO_PLAYER, wav_path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                while play_proc.poll() is None:
+                    r, _, _ = select.select([sys.stdin], [], [], 0.05)
+                    if r:
+                        sys.stdin.readline()
+                        self._stop_event.set()
+                        break
+            except KeyboardInterrupt:
+                self._stop_event.set()
+            finally:
+                if play_proc and play_proc.poll() is None:
+                    play_proc.terminate()
+                    try:
+                        play_proc.wait(timeout=0.3)
+                    except Exception:
+                        play_proc.kill()
+                if os.path.exists(wav_path):
+                    try:
+                        os.unlink(wav_path)
+                    except Exception:
+                        pass
 
 
 class Interaction:
@@ -181,10 +344,15 @@ class Interaction:
             sys.stdout.write("\r" + " " * 50 + "\r")
             sys.stdout.flush()
 
-        if not frames or len(frames) < 8:
+        if not frames or len(frames) < 8 or not has_spoken:
             return None
 
         audio_int16 = np.concatenate(frames, axis=0)
+        # VAD leve: ignora buffers com energia média muito baixa (ruído de fundo sem fala real)
+        mean_rms = float(np.sqrt(np.mean(audio_int16.astype(np.float32) ** 2)))
+        if mean_rms < max(120.0, baseline * 0.9):
+            return None
+
         # Converte para float32 1D no padrão aceito diretamente pelo Whisper
         audio_float32 = audio_int16.astype(np.float32).flatten() / 32768.0
         return audio_float32
@@ -325,21 +493,41 @@ class Interaction:
         elif not (is_doc_related and not has_action):
             HISTORY.append({"role": "user", "content": text})
 
-        max_turns = 4
+        max_turns = 6
         current_turn = 0
         final_content = ""
         threads_limit = max(2, (os.cpu_count() or 4) - 2)
+        tools = registry.to_ollama_tools(query=text)
+        selected_skills = [t["function"]["name"] for t in tools if "function" in t]
+
+        # System prompt enxuto apenas com as diretrizes das skills selecionadas neste turno
+        dynamic_sys_msg = {
+            "role": "system",
+            "content": config.build_system_prompt(selected_skills, is_offline=config.OFFLINE_MODE),
+        }
+
+        # num_ctx adaptativo: 4096 por padrão (menor RAM e prefill rápido), 8192 para documentos/RAG/histórico longo
+        heavy_skills = {"document", "knowledge", "vision"}
+        needs_large_ctx = (
+            is_doc_related
+            or any(s in heavy_skills for s in selected_skills)
+            or get_history_token_estimate() > 2800
+        )
+        num_ctx = 8192 if needs_large_ctx else 4096
+
+        executed_calls: Set[Tuple[str, str]] = set()
+        allow_tools = bool(tools)
 
         while current_turn < max_turns:
             current_turn += 1
-            payload = {
+            messages_for_turn = [dynamic_sys_msg] + HISTORY[1:]
+            payload: Dict[str, Any] = {
                 "model": config.OLLAMA_MODEL,
-                "messages": HISTORY,
-                "tools": registry.to_ollama_tools(query=text),
+                "messages": messages_for_turn,
                 "stream": False,
                 "keep_alive": "30m",
                 "options": {
-                    "num_ctx": 8192,
+                    "num_ctx": num_ctx,
                     "temperature": 0.25 if current_turn == 1 else 0.3,
                     "top_p": 0.9,
                     "repeat_penalty": 1.15,
@@ -347,6 +535,8 @@ class Interaction:
                     "num_thread": threads_limit,
                 },
             }
+            if allow_tools and tools:
+                payload["tools"] = tools
 
             step_label = f" (passo {current_turn}/{max_turns})" if current_turn > 1 else ""
             print(f"{Fore.LIGHTBLACK_EX}🧠 Processando com Ollama ({config.OLLAMA_MODEL}){step_label}...{Style.RESET_ALL}", end="\r", flush=True)
@@ -367,13 +557,10 @@ class Interaction:
             content = message.get("content", "").strip()
 
             executed_any_tool = False
+            repeated_call = False
 
             if tool_calls:
-                HISTORY.append({
-                    "role": "assistant",
-                    "content": content,
-                    "tool_calls": tool_calls,
-                })
+                valid_tool_calls = []
                 for tc in tool_calls:
                     func = tc.get("function", {})
                     name = func.get("name")
@@ -383,16 +570,34 @@ class Interaction:
                             args = json.loads(args)
                         except Exception:
                             args = {}
-                    print(f"{Fore.MAGENTA}⚡ Executando ferramenta [{current_turn}]: {name} ({args}){Style.RESET_ALL}")
-                    result = registry.execute(name, **args)
-                    preview_res = str(result)[:300] + ("..." if len(str(result)) > 300 else "")
-                    print(f"{Fore.MAGENTA}✔ Resultado: {preview_res}{Style.RESET_ALL}")
+                    call_sig = (str(name), json.dumps(args, sort_keys=True, ensure_ascii=False))
+                    if call_sig in executed_calls:
+                        repeated_call = True
+                        continue
+                    executed_calls.add(call_sig)
+                    valid_tool_calls.append((name, args, tc))
+
+                if valid_tool_calls:
                     HISTORY.append({
-                        "role": "tool",
-                        "content": str(result),
-                        "name": name,
+                        "role": "assistant",
+                        "content": content,
+                        "tool_calls": [item[2] for item in valid_tool_calls],
                     })
-                    executed_any_tool = True
+                    for name, args, _ in valid_tool_calls:
+                        print(f"{Fore.MAGENTA}⚡ Executando ferramenta [{current_turn}]: {name} ({args}){Style.RESET_ALL}")
+                        result = registry.execute(name, **args)
+                        preview_res = str(result)[:300] + ("..." if len(str(result)) > 300 else "")
+                        print(f"{Fore.MAGENTA}✔ Resultado: {preview_res}{Style.RESET_ALL}")
+                        HISTORY.append({
+                            "role": "tool",
+                            "content": str(result),
+                            "name": name,
+                        })
+                        executed_any_tool = True
+                elif repeated_call:
+                    # Modelo tentou repetir exatamente a mesma chamada já executada: força síntese direta
+                    allow_tools = False
+                    break
 
             elif "{" in content and "}" in content:
                 try:
@@ -402,18 +607,26 @@ class Interaction:
                         name = j.get("name") or j.get("action") or j.get("tool")
                         args = j.get("arguments") or j.get("params") or {}
                         if name and registry.get(name):
-                            print(f"{Fore.MAGENTA}⚡ Executando ferramenta (JSON) [{current_turn}]: {name} ({args}){Style.RESET_ALL}")
-                            result = registry.execute(name, **args)
-                            preview_res = str(result)[:300] + ("..." if len(str(result)) > 300 else "")
-                            print(f"{Fore.MAGENTA}✔ Resultado: {preview_res}{Style.RESET_ALL}")
-                            HISTORY.append({"role": "assistant", "content": content})
-                            HISTORY.append({
-                                "role": "tool",
-                                "content": f"Resultado da ferramenta {name}: {result}",
-                            })
-                            executed_any_tool = True
+                            call_sig = (str(name), json.dumps(args, sort_keys=True, ensure_ascii=False))
+                            if call_sig in executed_calls:
+                                repeated_call = True
+                            else:
+                                executed_calls.add(call_sig)
+                                print(f"{Fore.MAGENTA}⚡ Executando ferramenta (JSON) [{current_turn}]: {name} ({args}){Style.RESET_ALL}")
+                                result = registry.execute(name, **args)
+                                preview_res = str(result)[:300] + ("..." if len(str(result)) > 300 else "")
+                                print(f"{Fore.MAGENTA}✔ Resultado: {preview_res}{Style.RESET_ALL}")
+                                HISTORY.append({"role": "assistant", "content": content})
+                                HISTORY.append({
+                                    "role": "tool",
+                                    "content": f"Resultado da ferramenta {name}: {result}",
+                                })
+                                executed_any_tool = True
                 except Exception:
                     pass
+                if repeated_call:
+                    allow_tools = False
+                    break
 
             elif "Action:" in content:
                 try:
@@ -444,21 +657,31 @@ class Interaction:
                             t_arg = m_query.group(1).strip() if m_query else ""
                             args = {"action": "search", "query": t_arg} if t_name == "browser" else {}
 
-                        print(f"{Fore.MAGENTA}⚡ Executando ferramenta detectada em texto [{current_turn}]: {t_name} ({args}){Style.RESET_ALL}")
-                        result = registry.execute(t_name, **args)
-                        preview_res = str(result)[:300] + ("..." if len(str(result)) > 300 else "")
-                        print(f"{Fore.MAGENTA}✔ Resultado: {preview_res}{Style.RESET_ALL}")
-                        HISTORY.append({"role": "assistant", "content": content})
-                        HISTORY.append({
-                            "role": "tool",
-                            "content": f"Resultado da ferramenta {t_name}: {result}",
-                        })
-                        executed_any_tool = True
+                        call_sig = (str(t_name), json.dumps(args, sort_keys=True, ensure_ascii=False))
+                        if call_sig in executed_calls:
+                            repeated_call = True
+                        else:
+                            executed_calls.add(call_sig)
+                            print(f"{Fore.MAGENTA}⚡ Executando ferramenta detectada em texto [{current_turn}]: {t_name} ({args}){Style.RESET_ALL}")
+                            result = registry.execute(t_name, **args)
+                            preview_res = str(result)[:300] + ("..." if len(str(result)) > 300 else "")
+                            print(f"{Fore.MAGENTA}✔ Resultado: {preview_res}{Style.RESET_ALL}")
+                            HISTORY.append({"role": "assistant", "content": content})
+                            HISTORY.append({
+                                "role": "tool",
+                                "content": f"Resultado da ferramenta {t_name}: {result}",
+                            })
+                            executed_any_tool = True
                 except Exception:
                     pass
+                if repeated_call:
+                    allow_tools = False
+                    break
 
             if executed_any_tool:
-                # O assistente executou uma ação; o loop continua para permitir ação encadeada
+                # Se a consulta é simples (não composta e só 1 skill selecionada), após executar uma ferramenta
+                # que já retornou resultado definitivo, continua permitindo no máximo mais um passo se necessário,
+                # mas se o modelo repetir ou não precisar, sintetiza imediatamente.
                 continue
 
             # Se nenhuma ferramenta foi chamada nesta iteração, temos a resposta final do assistente
@@ -466,10 +689,10 @@ class Interaction:
                 try:
                     plain_payload = {
                         "model": config.OLLAMA_MODEL,
-                        "messages": HISTORY,
+                        "messages": [dynamic_sys_msg] + HISTORY[1:],
                         "stream": False,
                         "keep_alive": "30m",
-                        "options": {"num_ctx": 4096, "temperature": 0.25, "top_p": 0.9, "repeat_penalty": 1.15},
+                        "options": {"num_ctx": num_ctx, "temperature": 0.25, "top_p": 0.9, "repeat_penalty": 1.15, "num_thread": threads_limit},
                     }
                     fb_resp = requests.post(config.OLLAMA_URL, json=plain_payload, timeout=90)
                     if fb_resp.status_code == 200:
@@ -481,15 +704,15 @@ class Interaction:
             HISTORY.append({"role": "assistant", "content": final_content})
             break
 
-        # Se atingiu o limite de turnos e ainda não sintetizou a resposta final em texto
-        if not final_content and current_turn >= max_turns:
+        # Síntese final sem tools caso tenha saído por repetição de chamada ou limite de turnos
+        if not final_content:
             try:
                 final_payload = {
                     "model": config.OLLAMA_MODEL,
-                    "messages": HISTORY,
+                    "messages": [dynamic_sys_msg] + HISTORY[1:],
                     "stream": False,
                     "keep_alive": "30m",
-                    "options": {"num_ctx": 4096, "temperature": 0.25, "top_p": 0.9, "repeat_penalty": 1.15},
+                    "options": {"num_ctx": num_ctx, "temperature": 0.25, "top_p": 0.9, "repeat_penalty": 1.15, "num_thread": threads_limit},
                 }
                 print(f"{Fore.LIGHTBLACK_EX}🤖 Sintetizando resposta final...{Style.RESET_ALL}", end="\r", flush=True)
                 sec_resp = requests.post(config.OLLAMA_URL, json=final_payload, timeout=90)
@@ -508,18 +731,133 @@ class Interaction:
         return final_content
 
     @staticmethod
+    def _stream_final_synthesis(messages: List[Dict[str, Any]], num_ctx: int, threads_limit: int, speak_stream: bool = True) -> str:
+        """
+        Realiza streaming de resposta textual do Ollama imprimindo tokens em tempo real
+        e alimentando a síntese Piper TTS sentença por sentença.
+        """
+        payload = {
+            "model": config.OLLAMA_MODEL,
+            "messages": messages,
+            "stream": True,
+            "keep_alive": "30m",
+            "options": {
+                "num_ctx": num_ctx,
+                "temperature": 0.25,
+                "top_p": 0.9,
+                "repeat_penalty": 1.15,
+                "num_predict": 500,
+                "num_thread": threads_limit,
+            },
+        }
+        tts_session = _TTSStreamSession() if (speak_stream and config.SPEAK_ENABLED) else None
+        full_chunks: List[str] = []
+        sentence_buf = ""
+        header_printed = False
+
+        try:
+            with requests.post(config.OLLAMA_URL, json=payload, stream=True, timeout=90) as resp:
+                resp.raise_for_status()
+                for raw_line in resp.iter_lines(decode_unicode=True):
+                    if not raw_line:
+                        continue
+                    try:
+                        chunk_json = json.loads(raw_line)
+                    except Exception:
+                        continue
+                    delta = chunk_json.get("message", {}).get("content", "")
+                    if delta:
+                        if not header_printed:
+                            sys.stdout.write(" " * 75 + "\r")
+                            sys.stdout.write(f"\n{Fore.CYAN}🤖 Assistente:{Style.RESET_ALL} ")
+                            header_printed = True
+                        clean_delta = delta.replace("**", "")
+                        sys.stdout.write(clean_delta)
+                        sys.stdout.flush()
+                        full_chunks.append(delta)
+                        if tts_session is not None:
+                            sentence_buf += clean_delta
+                            completed, sentence_buf = _split_complete_sentences(sentence_buf)
+                            for sent in completed:
+                                tts_session.push_text(sent)
+                    if chunk_json.get("done"):
+                        break
+        except Exception as e:
+            if not header_printed:
+                sys.stdout.write(" " * 75 + "\r")
+                sys.stdout.flush()
+            return f"Desculpe, tive um problema ao conectar com o modelo local Ollama: {e}"
+
+        if header_printed:
+            sys.stdout.write("\n\n")
+            sys.stdout.flush()
+
+        if tts_session is not None:
+            if sentence_buf.strip():
+                tts_session.push_text(sentence_buf.strip())
+            tts_session.finish()
+
+        return clean_terminal_markdown("".join(full_chunks))
+
+    @staticmethod
+    def ask_and_talk(text: str) -> str:
+        """
+        Orquestra resposta com streaming em tempo real + Piper TTS por sentença quando possível,
+        mantendo execução de ferramentas com deduplicação anti-loop.
+        """
+        # 1. Bypass determinístico, cache ou fast-path de documento usam ask() + talk() diretamente
+        det_response = handle_deterministic_command(text)
+        if det_response:
+            print(f"{Fore.GREEN}⚡ [Bypass Determinístico Instantâneo]{Style.RESET_ALL}")
+            HISTORY.append({"role": "user", "content": text})
+            HISTORY.append({"role": "assistant", "content": det_response})
+            Interaction.talk(det_response)
+            return det_response
+
+        cached_res = fast_cache.get(text)
+        if cached_res:
+            print(f"{Fore.GREEN}⚡ [Cache Rápido em RAM]{Style.RESET_ALL} Resposta recuperada instantaneamente.")
+            HISTORY.append({"role": "user", "content": text})
+            HISTORY.append({"role": "assistant", "content": cached_res})
+            Interaction.talk(cached_res)
+            return cached_res
+
+        tools = registry.to_ollama_tools(query=text)
+        is_doc_related = active_context.is_query_related(text)
+        has_action = active_context.has_action_intent(text)
+
+        # Caso puramente conversacional (sem tools e fora de documento): streaming direto!
+        if not tools and not (is_doc_related and not has_action):
+            HISTORY.append({"role": "user", "content": text})
+            threads_limit = max(2, (os.cpu_count() or 4) - 2)
+            num_ctx = 8192 if get_history_token_estimate() > 2800 else 4096
+            dynamic_sys_msg = {
+                "role": "system",
+                "content": config.build_system_prompt([], is_offline=config.OFFLINE_MODE),
+            }
+            print(f"{Fore.LIGHTBLACK_EX}🧠 Processando com Ollama ({config.OLLAMA_MODEL})...{Style.RESET_ALL}", end="\r", flush=True)
+            final_content = Interaction._stream_final_synthesis(
+                [dynamic_sys_msg] + HISTORY[1:],
+                num_ctx=num_ctx,
+                threads_limit=threads_limit,
+                speak_stream=True,
+            )
+            HISTORY.append({"role": "assistant", "content": final_content})
+            if len(HISTORY) >= 18 or get_history_token_estimate() > 5000:
+                compact_history()
+            fast_cache.set(text, final_content)
+            return final_content
+
+        # Caso com ferramentas ou documento ativo: usa ask() (com deduplicação e prompt enxuto) e fala com Piper singleton
+        response = Interaction.ask(text)
+        Interaction.talk(response)
+        return response
+
+    @staticmethod
     def talk(text: str) -> None:
         """
         Apresenta a resposta do assistente ao usuário.
-
-        - Sempre imprime o texto formatado no terminal.
-        - Se SPEAK_ENABLED for True: sintetiza áudio usando Piper TTS e sincroniza
-          com a visualização espectral em tempo real do CAVA. Permite cancelamento
-          imediato ao pressionar qualquer tecla ou [Enter].
-        - Se SPEAK_ENABLED for False (Modo Texto): saída puramente silenciosa no terminal.
-
-        Args:
-            text: Conteúdo textual da resposta a ser apresentada ou falada.
+        Usa PiperVoice em memória (singleton) com reprodução por sentença e CAVA.
         """
         if not text:
             return
@@ -527,7 +865,6 @@ class Interaction:
         clean_display = clean_terminal_markdown(text)
         print(f"\n{Fore.CYAN}🤖 Assistente:{Style.RESET_ALL} {clean_display}\n")
 
-        # Se o modo de fala estiver desativado, apenas encerra aqui
         if not config.SPEAK_ENABLED:
             return
 
@@ -535,76 +872,10 @@ class Interaction:
         if not spoken_text.strip():
             return
 
-        temp_wav = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
-        cava_cfg = str(config.BASE_DIR / "cava_voice.conf")
-
-        try:
-            p_cmd = [
-                config.PIPER_BIN,
-                "--model", config.PIPER_VOICE,
-                "--output_file", temp_wav,
-                "--length-scale", "0.95",
-                "--noise-scale", "0.667",
-                "--noise-w-scale", "0.8",
-            ]
-            subprocess.run(
-                p_cmd,
-                input=spoken_text.encode("utf-8"),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=True,
-            )
-
-            cava_cmd = [config.CAVA_BIN]
-            if os.path.exists(cava_cfg):
-                cava_cmd.extend(["-p", cava_cfg])
-
-            cava_proc = None
-            try:
-                cava_proc = subprocess.Popen(cava_cmd)
-            except Exception:
-                cava_proc = None
-
-            play_cmd = [config.AUDIO_PLAYER, temp_wav]
-            play_proc = None
-            try:
-                play_proc = subprocess.Popen(
-                    play_cmd,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                # Monitora a reprodução e permite cancelar/interromper imediatamente com Ctrl+C ou Enter
-                while play_proc.poll() is None:
-                    # Verifica se o usuário pressionou Enter ou digitou algo durante a fala para interromper
-                    r, _, _ = select.select([sys.stdin], [], [], 0.05)
-                    if r:
-                        sys.stdin.readline()
-                        break
-            except KeyboardInterrupt:
-                pass
-            finally:
-                if play_proc and play_proc.poll() is None:
-                    play_proc.terminate()
-                    try:
-                        play_proc.wait(timeout=0.3)
-                    except Exception:
-                        play_proc.kill()
-
-            time.sleep(0.05)
-            if cava_proc and cava_proc.poll() is None:
-                cava_proc.terminate()
-                try:
-                    cava_proc.wait(timeout=0.5)
-                except Exception:
-                    cava_proc.kill()
-
-        except Exception as e:
-            print(f"{Fore.RED}[Aviso áudio/cava: {e}]{Style.RESET_ALL}")
-        finally:
-            sys.stdout.write("\033[?25h\033[0m\n")
-            sys.stdout.flush()
-            if os.path.exists(temp_wav):
-                try:
-                    os.unlink(temp_wav)
-                except Exception:
-                    pass
+        tts_session = _TTSStreamSession()
+        sentences, remainder = _split_complete_sentences(spoken_text + " ")
+        for sent in sentences:
+            tts_session.push_text(sent)
+        if remainder.strip():
+            tts_session.push_text(remainder.strip())
+        tts_session.finish()

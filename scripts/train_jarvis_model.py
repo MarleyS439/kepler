@@ -30,7 +30,7 @@ VOICES = [
 ]
 
 TMP_DIR = "/tmp/jarvis_train_batch"
-MODEL_OUTPUT_DIR = "/home/marley/Downloads/voice-assistant/src/actions/models"
+MODEL_OUTPUT_DIR = "/home/marley/Projetos/voice-assistant/src/actions/models"
 MODEL_OUTPUT_PATH = os.path.join(MODEL_OUTPUT_DIR, "jarvis.onnx")
 
 POSITIVE_PHRASES = [
@@ -61,7 +61,7 @@ def batch_synthesize(phrases, voice_path, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     input_text = "\n".join(phrases) + "\n"
     cmd = [
-        "/home/marley/Downloads/voice-assistant/.venv/bin/piper",
+        "/home/marley/Projetos/voice-assistant/.venv/bin/piper",
         "--model", voice_path,
         "-d", out_dir,
         "--output-dir-naming", "timestamp"

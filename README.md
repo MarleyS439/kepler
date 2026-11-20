@@ -9,7 +9,7 @@ Assistente de inteligência artificial executado 100% localmente no terminal Lin
 ### 1. No terminal atual:
 * **Modo padrão (Voz direta + CAVA):**
   ```bash
-  cd ~/Downloads/voice-assistant
+  cd ~/Projetos/voice-assistant
   ./run.sh
   ```
 * **Modo Wake Word Hands-Free ('Jarvis'):**
@@ -37,9 +37,9 @@ Assistente de inteligência artificial executado 100% localmente no terminal Lin
 
 ### 2. Em uma janela dedicada no Konsole:
 ```bash
-~/Downloads/voice-assistant/start_terminal.sh
+~/Projetos/voice-assistant/start_terminal.sh
 # Suporta também os mesmos parâmetros, ex:
-~/Downloads/voice-assistant/start_terminal.sh --offline-mode
+~/Projetos/voice-assistant/start_terminal.sh --offline-mode
 ```
 
 ---

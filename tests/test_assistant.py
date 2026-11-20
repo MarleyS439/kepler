@@ -1,0 +1,156 @@
+import sys
+import time
+import unittest
+from pathlib import Path
+
+SRC_DIR = Path(__file__).resolve().parent.parent / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from actions.deterministic_router import handle_deterministic_command
+from actions.intent_router import RobustIntentRouter, normalize_input
+from actions.speech_normalizer import normalize_for_speech
+from memory.fast_cache import FastTTLCache
+from skills.registry import SkillRegistry
+
+
+class TestIntentRouter(unittest.TestCase):
+    ALL_SKILLS = [
+        "weather", "terminal", "application", "filesystem", "memory",
+        "document", "knowledge", "vision", "timer", "network",
+        "clipboard", "notify", "docker", "ports", "desktop",
+        "browser", "gemini",
+    ]
+
+    def test_normalize_input(self):
+        self.assertEqual(normalize_input("  Olá,   Previsão! "), "ola, previsao!")
+
+    def test_conversational_returns_empty(self):
+        self.assertEqual(RobustIntentRouter.filter_skills("oi tudo bem", self.ALL_SKILLS), [])
+
+    def test_weather_online_vs_offline(self):
+        online = RobustIntentRouter.filter_skills("Como está o tempo em Curitiba hoje?", self.ALL_SKILLS, is_offline=False)
+        self.assertIn("weather", online)
+        offline = RobustIntentRouter.filter_skills("Como está o tempo em Curitiba hoje?", self.ALL_SKILLS, is_offline=True)
+        self.assertNotIn("weather", offline)
+        self.assertNotIn("browser", offline)
+
+    def test_terminal_and_gemini_routing(self):
+        ram = RobustIntentRouter.filter_skills("Qual o uso de memória RAM?", self.ALL_SKILLS)
+        self.assertIn("terminal", ram)
+        gem = RobustIntentRouter.filter_skills("Pergunte ao Gemini sobre o kernel", self.ALL_SKILLS)
+        self.assertIn("gemini", gem)
+
+    def test_unknown_query_controlled_fallback(self):
+        res_on = RobustIntentRouter.filter_skills("xyzzy foobar baz", self.ALL_SKILLS, is_offline=False)
+        self.assertEqual(res_on, ["terminal", "filesystem", "document", "browser"])
+        res_off = RobustIntentRouter.filter_skills("xyzzy foobar baz", self.ALL_SKILLS, is_offline=True)
+        self.assertEqual(res_off, ["terminal", "filesystem", "document"])
+
+
+class TestFastTTLCache(unittest.TestCase):
+    def test_store_retrieve_and_expire(self):
+        cache = FastTTLCache(ttl=0.05)
+        cache.set("Qual o IP local?", "Seu IP local é 192.168.0.10.")
+        self.assertEqual(cache.get("qual o ip local?"), "Seu IP local é 192.168.0.10.")
+        time.sleep(0.06)
+        self.assertIsNone(cache.get("qual o ip local?"))
+
+    def test_skips_non_cacheable_and_short(self):
+        cache = FastTTLCache(ttl=30.0)
+        cache.set("abra o firefox", "Abrindo Firefox agora.")
+        self.assertIsNone(cache.get("abra o firefox"))
+        cache.set("oi", "ok")
+        self.assertIsNone(cache.get("oi"))
+
+
+class TestSpeechNormalizer(unittest.TestCase):
+    def test_strips_markdown_urls_and_celsius(self):
+        raw = "## Título\n- **Negrito** com `codigo` em https://example.com/a/b a 25 °C"
+        out = normalize_for_speech(raw)
+        self.assertNotIn("**", out)
+        self.assertNotIn("`", out)
+        self.assertNotIn("##", out)
+        self.assertIn("no site example.com", out)
+        self.assertIn("25 graus célsius", out)
+
+
+class TestDeterministicRouter(unittest.TestCase):
+    def test_time_and_date(self):
+        t_resp = handle_deterministic_command("Que horas são?")
+        self.assertIsNotNone(t_resp)
+        self.assertTrue(t_resp.startswith("Agora são "))
+        d_resp = handle_deterministic_command("Qual a data de hoje?")
+        self.assertIsNotNone(d_resp)
+        self.assertTrue(d_resp.startswith("Hoje é "))
+
+    def test_non_deterministic_returns_none(self):
+        self.assertIsNone(handle_deterministic_command("Explique o que é uma árvore binária"))
+
+
+class TestSkillRegistry(unittest.TestCase):
+    def test_defaults_registered(self):
+        reg = SkillRegistry()
+        for name in ("terminal", "filesystem", "document", "weather", "browser", "gemini", "desktop"):
+            self.assertIsNotNone(reg.get(name), f"Skill '{name}' deveria estar registrada")
+
+
+class TestOptimizations(unittest.TestCase):
+    ALL_SKILLS = TestIntentRouter.ALL_SKILLS
+
+    def test_offline_excludes_gemini_from_router(self):
+        offline = RobustIntentRouter.filter_skills("Pergunte ao Gemini sobre o kernel", self.ALL_SKILLS, is_offline=True)
+        self.assertNotIn("gemini", offline)
+        self.assertNotIn("browser", offline)
+        self.assertNotIn("weather", offline)
+
+    def test_bm25_fallback_finds_non_core_skills(self):
+        res = RobustIntentRouter.filter_skills("quanto espaco livre no ssd?", self.ALL_SKILLS, is_offline=True)
+        self.assertIn("terminal", res)
+
+    def test_dynamic_system_prompt_is_slim(self):
+        from config import config
+        slim = config.build_system_prompt(["terminal"], is_offline=False)
+        self.assertIn("'terminal'", slim)
+        self.assertNotIn("'docker'", slim)
+        self.assertLess(len(slim), len(config.SYSTEM_PROMPT_ONLINE) // 2)
+
+    def test_split_complete_sentences(self):
+        from actions.interaction import _split_complete_sentences
+        sents, rem = _split_complete_sentences("A versão é 3.14 agora. Tudo certo! E depois")
+        self.assertEqual(sents, ["A versão é 3.14 agora.", "Tudo certo!"])
+        self.assertEqual(rem, "E depois")
+
+    def test_ask_deduplicates_repeated_tool_calls(self):
+        from unittest.mock import MagicMock, patch
+        from actions.interaction import Interaction
+        from memory.memory import reset_history
+
+        reset_history()
+
+        repeated_tool_resp = MagicMock()
+        repeated_tool_resp.status_code = 200
+        repeated_tool_resp.json.return_value = {
+            "message": {
+                "content": "",
+                "tool_calls": [{"function": {"name": "terminal", "arguments": {"action": "status"}}}],
+            }
+        }
+
+        final_resp = MagicMock()
+        final_resp.status_code = 200
+        final_resp.json.return_value = {
+            "message": {"content": "RAM em 40% e CPU tranquila."}
+        }
+
+        with patch("actions.interaction.requests.post", side_effect=[repeated_tool_resp, repeated_tool_resp, final_resp]) as mock_post, \
+             patch("actions.interaction.registry.execute", return_value="RAM: 40%") as mock_exec:
+            ans = Interaction.ask("como esta o consumo da maquina agora")
+
+        self.assertEqual(mock_exec.call_count, 1)
+        self.assertEqual(mock_post.call_count, 3)
+        self.assertIn("RAM em 40%", ans)
+
+
+if __name__ == "__main__":
+    unittest.main()

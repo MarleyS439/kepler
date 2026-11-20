@@ -263,25 +263,77 @@ class RobustIntentRouter:
         },
     }
 
+    # Perfis semânticos para desempate BM25 leve quando keywords/regex não batem diretamente
+    SKILL_PROFILES: Dict[str, str] = {
+        "weather": "clima tempo previsao temperatura chuva sol calor frio umidade vento cidade hoje amanha",
+        "terminal": "ram memoria swap cpu processador disco ssd espaco livre bateria volume som audio sistema servico systemd horas data uptime",
+        "application": "abrir fechar iniciar encerrar matar aplicativo programa software navegador editor terminal",
+        "filesystem": "arquivo pasta diretorio criar salvar escrever gerar ler listar escanear script codigo python java bash downloads documentos desktop",
+        "document": "pdf planilha excel xlsx csv tabela celula contrato termo relatorio ler resumir editar",
+        "vision": "imagem foto print screenshot captura tela ocr figura png jpg webp descrever analisar",
+        "memory": "lembrete lembrar anotar nota guardar recado compromisso tarefa",
+        "browser": "pesquisar buscar procurar internet web site pagina link url noticia preco wikipedia como fazer",
+        "timer": "timer temporizador alarme cronometro pomodoro minutos segundos horas contar regressivo avisar",
+        "network": "ip rede wifi internet ping latencia dns conexao roteador cabo offline online",
+        "clipboard": "clipboard copiar colar area de transferencia texto copiado",
+        "notify": "notificacao notificar avisar alerta popup desktop tela",
+        "docker": "docker container conteiner imagem compose ps stats start stop restart logs",
+        "ports": "porta portas socket sockets ss lsof listen escuta processo pid ocupando rede",
+        "desktop": "print screenshot captura tela monitor display bloquear trancar sessao suspender dormir",
+        "knowledge": "estudar aprender base conhecimento rag apostila materia aula resumo estudo",
+        "gemini": "gemini google ia nuvem perguntar consultar raciocinio complexo explicar",
+    }
+
+    _OFFLINE_BLOCKED = {"browser", "weather", "gemini"}
+
+    @classmethod
+    def _bm25_skill_scores(cls, norm_q: str, available_skills: List[str]) -> Dict[str, float]:
+        """Pontua skills por similaridade léxica TF-IDF/BM25 leve sobre perfis semânticos."""
+        import math
+        q_tokens = set(re.findall(r"\b[a-z0-9_\-]{2,}\b", norm_q))
+        if not q_tokens:
+            return {}
+
+        docs = {s: cls.SKILL_PROFILES[s].split() for s in available_skills if s in cls.SKILL_PROFILES}
+        n_docs = len(docs)
+        if n_docs == 0:
+            return {}
+
+        avg_len = sum(len(t) for t in docs.values()) / n_docs
+        df: Dict[str, int] = {}
+        for tokens in docs.values():
+            for t in set(tokens):
+                df[t] = df.get(t, 0) + 1
+
+        k1, b = 1.2, 0.75
+        scores: Dict[str, float] = {}
+        for skill, tokens in docs.items():
+            doc_len = len(tokens)
+            score = 0.0
+            for qt in q_tokens:
+                tf = tokens.count(qt)
+                if tf == 0:
+                    continue
+                idf = math.log(1 + (n_docs - df.get(qt, 0) + 0.5) / (df.get(qt, 0) + 0.5))
+                score += idf * (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (doc_len / avg_len)))
+            if score > 0:
+                scores[skill] = score
+        return scores
+
+    @classmethod
+    def _core_fallback(cls, available_skills: List[str], is_offline: bool) -> List[str]:
+        core = ["terminal", "filesystem", "document"]
+        if not is_offline:
+            core.append("browser")
+        return [s for s in core if s in available_skills]
+
     @classmethod
     def filter_skills(cls, query: str, available_skills: List[str], is_offline: bool = False) -> List[str]:
         """
         Determina o subconjunto ideal de ferramentas candidatas para a solicitação.
 
-        Aplica os seguintes filtros:
-        1. Se for comando de sistema claro (ex: "tempo", "volume", "criar arquivo"), seleciona apenas
-           as ferramentas diretamente responsáveis, reduzindo o prompt em até 80%.
-        2. Se houver interação mista (ex: "pesquise X e salve em Y"), seleciona ambas.
-        3. Se houver ambiguidade, incerteza ou nenhuma regra for ativada com margem suficiente,
-           aplica a regra de ouro: RETORNA TODAS AS FERRAMENTAS DISPONÍVEIS (Zero perda de função).
-
-        Args:
-            query: Pergunta ou comando do usuário.
-            available_skills: Lista de nomes de ferramentas instaladas.
-            is_offline: Se True, expurga 'browser' e 'weather'.
-
-        Returns:
-            List[str]: Nomes das ferramentas filtradas para compor o schema do Ollama.
+        Combina correspondência léxica/regex de alta precisão com desempate BM25 leve
+        sobre o catálogo de skills.
         """
         norm_q = normalize_input(query)
         words = set(re.findall(r"\b[a-z0-9_\-]{2,}\b", norm_q))
@@ -292,25 +344,21 @@ class RobustIntentRouter:
             if skill not in scores:
                 continue
 
-            # Avalia ocorrência de palavras-chave
             matching_keywords = words.intersection(rule["keywords"])
             scores[skill] += len(matching_keywords) * rule["weight"]
 
-            # Avalia padrões regulares compostos
             for pattern in rule["patterns"]:
                 if pattern.search(norm_q):
-                    scores[skill] += 5  # Padrões compostos possuem alta convicção
+                    scores[skill] += 5
 
-        # Se estiver em modo offline, zera ferramentas de internet
         if is_offline:
-            scores["browser"] = 0
-            scores["weather"] = 0
+            for blocked in cls._OFFLINE_BLOCKED:
+                if blocked in scores:
+                    scores[blocked] = 0
 
-        # Filtra apenas skills com pontuação relevante (> 0)
         positive_skills = [(s, score) for s, score in scores.items() if score > 0]
 
-        # 1. Padrões Conversacionais Puros (Saudações, Identidade, Piadas, Bate-papo)
-        # Nenhuma ferramenta é necessária: economiza mais de 2.000 tokens de schema e evita timeouts
+        # 1. Padrões Conversacionais Puros (economiza tokens e evita tool-calling desnecessário)
         conversational_patterns = [
             re.compile(r"^(oi|ola|hey|e\s+ai|opa|fala|bom\s+dia|boa\s+tarde|boa\s+noite|tudo\s+bem|como\s+vai|como\s+voce\s+esta|quem\s+e\s+voce|o\s+que\s+voce\s+faz|qual\s+seu\s+nome|obrigado|obrigada|valeu|beleza|show|perfeito|tchau|adeus)\b"),
             re.compile(r"\b(me\s+conte\s+uma\s+piada|conte\s+uma\s+historia|o\s+que\s+acha|qual\s+sua\s+opiniao|voce\s+e\s+humano|voce\s+e\s+uma\s+ia)\b"),
@@ -318,32 +366,29 @@ class RobustIntentRouter:
         if not positive_skills and any(p.search(norm_q) for p in conversational_patterns):
             return []
 
-        # 2. FALLBACK CONTROLADO: Se nenhuma skill pontuou, seleciona apenas ferramentas essenciais
-        # Em vez de enviar todas as 17 skills (o que sobrecarrega a CPU do Ollama com 6.500 tokens),
-        # envia apenas as 4 mais versáteis do sistema.
-        if not positive_skills:
-            core_fallback = ["terminal", "filesystem", "document"]
-            if not is_offline:
-                core_fallback.append("browser")
-            return [s for s in core_fallback if s in available_skills]
+        # 2. Desempate BM25 quando nenhuma skill pontuou ou a pontuação foi fraca
+        if not positive_skills or (max(s for _, s in positive_skills) < 3 and len(positive_skills) <= 1):
+            bm25 = cls._bm25_skill_scores(norm_q, available_skills)
+            if is_offline:
+                for blocked in cls._OFFLINE_BLOCKED:
+                    bm25.pop(blocked, None)
+            if bm25:
+                ranked = sorted(bm25.items(), key=lambda x: x[1], reverse=True)
+                selected_bm25 = [s for s, _ in ranked[:3]]
+                # Garante que skills lexicais fracas ainda sejam consideradas se couberem
+                for s, _ in positive_skills:
+                    if s not in selected_bm25:
+                        selected_bm25.append(s)
+                return selected_bm25[:4]
+            return cls._core_fallback(available_skills, is_offline)
 
-        # Ordena da maior pontuação para a menor
         positive_skills.sort(key=lambda x: x[1], reverse=True)
         max_score = positive_skills[0][1]
 
-        # Se a pontuação máxima for fraca (apenas 1 palavra solta comum sem certeza):
-        # Fallback controlado com ferramentas essenciais
-        if max_score < 3 and len(positive_skills) <= 1:
-            core_fallback = ["terminal", "filesystem", "document"]
-            if not is_offline:
-                core_fallback.append("browser")
-            return [s for s in core_fallback if s in available_skills]
-
-        # Seleciona as skills com pontuação alta (score >= 40% da pontuação máxima)
         selected = [s for s, score in positive_skills if score >= max(3, int(max_score * 0.4))]
-
-        # Garante no máximo 3 skills candidatas no conjunto filtrado para economizar tokens
-        return selected[:3]
+        is_compound = bool(re.search(r"\b(e\s+depois|depois|tambem|alem\s+disso|entao)\b|,", norm_q))
+        limit = 5 if is_compound else 3
+        return selected[:limit]
 
 
 # Instância global singleton do roteador

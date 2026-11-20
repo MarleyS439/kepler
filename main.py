@@ -366,11 +366,8 @@ def main() -> None:
                 Interaction.talk("Até logo! Tenha um ótimo dia.")
                 break
 
-            # Processa raciocínio e ferramentas com Ollama
-            response = Interaction.ask(user_text)
-
-            # Apresenta a resposta (falada com CAVA ou puramente em texto)
-            Interaction.talk(response)
+            # Processa raciocínio e ferramentas com Ollama (com streaming + Piper TTS por sentença)
+            Interaction.ask_and_talk(user_text)
 
     except KeyboardInterrupt:
         print(f"\n{Fore.YELLOW}Encerrando assistente de voz... Até mais!{Style.RESET_ALL}")

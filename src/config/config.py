@@ -52,12 +52,29 @@ _default_voice = _cadu_voice if os.path.exists(_cadu_voice) else _faber_voice
 
 PIPER_VOICE: str = os.path.expanduser(os.getenv("PIPER_VOICE", _default_voice))
 
-# Localização do binário do Piper
+# Localização do binário do Piper (fallback caso API Python não esteja disponível)
 _venv_piper = BASE_DIR / ".venv" / "bin" / "piper"
 if _venv_piper.exists():
     PIPER_BIN: str = str(_venv_piper)
 else:
     PIPER_BIN: str = shutil.which("piper") or "piper"
+
+_piper_voice_instance: Optional[object] = None
+
+
+def get_piper_voice():
+    """
+    Retorna a instância singleton do modelo PiperVoice em memória (lazy loading),
+    evitando recarregar o arquivo .onnx do disco a cada fala.
+    """
+    global _piper_voice_instance
+    if _piper_voice_instance is None and os.path.exists(PIPER_VOICE):
+        try:
+            from piper import PiperVoice
+            _piper_voice_instance = PiperVoice.load(PIPER_VOICE)
+        except Exception:
+            _piper_voice_instance = None
+    return _piper_voice_instance
 
 SAMPLE_RATE: int = int(os.getenv("SAMPLE_RATE", "16000"))
 
@@ -327,3 +344,58 @@ DIRETRIZES DE COMUNICAÇÃO (RETO, NATURAL E INTELIGENTE):
 """
 
 SYSTEM_PROMPT: str = SYSTEM_PROMPT_ONLINE
+
+# Diretrizes modulares por skill para construção de System Prompt enxuto e focado
+SKILL_GUIDELINES: dict[str, str] = {
+    "browser": "- 'browser': use action='search' para fatos atuais/receitas/notícias/preços e resuma o resultado diretamente; use action='open' para abrir no navegador.",
+    "gemini": "- 'gemini': use action='ask' com 'prompt' para consultar o Gemini no terminal, ou action='open' para abrir no Chromium.",
+    "weather": "- 'weather': consulta previsão do tempo e clima de qualquer cidade.",
+    "application": "- 'application': abre, fecha ou lista programas instalados.",
+    "timer": "- 'timer': use action='set' ('duration', 'label'), action='status' ou action='cancel'.",
+    "network": "- 'network': use action='info' (IPs), action='ping' ('target') ou action='wifi'.",
+    "docker": "- 'docker': use action='ps', 'stats', 'start', 'stop' ou 'restart' ('container').",
+    "ports": "- 'ports': use action='list', 'check' ('port') ou 'connections'.",
+    "desktop": "- 'desktop': use action='screenshot' ('monitor': '1'/'2'/'all'/'current', opcional 'prompt'), 'monitors', 'lock' ou 'suspend'.",
+    "clipboard": "- 'clipboard': use action='read' ou action='write' ('content').",
+    "notify": "- 'notify': envia notificação desktop com 'title' e 'message'.",
+    "filesystem": "- 'filesystem': para criar/salvar arquivo ou código, invoque IMEDIATAMENTE action='write' com 'path' e 'content'. Use 'scan'/'read'/'scratch' para pastas e rascunhos. Nunca use 'memory' para arquivos.",
+    "document": "- 'document': leia PDFs ('read_pdf') ou planilhas ('read_excel'/'edit_excel'). Use 'document' (não 'knowledge') para avaliar arquivos individuais.",
+    "knowledge": "- 'knowledge': base RAG local. Use action='study' apenas para estudar pastas e action='query' para dúvidas de matérias estudadas.",
+    "terminal": "- 'terminal': use action='diagnose', 'processes', 'service' ('service_name'), 'status' ou 'volume'. Nunca use o comando obsoleto 'service'.",
+    "vision": "- 'vision': analisa imagens ou pastas de imagens; interprete o contexto e significado de cada item em vez de apenas transcrever texto cru.",
+    "memory": "- 'memory': exclusivamente lembretes e notas pessoais. Nunca use para criar arquivos no disco.",
+}
+
+
+def build_system_prompt(selected_skills: List[str], is_offline: bool = False) -> str:
+    """
+    Monta um System Prompt enxuto contendo apenas as regras globais e as diretrizes
+    das ferramentas selecionadas para o turno atual, economizando tokens de prefill e RAM.
+    """
+    status_line = (
+        "STATUS: MODO OFFLINE (100% local; ferramentas de internet desativadas).\n"
+        if is_offline
+        else ""
+    )
+    parts = [
+        "Você é Jarvis, assistente pessoal inteligente no Linux (CachyOS/Arch). "
+        "Responda em português de forma direta, natural, concisa e como um colega técnico sênior.",
+        status_line + (
+            "REGRAS:\n"
+            "- Vá direto ao ponto na primeira frase, sem clichês ('Certamente!', 'Com prazer!', 'Com base nos dados...').\n"
+            "- Entenda intenções informais/curtas naturalmente.\n"
+            "- Nunca use asteriscos duplos (**) no texto; use quebras de linha e '-' ou '•'.\n"
+            "- Nunca escreva 'Action: ...' no texto; use apenas chamadas oficiais de ferramenta quando precisar de dados/ações."
+        ),
+    ]
+
+    if selected_skills:
+        tool_lines = [SKILL_GUIDELINES[s] for s in selected_skills if s in SKILL_GUIDELINES]
+        if tool_lines:
+            parts.append("FERRAMENTAS DISPONÍVEIS NESTE TURNO:\n" + "\n".join(tool_lines))
+        if any(s in selected_skills for s in ("filesystem", "vision", "document")):
+            parts.append(
+                "Para múltiplos arquivos/imagens, faça inventário, processe e apresente cada item numerado antes da conclusão."
+            )
+
+    return "\n\n".join(parts)
