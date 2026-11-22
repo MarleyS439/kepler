@@ -14,6 +14,11 @@ import threading
 from pathlib import Path
 from typing import Optional
 
+try:
+    import readline  # noqa: F401 - Habilita edição de linha (Delete, setas, Ctrl+L) no input()
+except ImportError:
+    pass
+
 import numpy as np
 
 # Adiciona o diretório 'src' ao sys.path para resolução de módulos internos

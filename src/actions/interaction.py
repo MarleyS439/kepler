@@ -444,10 +444,15 @@ class Interaction:
             return ""
 
         if isinstance(audio, str):
+            text_val = audio
             for prefix in ("__TEXT_PROMPTED__:", "__TEXT__:"):
-                if audio.startswith(prefix):
-                    return audio[len(prefix):].strip()
-            return audio.strip()
+                if text_val.startswith(prefix):
+                    text_val = text_val[len(prefix):]
+                    break
+            # Remove sequências ANSI (ex: ^[[3~ de tecla Delete) e caracteres de controle (ex: ^L)
+            text_val = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z~]", "", text_val)
+            text_val = re.sub(r"[\x00-\x1f\x7f]", "", text_val)
+            return text_val.strip()
 
         if isinstance(audio, np.ndarray):
             audio = audio.flatten()

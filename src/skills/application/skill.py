@@ -7,8 +7,9 @@ encerre instâncias em execução e liste janelas/processos de usuários ativos.
 
 import os
 import subprocess
-from typing import Any, Dict
+from typing import Any, Dict, Set
 from skills.base import Skill
+from skills.guardrails import audit_log, confirm_user_action
 
 
 class ApplicationsSkill(Skill):
@@ -59,6 +60,13 @@ class ApplicationsSkill(Skill):
             },
             "required": ["action"],
         }
+
+    PROTECTED_PROCESSES: Set[str] = {
+        "systemd", "init", "plasmashell", "kwin_wayland", "kwin_x11",
+        "dbus-daemon", "pipewire", "wireplumber", "xorg", "wayland",
+        "python", "python3", "ollama", "sshd", "login", "sddm", "gdm",
+        "konsole", "bash", "zsh",
+    }
 
     # Mapeamento de apelidos comuns para os binários reais no CachyOS/Arch
     APP_MAP: Dict[str, str] = {
@@ -111,6 +119,13 @@ class ApplicationsSkill(Skill):
             if not app_name:
                 return "Informe o nome do aplicativo que deseja fechar."
             binary = self.APP_MAP.get(app_name.lower().strip(), app_name.lower().strip())
+            if binary in self.PROTECTED_PROCESSES:
+                audit_log("application", "close", binary, "BLOCKED_PROTECTED")
+                return f"🛡️ Bloqueio de Segurança: O processo '{binary}' é crítico para a sessão e não pode ser encerrado por aqui."
+            if not confirm_user_action("application:close", f"Encerrar todas as instâncias de '{binary}'"):
+                audit_log("application", "close", binary, "DENIED_BY_USER")
+                return f"🛡️ Autorização Negada: O encerramento de '{binary}' foi cancelado."
+            audit_log("application", "close", binary, "ALLOWED")
             try:
                 ret = subprocess.run(["killall", binary], capture_output=True, text=True)
                 if ret.returncode == 0:

@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from PIL import Image
 
 from skills.base import Skill
+from skills.guardrails import audit_log, confirm_user_action
 from config.paths import SCRATCH_DIR, SCREENSHOTS_DIR
 
 
@@ -291,6 +292,10 @@ class DesktopSkill(Skill):
         """Suspende o computador via systemctl."""
         if not shutil.which("systemctl"):
             return "Utilitário 'systemctl' não encontrado para suspender o sistema."
+        if not confirm_user_action("desktop:suspend", "Suspender o computador agora"):
+            audit_log("desktop", "suspend", "systemctl suspend", "DENIED_BY_USER")
+            return "🛡️ Autorização Negada: A suspensão do computador foi cancelada."
+        audit_log("desktop", "suspend", "systemctl suspend", "ALLOWED")
 
         try:
             subprocess.run(["systemctl", "suspend"], check=True, timeout=5)

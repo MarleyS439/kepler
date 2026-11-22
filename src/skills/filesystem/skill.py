@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 from typing import Any, Set, Tuple
 from skills.base import Skill
+from skills.guardrails import audit_log, confirm_user_action
 from config.paths import SCRATCH_DIR
 
 
@@ -194,6 +195,11 @@ class FileSystemSkill(Skill):
             return res
 
         elif action == "read":
+            safe_read, read_reason = self._is_safe_read_path(p)
+            if not safe_read:
+                audit_log("filesystem", "read", str(p), f"BLOCKED: {read_reason}")
+                return f"🛡️ Bloqueio de Segurança: A leitura foi impedida ({read_reason})."
+
             if p.is_dir():
                 items = sorted([f for f in p.iterdir() if f.is_file()], key=lambda f: f.stat().st_mtime, reverse=True)
                 if not items:
@@ -247,7 +253,7 @@ class FileSystemSkill(Skill):
         elif action == "search":
             query = kwargs.get("query") or kwargs.get("path") or "*"
             search_dir = p if p.is_dir() else Path.home()
-            matches = list(search_dir.rglob(query))[:10]
+            matches = [m for m in search_dir.rglob(query) if self._is_safe_read_path(m)[0]][:10]
             if not matches:
                 return f"Nenhum arquivo encontrado com o padrão '{query}' em {search_dir}."
             return f"Arquivos encontrados:\n" + "\n".join(str(m) for m in matches)
@@ -258,7 +264,14 @@ class FileSystemSkill(Skill):
             # Validação com Guardrails de Segurança
             safe, reason = self._is_safe_write_path(p, content)
             if not safe:
+                audit_log("filesystem", "write", str(p), f"BLOCKED: {reason}")
                 return f"🛡️ Bloqueio de Segurança: A gravação foi impedida ({reason})."
+
+            if p.exists() and not confirm_user_action("filesystem:write", f"Sobrescrever arquivo existente: {p}"):
+                audit_log("filesystem", "write", str(p), "DENIED_OVERWRITE")
+                return f"🛡️ Autorização Negada: A sobrescrita de '{p.name}' foi cancelada."
+
+            audit_log("filesystem", "write", str(p), "ALLOWED")
 
             try:
                 p.parent.mkdir(parents=True, exist_ok=True)
@@ -304,5 +317,28 @@ class FileSystemSkill(Skill):
         # 4. Limite de tamanho de escrita
         if len(content.encode("utf-8")) > self.MAX_WRITE_SIZE:
             return False, f"Conteúdo excede o limite seguro de escrita (máximo 5 MB)"
+
+        return True, ""
+
+    def _is_safe_read_path(self, p: Path) -> Tuple[bool, str]:
+        """
+        Bloqueia leitura de chaves privadas, arquivos .env, credenciais e arquivos críticos de sistema.
+        """
+        resolved = p.resolve()
+        p_str = str(resolved)
+        name_lower = resolved.name.lower()
+
+        for part in resolved.parts:
+            if part in self.PROTECTED_USER_DIRS:
+                return False, f"acesso a diretório sensível '{part}' bloqueado"
+
+        if name_lower == ".env" or name_lower.startswith(".env."):
+            return False, f"arquivo de segredos '{resolved.name}' bloqueado"
+
+        if any(tok in name_lower for tok in ("id_rsa", "id_ed25519", "id_ecdsa", "credentials", "secret")):
+            return False, f"arquivo potencialmente sensível '{resolved.name}' bloqueado"
+
+        if p_str in {"/etc/shadow", "/etc/gshadow", "/etc/sudoers"} or p_str.startswith("/etc/sudoers.d/"):
+            return False, "arquivo crítico de autenticação do sistema bloqueado"
 
         return True, ""

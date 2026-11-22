@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from typing import Any, Optional
 from skills.base import Skill
+from skills.guardrails import audit_log, confirm_user_action
 
 
 class DockerSkill(Skill):
@@ -134,6 +135,11 @@ class DockerSkill(Skill):
 
     def _control_container(self, action: str, container: str) -> str:
         """Inicia, para ou reinicia um container específico."""
+        if action in ("stop", "restart"):
+            if not confirm_user_action(f"docker:{action}", f"Container '{container}'"):
+                audit_log("docker", action, container, "DENIED_BY_USER")
+                return f"🛡️ Autorização Negada: A ação '{action}' no container '{container}' foi cancelada."
+        audit_log("docker", action, container, "ALLOWED")
         try:
             cmd = ["docker", action, container]
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)

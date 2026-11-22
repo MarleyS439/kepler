@@ -197,6 +197,101 @@ class TestOptimizations(unittest.TestCase):
         # Snippet longo truncado para economizar tokens
         self.assertIn("...", out)
 
+    def test_terminal_blocks_rm_rf_and_variations(self):
+        from skills.terminal.skill import TerminalSkill
+
+        skill = TerminalSkill()
+        blocked_cmds = [
+            "rm -rf .",
+            "rm -rf ./",
+            "rm -r .",
+            "rm -f .",
+            "rm .",
+            "rm *",
+            "rm ./*",
+            "rm -rf /",
+            "rm -rf ~",
+            "/bin/rm -rf .",
+            "find . -delete",
+            "python3 -c \"import shutil; shutil.rmtree('.')\"",
+        ]
+        for cmd in blocked_cmds:
+            safe, _ = skill._is_safe_command(cmd)
+            self.assertFalse(safe, f"Deveria bloquear comando perigoso: {cmd}")
+            res = skill.execute(action="exec", command=cmd)
+            self.assertIn("Bloqueio de Segurança", res)
+
+    def test_terminal_requires_authorization_for_destructive_exec(self):
+        from unittest.mock import patch
+        from skills.terminal.skill import TerminalSkill
+
+        skill = TerminalSkill()
+        with patch.object(skill, "_confirm_destructive_command", return_value=False):
+            res = skill.execute(action="exec", command="rm arquivo_temporario.txt")
+        self.assertIn("Autorização Negada", res)
+
+    def test_transcribe_sanitizes_ansi_and_control_chars(self):
+        from actions.interaction import Interaction
+
+        cleaned = Interaction.transcribe("__TEXT_PROMPTED__:\x1b[3~\x1b[3~\x0c/clear")
+        self.assertEqual(cleaned, "/clear")
+
+    def test_application_docker_desktop_guardrails(self):
+        from unittest.mock import patch
+        from skills.application.skill import ApplicationsSkill
+        from skills.docker.skill import DockerSkill
+        from skills.desktop.skill import DesktopSkill
+
+        app_skill = ApplicationsSkill()
+        self.assertIn("Bloqueio de Segurança", app_skill.execute(action="close", application="plasmashell"))
+        with patch("skills.application.skill.confirm_user_action", return_value=False):
+            self.assertIn("Autorização Negada", app_skill.execute(action="close", application="firefox"))
+
+        docker_skill = DockerSkill()
+        with patch("shutil.which", return_value="/usr/bin/docker"), \
+             patch("skills.docker.skill.confirm_user_action", return_value=False):
+            self.assertIn("Autorização Negada", docker_skill.execute(action="stop", container="api"))
+
+        desktop_skill = DesktopSkill()
+        with patch("shutil.which", return_value="/usr/bin/systemctl"), \
+             patch("skills.desktop.skill.confirm_user_action", return_value=False):
+            self.assertIn("Autorização Negada", desktop_skill.execute(action="suspend"))
+
+    def test_filesystem_read_secrets_blocked_and_overwrite_requires_auth(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from skills.filesystem.skill import FileSystemSkill
+
+        fs = FileSystemSkill()
+        self.assertIn("Bloqueio de Segurança", fs.execute(action="read", path="~/.ssh/id_rsa"))
+        self.assertIn("Bloqueio de Segurança", fs.execute(action="read", path="/etc/shadow"))
+
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmpdir:
+            env_file = Path(tmpdir) / ".env"
+            env_file.write_text("SECRET=123", encoding="utf-8")
+            self.assertIn("Bloqueio de Segurança", fs.execute(action="read", path=str(env_file)))
+
+            target = Path(tmpdir) / "existente.txt"
+            target.write_text("original", encoding="utf-8")
+            with patch("skills.filesystem.skill.confirm_user_action", return_value=False):
+                res = fs.execute(action="write", path=str(target), content="novo")
+            self.assertIn("Autorização Negada", res)
+            self.assertEqual(target.read_text(encoding="utf-8"), "original")
+
+    def test_browser_url_guardrails(self):
+        from skills.guardrails import is_safe_url
+        from skills.browser.skill import BrowserSkill
+
+        self.assertFalse(is_safe_url("file:///etc/passwd", allow_local=False)[0])
+        self.assertFalse(is_safe_url("javascript:alert(1)", allow_local=True)[0])
+        self.assertFalse(is_safe_url("http://169.254.169.254/latest/meta-data", allow_local=False)[0])
+        self.assertFalse(is_safe_url("http://127.0.0.1:11434", allow_local=False)[0])
+        self.assertTrue(is_safe_url("https://example.com", allow_local=False)[0])
+
+        b = BrowserSkill()
+        self.assertIn("Bloqueio de Segurança", b.execute(action="visit", url="file:///etc/passwd"))
+
 
 if __name__ == "__main__":
     unittest.main()

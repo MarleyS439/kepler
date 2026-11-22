@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any, List, Optional, Tuple
 import psutil
 from skills.base import Skill
+from skills.guardrails import audit_log, confirm_user_action
 
 
 class TerminalSkill(Skill):
@@ -20,11 +21,14 @@ class TerminalSkill(Skill):
     Controlador de telemetria do sistema operacional e execução segura de comandos de terminal.
     """
 
-    # Lista de padrões e comandos de alto risco bloqueados por segurança
+    # Lista de padrões e comandos de alto risco bloqueados por segurança (nunca permitidos)
     DANGEROUS_PATTERNS: List[str] = [
         r"\b(sudo|doas|su)\b",
-        r"\brm\s+.*(-[a-zA-Z]*[rfRF]|--recursive|--force).*",
-        r"\brm\s+(-[a-zA-Z]*\s+)?(\/|~|\*|\$HOME)\b",
+        r"(?:^|[\s;|&`/\\])r['\"]?m\s+.*(-[a-zA-Z]*[rfRF]|--recursive|--force)",
+        r"(?:^|[\s;|&`/\\])r['\"]?m\s+(?:-[a-zA-Z]+\s+)*(?:\.{1,2}(?:/\*?)?|/|~|\*|\$HOME|\$\{HOME\})(?:\s|$|[;|&])",
+        r"\bfind\b.*(?:-delete|-exec\s+(?:/\S*/)?rm\b)",
+        r"\bxargs\s+(?:/\S*/)?rm\b",
+        r"\b(shutil\.rmtree|os\.remove|os\.unlink)\b",
         r"\b(mkfs|fdisk|cfdisk|sfdisk|gdisk|parted|wipefs|cryptsetup)\b",
         r"\bdd\s+if=",
         r">\s*/dev/(sd[a-z]|nvme[0-9]|vd[a-z]|loop[0-9])",
@@ -32,8 +36,18 @@ class TerminalSkill(Skill):
         r"\bsystemctl\s+(poweroff|reboot|halt)\b",
         r":\(\)\s*\{\s*:\|:&\s*\};:",
         r"(curl|wget)\s+.*\|\s*(ba)?sh\b",
-        r"\bchmod\s+(-R\s+)?(777|000)\s+(\/|~|\$HOME)",
-        r"\bchown\s+-R\s+.*(\/|~|\$HOME)",
+        r"\bchmod\s+(-R\s+)?(777|000)\s+(?:/|~|\$HOME|\.)",
+        r"\bchown\s+-R\s+.*(?:/|~|\$HOME|\.)",
+    ]
+
+    # Padrões potencialmente destrutivos que exigem autorização explícita do usuário [s/N]
+    CONFIRM_PATTERNS: List[str] = [
+        r"(?:^|[\s;|&`/\\])(rm|rmdir|unlink|shred)\b",
+        r"\btruncate\b",
+        r"\bgit\s+(?:reset\s+--hard|clean\s+-[a-zA-Z]*f)",
+        r"\bmv\s+.*\s+/dev/null\b",
+        r"\b(ba)?sh\s+-c\b",
+        r"\beval\s+",
     ]
 
     @property
@@ -250,7 +264,14 @@ class TerminalSkill(Skill):
 
             safe, reason = self._is_safe_command(cmd)
             if not safe:
+                audit_log("terminal", "exec", cmd, f"BLOCKED: {reason}")
                 return f"🛡️ Bloqueio de Segurança: O comando '{cmd}' foi impedido ({reason})."
+
+            if self._requires_confirmation(cmd) and not self._confirm_destructive_command(cmd):
+                audit_log("terminal", "exec", cmd, "DENIED_BY_USER")
+                return f"🛡️ Autorização Negada: O comando destrutivo '{cmd}' exige confirmação explícita do usuário e foi cancelado."
+
+            audit_log("terminal", "exec", cmd, "ALLOWED")
 
             try:
                 proc = subprocess.run(
@@ -286,3 +307,19 @@ class TerminalSkill(Skill):
             if re.search(pattern, cmd, re.IGNORECASE):
                 return False, f"detectado padrão perigoso ou comando de alto risco: {pattern}"
         return True, ""
+
+    def _requires_confirmation(self, cmd: str) -> bool:
+        """
+        Verifica se o comando realiza exclusão/modificação destrutiva e exige autorização explícita.
+        """
+        for pattern in self.CONFIRM_PATTERNS:
+            if re.search(pattern, cmd, re.IGNORECASE):
+                return True
+        return False
+
+    def _confirm_destructive_command(self, cmd: str) -> bool:
+        """
+        Solicita confirmação interativa [s/N] no terminal antes de executar comando destrutivo.
+        Em ambientes não interativos, nega por padrão.
+        """
+        return confirm_user_action("terminal:exec", cmd)
