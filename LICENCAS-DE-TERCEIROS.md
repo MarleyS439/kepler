@@ -2,7 +2,7 @@
 
 O assistente usa programas, bibliotecas, modelos e vozes de outros autores. Cada um continua sob a própria licença, que prevalece sobre a do projeto no que diz respeito a ele.
 
-Só a pasta `piper-worker/` e o modelo `jarvis.onnx` vêm neste repositório. O restante é baixado das fontes originais durante a instalação ou o uso.
+Só a pasta `piper-worker/` e os modelos `kepler.onnx` e `jarvis.onnx` vêm neste repositório. O restante é baixado das fontes originais durante a instalação ou o uso.
 
 ## Programa de voz (GPL)
 
@@ -33,7 +33,8 @@ As dependências delas usam licenças permissivas (MIT, BSD, Apache-2.0, PSF) ou
 | Whisper `base`, transcrição | MIT | Sim |
 | Voz `pt_BR-cadu-medium` | Gravações em CC0. [O Piper não licencia as vozes](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md) | Confira a versão: cópias antigas partiram de uma voz com restrições |
 | Modelos de áudio que acompanham o openWakeWord | CC BY-NC-SA 4.0 | **Não** |
-| `jarvis.onnx`, palavra de ativação, incluído neste repositório | A do projeto | Treinado com vozes do Piper, uma delas com licença própria (`en_US-lessac`), e com o openWakeWord |
+| `kepler.onnx`, palavra de ativação, incluído neste repositório | A do projeto | Treinado com vozes `pt_BR` do Piper (cadu, faber e jeff) e com o openWakeWord |
+| `jarvis.onnx`, palavra de ativação alternativa, incluído neste repositório | A do projeto | Treinado com vozes do Piper, uma delas com licença própria (`en_US-lessac`), e com o openWakeWord |
 
 Outros modelos que você baixar no Ollama têm as próprias licenças.
 

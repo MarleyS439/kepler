@@ -55,7 +55,7 @@ class NotifySkill(Skill):
             "properties": {
                 "title": {
                     "type": "string",
-                    "description": "Título da notificação (ex: 'Lembrete do Jarvis', 'Tarefa Concluída').",
+                    "description": "Título da notificação (ex: 'Lembrete do Kepler', 'Tarefa Concluída').",
                 },
                 "message": {
                     "type": "string",

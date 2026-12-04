@@ -17,6 +17,9 @@ from skills.base import Skill
 from skills.guardrails import is_private_path
 from config.paths import KNOWLEDGE_FILE
 
+# A pasta do próprio assistente não é documento do usuário
+PROJECT_DIR: Path = Path(__file__).resolve().parents[3]
+
 
 def normalize_text(text: str) -> str:
     """
@@ -308,8 +311,9 @@ class KnowledgeSkill(Skill):
                     if not d.startswith(".")
                     and d not in {
                         "node_modules", "target", "build", "dist", ".git", ".venv",
-                        "__pycache__", "voice-assistant",
+                        "__pycache__",
                     }
+                    and (Path(root) / d).resolve() != PROJECT_DIR
                 ]
                 # Ordena arquivos priorizando PDFs e documentos primeiro
                 doc_files = [f for f in files if Path(f).suffix.lower() in {".pdf", ".md", ".txt", ".csv"}]

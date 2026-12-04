@@ -19,7 +19,7 @@ import requests
 from config import config
 
 # Tempo parado até o modelo (cerca de 2 GB) sair da RAM. Ele volta quando o usuário começa a digitar ou falar.
-KEEP_ALIVE = int(os.getenv("JARVIS_KEEP_ALIVE", "600"))
+KEEP_ALIVE = int(os.getenv("KEPLER_KEEP_ALIVE", "600"))
 # Leitura generosa: a primeira chamada inclui carregar o modelo do disco.
 TIMEOUT = (4, 300)
 

@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import shutil
+import unicodedata
 from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -28,12 +29,12 @@ OLLAMA_BASE: str = OLLAMA_URL.split("/api/")[0].rstrip("/")
 DEFAULT_MODEL: str = "qwen2.5:3b-instruct"
 OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL") or settings.load().get("model") or DEFAULT_MODEL
 
-DEFAULT_NAME: str = "Jarvis"
+DEFAULT_NAME: str = "Kepler"
 ASSISTANT_NAME: str = str(settings.load().get("name") or DEFAULT_NAME)
 
 # Parâmetros de carregamento do modelo. Precisam ser constantes durante a sessão: qualquer
 # variação entre chamadas faz o Ollama recarregar o modelo do disco.
-NUM_CTX: int = int(os.getenv("JARVIS_NUM_CTX", "8192"))
+NUM_CTX: int = int(os.getenv("KEPLER_NUM_CTX", "8192"))
 # Threads lógicas (hyper-threading) disputam as mesmas unidades de cálculo; usa só núcleos físicos.
 _CORES: int = psutil.cpu_count(logical=False) or 4
 # Perfis de uso da CPU: núcleos que o modelo pode ocupar e descrição
@@ -44,13 +45,13 @@ CPU_PROFILES: Dict[str, Tuple[int, str]] = {
 }
 DEFAULT_CPU_PROFILE: str = "economico"
 CPU_PROFILE: str = settings.load().get("cpu") if settings.load().get("cpu") in CPU_PROFILES else DEFAULT_CPU_PROFILE
-NUM_THREAD: int = int(os.getenv("JARVIS_NUM_THREAD", "0")) or CPU_PROFILES[CPU_PROFILE][0]
+NUM_THREAD: int = int(os.getenv("KEPLER_NUM_THREAD", "0")) or CPU_PROFILES[CPU_PROFILE][0]
 
 # Configurações do Faster-Whisper (Carregamento Lazy / sob demanda)
 WHISPER_MODEL_SIZE: str = os.getenv("WHISPER_MODEL_SIZE", "base")
 WHISPER_LANG: str = os.getenv("WHISPER_LANG", "pt")
 # Tempo parado até os modelos de voz saírem da RAM. Voltam em 1 a 2 s, durante a própria fala.
-AUDIO_IDLE_SECONDS: float = float(os.getenv("JARVIS_AUDIO_IDLE", "180"))
+AUDIO_IDLE_SECONDS: float = float(os.getenv("KEPLER_AUDIO_IDLE", "180"))
 
 
 def whisper_needs_download() -> bool:
@@ -125,7 +126,7 @@ LISTEN_ENABLED: bool = True    # Se True, microfone escuta ativamente; se False,
 # Ferramentas que dependem da internet e ficam desligadas no modo offline
 ONLINE_SKILLS = frozenset({"browser", "weather", "gemini", "maps"})
 OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e clima
-WAKEWORD_ENABLED: bool = False # Se True, aguarda 'Jarvis' antes de abrir o microfone
+WAKEWORD_ENABLED: bool = False # Se True, aguarda a palavra de ativação antes de abrir o microfone
 
 
 def set_cpu_profile(name: str) -> str:
@@ -224,6 +225,16 @@ def set_assistant_name(name: str) -> str:
     return f"Agora eu me chamo {name}."
 
 
+WAKEWORD_MODELS: Path = BASE_DIR / "src" / "actions" / "models"
+
+
+def wake_word() -> Tuple[str, Path]:
+    """Palavra de ativação e o detector dela: o nome do assistente, se houver um treinado para ele, ou o nome padrão."""
+    plain = unicodedata.normalize("NFD", ASSISTANT_NAME.lower()).encode("ascii", "ignore").decode()
+    model = WAKEWORD_MODELS / f"{re.sub(r'[^a-z0-9]+', '-', plain).strip('-')}.onnx"
+    return (ASSISTANT_NAME, model) if model.exists() else (DEFAULT_NAME, WAKEWORD_MODELS / f"{DEFAULT_NAME.lower()}.onnx")
+
+
 GEMINI_MODES: Dict[str, str] = {
     "off": "Quando eu não souber, só aviso. Nada é enviado ao Gemini sem você pedir.",
     "perguntar": "Quando eu não souber, pergunto antes de enviar a questão ao Gemini.",
@@ -243,7 +254,7 @@ def set_gemini_mode(mode: str) -> str:
 
 def set_wakeword(enabled: bool = True) -> str:
     """
-    Ativa ou desativa a escuta sentinela da palavra de ativação ('Jarvis').
+    Ativa ou desativa a escuta sentinela da palavra de ativação.
 
     Args:
         enabled: True para ligar, False para desligar.

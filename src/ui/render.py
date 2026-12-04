@@ -291,7 +291,7 @@ def banner() -> None:
         mode_name(),
         config.OLLAMA_MODEL,
         "offline" if config.OFFLINE_MODE else "online",
-        *(["wake word 'Jarvis'"] if config.WAKEWORD_ENABLED else []),
+        *([f"espera '{config.wake_word()[0]}'"] if config.WAKEWORD_ENABLED else []),
     ]
     grid = Table.grid(padding=(0, 3))
     grid.add_row(Text(art[0], p.accent), Text(" ".join(config.ASSISTANT_NAME.upper()), f"bold {p.accent}"))

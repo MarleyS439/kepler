@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Instala o assistente em qualquer Linux com glibc (x86_64 ou ARM de 64 bits).
 #
-#   curl -fsSL https://raw.githubusercontent.com/MarleyS439/voice-assistant/master/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/MarleyS439/kepler/master/install.sh | bash
 #
 # Pode ser executado de novo para atualizar ou para concluir uma instalação interrompida.
 set -euo pipefail
 
-REPO_TARBALL="${JARVIS_TARBALL:-https://github.com/MarleyS439/voice-assistant/archive/refs/heads/master.tar.gz}"
+REPO_TARBALL="${KEPLER_TARBALL:-https://github.com/MarleyS439/kepler/archive/refs/heads/master.tar.gz}"
 VOICE_URL="https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/cadu/medium"
 VOICE="pt_BR-cadu-medium"
 PYTHON_VERSION="3.13"
@@ -14,10 +14,10 @@ DEFAULT_MODEL="qwen2.5:3b-instruct"
 SMALL_MODEL="qwen2.5:1.5b-instruct"
 
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
-TARGET="${JARVIS_HOME:-$DATA_HOME/voice-assistant}"
+TARGET="${KEPLER_HOME:-$DATA_HOME/kepler}"
 VOICES="$HOME/.local/share/piper-voices"
-COMMAND="$HOME/.local/bin/jarvis"
-DESKTOP_FILE="$DATA_HOME/applications/jarvis-assistente.desktop"
+COMMAND="$HOME/.local/bin/kepler"
+DESKTOP_FILE="$DATA_HOME/applications/kepler.desktop"
 
 MODEL="${OLLAMA_MODEL:-}"
 MODEL_EXPLICIT="$MODEL"
@@ -38,7 +38,7 @@ fetch() { curl -fL --retry 3 --connect-timeout 20 "$@"; }
 
 usage() {
     cat <<TXT
-Instala ou atualiza o assistente Jarvis.
+Instala ou atualiza o assistente Kepler.
 
 Uso: ./install.sh [opções]
 
@@ -93,7 +93,7 @@ check_system() {
         die "Execute sem sudo. O instalador pede a senha só quando precisar."
     fi
     # shellcheck disable=SC1090
-    OS_NAME="$(. "${JARVIS_OS_RELEASE:-/etc/os-release}" 2>/dev/null && echo "${PRETTY_NAME:-$NAME}" || echo Linux)"
+    OS_NAME="$(. "${KEPLER_OS_RELEASE:-/etc/os-release}" 2>/dev/null && echo "${PRETTY_NAME:-$NAME}" || echo Linux)"
     if [ -e /etc/NIXOS ]; then
         die "O NixOS não executa os programas prontos que o assistente usa. Instale dentro de um distrobox com Debian ou Fedora."
     fi
@@ -250,7 +250,7 @@ copy_code() {
     if [ "$IN_PLACE" = 1 ]; then info "O código já está em $TARGET."; return; fi
     mkdir -p "$TARGET/scripts"
     # Marca a pasta como criada pelo instalador; sem isso o desinstalador não a apaga
-    touch "$TARGET/.jarvis-install"
+    touch "$TARGET/.kepler-install"
     rm -rf "$TARGET/src" "$TARGET/piper-worker"
     cp -r "$source/src" "$source/piper-worker" "$TARGET/"
     find "$TARGET/src" -name __pycache__ -type d -prune -exec rm -rf {} +
@@ -318,12 +318,12 @@ PY
 
 create_launchers() {
     mkdir -p "$(dirname "$COMMAND")" "$(dirname "$DESKTOP_FILE")"
-    if [ -e "$COMMAND" ] && ! grep -q "criado pelo instalador do Jarvis" "$COMMAND" 2>/dev/null; then
+    if [ -e "$COMMAND" ] && ! grep -q "criado pelo instalador do Kepler" "$COMMAND" 2>/dev/null; then
         warn "$COMMAND já existe e é de outro programa. Use $TARGET/run.sh"
     else
         {
             echo '#!/usr/bin/env bash'
-            echo '# criado pelo instalador do Jarvis'
+            echo '# criado pelo instalador do Kepler'
             [ "$WITH_AUDIO" = 1 ] || echo '[ $# -gt 0 ] || set -- --text'
             printf 'exec %q "$@"\n' "$TARGET/run.sh"
         } >"$COMMAND"
@@ -334,7 +334,7 @@ create_launchers() {
     cat >"$DESKTOP_FILE" <<TXT
 [Desktop Entry]
 Type=Application
-Name=Jarvis
+Name=Kepler
 Comment=Assistente de voz e texto que roda no seu computador
 Exec="$TARGET/start_terminal.sh"$mode
 Icon=audio-input-microphone
@@ -369,7 +369,7 @@ choose_model() {
 }
 
 show_plan() {
-    printf '%sInstalação do Jarvis%s\n\n' "$B" "$R"
+    printf '%sInstalação do Kepler%s\n\n' "$B" "$R"
     info "Sistema:   $OS_NAME, $(uname -m), $RAM_GB GB de RAM"
     info "Pasta:     $TARGET"
     if [ "${#PACKAGES[@]}" -gt 0 ]; then
@@ -387,7 +387,7 @@ show_plan() {
         [ "$INSTALL_OLLAMA" = 0 ] || info "Ollama:    será instalado$([ "$PM" = pacman ] || echo " (cerca de 1,7 GB)")"
         info "Modelo:    $MODEL (1 a 2 GB)"
     fi
-    info "Atalhos:   comando 'jarvis' e item no menu de aplicativos"
+    info "Atalhos:   comando 'kepler' e item no menu de aplicativos"
     info "Licença:   gratuito para uso pessoal; ao continuar, você aceita os termos do arquivo LICENSE"
 }
 
@@ -421,7 +421,7 @@ main() {
         TARGET="$(cd "$TARGET" && pwd -P)"
         if [ "$TARGET" = "$SCRIPT_DIR" ]; then
             IN_PLACE=1
-        elif [ ! -e "$TARGET/.jarvis-install" ] && [ -n "$(ls -A "$TARGET")" ]; then
+        elif [ ! -e "$TARGET/.kepler-install" ] && [ -n "$(ls -A "$TARGET")" ]; then
             die "$TARGET já existe e tem outros arquivos. Escolha outra pasta com --dir."
         fi
     fi
@@ -461,8 +461,8 @@ main() {
 
     printf '\n%s✓ Pronto.%s ' "$B$GREEN" "$R"
     case ":$PATH:" in
-        *":$HOME/.local/bin:"*) echo "Abra com: ${B}jarvis${R}" ;;
-        *) echo "Abra com: ${B}$COMMAND${R}"; info "Para usar só 'jarvis', inclua ~/.local/bin no PATH do seu shell." ;;
+        *":$HOME/.local/bin:"*) echo "Abra com: ${B}kepler${R}" ;;
+        *) echo "Abra com: ${B}$COMMAND${R}"; info "Para usar só 'kepler', inclua ~/.local/bin no PATH do seu shell." ;;
     esac
     info "Para remover: $TARGET/uninstall.sh"
     if [ "${#WARNINGS[@]}" -gt 0 ]; then

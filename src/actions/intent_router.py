@@ -22,7 +22,7 @@ def fold(text: str) -> str:
 
 
 def canonical_name(text: str) -> str:
-    """Troca o nome escolhido pelo usuário por 'Jarvis' quando ele abre a frase, para as regras reconhecerem."""
+    """Troca o nome escolhido pelo usuário pelo nome padrão quando ele abre a frase, para as regras reconhecerem."""
     text = unicodedata.normalize("NFC", text)
     greeting = r"\s*(?:(?:hey|ei|oi|ola|e ai|fala|opa|ok|bom dia|boa tarde|boa noite),?\s+)?"
     match = re.match(rf"({greeting}){re.escape(fold(config.ASSISTANT_NAME))}\b", fold(text))
@@ -376,7 +376,7 @@ class RobustIntentRouter:
 
     # Perguntas conceituais e pedidos de texto: o modelo responde sozinho, sem ferramentas
     _KNOWLEDGE_RE = re.compile(
-        r"^(?:jarvis,?\s+)?(?:me\s+)?(?:expli(?:ca|que|car)|defin(?:a|e|ir)|ensin(?:a|e|ar)|traduz(?:a|ir)?|cont(?:a|e|ar)|"
+        r"^(?:kepler,?\s+)?(?:me\s+)?(?:expli(?:ca|que|car)|defin(?:a|e|ir)|ensin(?:a|e|ar)|traduz(?:a|ir)?|cont(?:a|e|ar)|"
         r"o\s+que\s+(?:e|sao|significa)|qual\s+(?:e\s+)?a\s+(?:diferenca|capital)|como\s+funciona|por\s*que|"
         r"(?:escrev(?:a|e)|cri(?:a|e)|faca|faz)\s+(?:um|uma)\s+(?:poema|historia|piada|texto|email|e-mail|mensagem|frase|resumo|legenda))\b"
     )

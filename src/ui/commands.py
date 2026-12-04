@@ -172,8 +172,9 @@ def _name(arg: str) -> None:
     except ValueError as exc:
         notice(str(exc), "error", "✗")
         return
-    if config.ASSISTANT_NAME != config.DEFAULT_NAME:
-        notice("A palavra de ativação por voz (/wake) continua sendo 'Jarvis'.", "dim2", "·")
+    word = config.wake_word()[0]
+    if word != config.ASSISTANT_NAME:
+        notice(f"Por voz (/wake), continue chamando '{word}': não há detector treinado para o nome novo.", "dim2", "·")
 
 
 def _theme(arg: str) -> None:
@@ -333,7 +334,7 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/texto", "/text"), "digitar e ler, sem áudio", _set_mode("texto"), "Modo", phrases=("modo texto", "ativar modo texto")),
     Command(("/hibrido", "/híbrido", "/hybrid"), "digitar e ouvir a resposta", _set_mode("hibrido"), "Modo", phrases=("modo hibrido", "ativar modo hibrido")),
     Command(("/voz", "/voice"), "falar e ouvir", _set_mode("voz"), "Modo", phrases=("modo voz", "ativar modo voz")),
-    Command(("/wake", "/wakeword"), "esperar a palavra 'Jarvis' antes de ouvir", _wake, "Modo", "on|off",
+    Command(("/wake", "/wakeword"), "esperar a palavra de ativação antes de ouvir", _wake, "Modo", "on|off",
             lambda: (("on", "ativar"), ("off", "desativar"))),
     Command(("/offline",), "bloquear ferramentas que usam internet", _offline(True), "Modo", phrases=("modo offline", "ativar modo offline")),
     Command(("/online",), "liberar pesquisa, mapas, clima e Gemini", _offline(False), "Modo", phrases=("modo online", "desativar modo offline")),

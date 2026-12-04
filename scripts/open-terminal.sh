@@ -33,6 +33,6 @@ for terminal in ${TERMINAL:-} $order konsole gnome-terminal ptyxis kgx xfce4-ter
     esac
 done
 
-has notify-send && notify-send "Jarvis" "Nenhum terminal encontrado. Abra um e execute: $1"
+has notify-send && notify-send "Kepler" "Nenhum terminal encontrado. Abra um e execute: $1"
 echo "Nenhum terminal gráfico encontrado." >&2
 exit 1

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Jarvis: assistente local de voz e texto.
+Kepler: assistente local de voz e texto.
 
 Ponto de entrada: interpreta os argumentos, prepara os modelos em segundo plano e
 conduz o loop de conversa.
@@ -24,7 +24,7 @@ MODES = {
 
 def parse_args() -> argparse.Namespace:
     """Analisa os argumentos da linha de comando."""
-    parser = argparse.ArgumentParser(description="Jarvis: assistente local de voz e texto")
+    parser = argparse.ArgumentParser(description="Kepler: assistente local de voz e texto")
     parser.add_argument("pergunta", nargs="*", help="faz uma única pergunta, responde em texto e encerra")
     parser.add_argument("-m", "--model", help="modelo do Ollama (ex: qwen2.5:3b-instruct)")
     mode = parser.add_mutually_exclusive_group()
@@ -35,7 +35,7 @@ def parse_args() -> argparse.Namespace:
         "--offline-mode", nargs="?", const="", default=None, metavar="MODALIDADE",
         help="bloqueia ferramentas de internet; aceita a modalidade: voz, texto ou hibrido",
     )
-    parser.add_argument("-w", "--wake", "--wakeword", dest="wakeword", action="store_true", help="espera a palavra 'Jarvis'")
+    parser.add_argument("-w", "--wake", "--wakeword", dest="wakeword", action="store_true", help="espera você chamar pelo nome")
     return parser.parse_args()
 
 

@@ -1,5 +1,5 @@
 """
-Módulo de Detecção de Palavra de Ativação (Wake Word: 'Jarvis') via openWakeWord.
+Módulo de Detecção de Palavra de Ativação (o nome do assistente) via openWakeWord.
 
 Opera em segundo plano com baixíssimo consumo de CPU (< 2%), ouvindo fatias
 de áudio de 80ms a 16kHz mono. Permite ativação/desativação instantânea
@@ -24,7 +24,7 @@ class WakeWordDetector:
     Controlador do detector ultraleve de Wake Word baseado em openWakeWord (ONNX).
     """
 
-    THRESHOLD: float = 0.68  # Limiar de confiança calibrado para ativação do "Jarvis"
+    THRESHOLD: float = 0.68  # Os modelos são calibrados para este limiar no treino
     CHUNK_SIZE: int = 1280    # 80ms a 16000 Hz
 
     def __init__(self) -> None:
@@ -42,7 +42,7 @@ class WakeWordDetector:
         """Ativa a escuta sentinela de Wake Word."""
         self._is_enabled = True
         config.WAKEWORD_ENABLED = True
-        return "Modo Wake Word ativado! Diga 'Jarvis' para acordar o assistente."
+        return f"Agora eu espero você dizer '{config.wake_word()[0]}' antes de ouvir."
 
     def disable(self) -> str:
         """Desativa a escuta de Wake Word, voltando para escuta direta ou texto."""
@@ -50,7 +50,7 @@ class WakeWordDetector:
         config.WAKEWORD_ENABLED = False
         self._model = None
         free_memory()
-        return "Modo Wake Word desativado! O assistente não ouvirá mais 'Jarvis'."
+        return "Não espero mais a palavra de ativação."
 
     def toggle(self) -> str:
         """Alterna o estado do Wake Word entre ligado e desligado."""
@@ -60,30 +60,21 @@ class WakeWordDetector:
 
     def _ensure_model(self) -> bool:
         """Carrega o modelo do openWakeWord na primeira utilização."""
-        if self._model is not None:
+        path = str(config.wake_word()[1])
+        if self._model is not None and self._model_path == path:
             return True
 
         try:
             # O pacote importa scipy e scikit-learn (mais de 100 MB) só para treinar verificadores, o que não é usado
             sys.modules.setdefault("openwakeword.custom_verifier_model", SimpleNamespace(train_custom_verifier=None))
-            import openwakeword
             from openwakeword.model import Model
 
-            # Prioriza o modelo dedicado 'jarvis.onnx' (calibrado para a palavra única "Jarvis")
-            custom_jarvis = os.path.join(os.path.dirname(__file__), "models", "jarvis.onnx")
-            pkg_dir = os.path.dirname(openwakeword.__file__)
-            fallback_jarvis = os.path.join(pkg_dir, "resources", "models", "hey_jarvis_v0.1.onnx")
-
-            if os.path.exists(custom_jarvis):
-                self._model_path = custom_jarvis
-            elif os.path.exists(fallback_jarvis):
-                self._model_path = fallback_jarvis
-            else:
-                notice("Modelo de wake word Jarvis não encontrado.", "warn", "·")
+            if not os.path.exists(path):
+                notice("O detector da palavra de ativação não foi encontrado.", "warn", "·")
                 return False
 
             # Carrega o modelo ONNX para CPU
-            self._model = Model(wakeword_model_paths=[self._model_path])
+            self._model, self._model_path = Model(wakeword_model_paths=[path]), path
             return True
         except Exception as e:
             notice(f"Erro ao carregar openWakeWord: {e}", "error", "✗")
@@ -91,7 +82,7 @@ class WakeWordDetector:
 
     def wait_for_wake(self) -> Optional[str]:
         """
-        Aguarda 'Jarvis', Enter ou uma mensagem digitada.
+        Aguarda a palavra de ativação, Enter ou uma mensagem digitada.
 
         Returns:
             A mensagem digitada, ou None quando é hora de ouvir o microfone.
@@ -106,7 +97,7 @@ class WakeWordDetector:
         except Exception:
             pass
 
-        status_line(Text("  ◌ diga 'Jarvis', ou digite · Enter fala agora", "dim2"))
+        status_line(Text(f"  ◌ diga '{config.wake_word()[0]}', ou digite · Enter fala agora", "dim2"))
         try:
             with sd.InputStream(
                 samplerate=config.SAMPLE_RATE, channels=1, dtype="int16", blocksize=self.CHUNK_SIZE
@@ -119,7 +110,7 @@ class WakeWordDetector:
                     if overflow:
                         continue
                     scores = self._model.predict(chunk.flatten())
-                    if any("jarvis" in key.lower() and score >= self.THRESHOLD for key, score in scores.items()):
+                    if max(scores.values()) >= self.THRESHOLD:
                         return None
         except Exception as exc:
             notice(f"Detector da palavra de ativação: {exc}", "warn", "·")

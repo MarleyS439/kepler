@@ -28,14 +28,14 @@ class Palette:
 
 
 PALETTES: Dict[str, Palette] = {
-    "jarvis": Palette("Reator azul", "#4cc9f0", "#f9a826", "#57cc99", "#f9c74f", "#f25c54", "#6c7a89", "#1b2733"),
+    "kepler": Palette("Reator azul", "#4cc9f0", "#f9a826", "#57cc99", "#f9c74f", "#f25c54", "#6c7a89", "#1b2733"),
     "ambar": Palette("Terminal âmbar", "#ffb000", "#ff7b00", "#b8c94a", "#ffd166", "#ef6351", "#8a7350", "#2a2012"),
     "matrix": Palette("Fósforo verde", "#39d353", "#a3f7b5", "#39d353", "#d4d04a", "#f25c54", "#5c7a64", "#12241a"),
     "dracula": Palette("Dracula", "#bd93f9", "#ff79c6", "#50fa7b", "#f1fa8c", "#ff5555", "#7483b5", "#343746"),
     "nord": Palette("Nord", "#88c0d0", "#d08770", "#a3be8c", "#ebcb8b", "#bf616a", "#7b88a1", "#3b4252"),
     "claro": Palette("Para terminal claro", "#0969da", "#bc4c00", "#1a7f37", "#9a6700", "#cf222e", "#6e7781", "#dde3ea"),
 }
-DEFAULT_THEME = "jarvis"
+DEFAULT_THEME = "kepler"
 
 _saved = settings.load().get("theme")
 current_name: str = _saved if _saved in PALETTES else DEFAULT_THEME

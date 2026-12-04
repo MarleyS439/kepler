@@ -69,7 +69,7 @@ def complete_path(fragment: str, limit: int = 60) -> Iterator[Completion]:
             return
 
 
-class JarvisCompleter(Completer):
+class AssistantCompleter(Completer):
     """Escolhe o tipo de sugestão conforme o que está antes do cursor."""
 
     def get_completions(self, document: Document, complete_event: CompleteEvent) -> Iterable[Completion]:

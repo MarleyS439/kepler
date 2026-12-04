@@ -26,7 +26,7 @@ _WEEKDAYS = (
 
 # Cortesias e vocativos que não mudam o pedido
 _PREFIX_RE = re.compile(
-    r"^(?:(?:hey|ei|oi|ol[aá]|ok)?\s*jarvis\b[,!.]?\s*|por favor,?\s*|(?:voc[eê] )?(?:pode|poderia|consegue)\s+(?:me\s+)?|"
+    r"^(?:(?:hey|ei|oi|ol[aá]|ok)?\s*kepler\b[,!.]?\s*|por favor,?\s*|(?:voc[eê] )?(?:pode|poderia|consegue)\s+(?:me\s+)?|"
     r"(?:me )?(?:diga|diz|fala|fale|mostra|mostre)\s+|eu quero(?: que voc[eê])?\s+)+",
     re.IGNORECASE,
 )
@@ -267,7 +267,7 @@ _RULES: List[_Rule] = _rules(
 # O padrão de clima só vale se a frase falar de clima; "em casa" sozinho não é uma consulta
 _WEATHER_WORDS = re.compile(r"\b(?:tempo|clima|previsao|temperatura|chover)\b")
 
-_GREETING_RE = re.compile(r"(?:(?:hey|ei|oi|ola|e ai|fala|opa|bom dia|boa tarde|boa noite)(?:,? jarvis)?|jarvis)[\s!.,?]*")
+_GREETING_RE = re.compile(r"(?:(?:hey|ei|oi|ola|e ai|fala|opa|bom dia|boa tarde|boa noite)(?:,? kepler)?|kepler)[\s!.,?]*")
 
 
 def handle_deterministic_command(query: str) -> Optional[str]:

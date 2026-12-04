@@ -44,7 +44,7 @@ from config.paths import BASE_DIR
 from core import llm
 from memory.memory import get_history_token_estimate
 from ui import theme
-from ui.completion import JarvisCompleter
+from ui.completion import AssistantCompleter
 from ui.live import screen
 from ui.render import activity, mode_name
 from ui.theme import console
@@ -57,7 +57,7 @@ _MOUSE_ON, _MOUSE_OFF = "\x1b[?1000h\x1b[?1002h\x1b[?1006h", "\x1b[?1006l\x1b[?1
 _MOUSE_RE = re.compile(r"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
 _WHEEL_ROWS = 3
 
-_completer = JarvisCompleter()
+_completer = AssistantCompleter()
 
 
 class InputBar:

@@ -4,8 +4,8 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
-COMMAND="$HOME/.local/bin/jarvis"
-DESKTOP_FILE="$DATA_HOME/applications/jarvis-assistente.desktop"
+COMMAND="$HOME/.local/bin/kepler"
+DESKTOP_FILE="$DATA_HOME/applications/kepler.desktop"
 
 ask() {
     local answer
@@ -21,14 +21,14 @@ main() {
         *) echo "Uso: ./uninstall.sh [--yes]   (--yes mantém seus dados e não pergunta nada)"; exit 1 ;;
     esac
 
-    if [ -e "$DIR/.jarvis-install" ]; then
-        echo "Serão removidos: $DIR, o comando 'jarvis' e o item do menu."
+    if [ -e "$DIR/.kepler-install" ]; then
+        echo "Serão removidos: $DIR, o comando 'kepler' e o item do menu."
     else
-        echo "Esta é a pasta do projeto: o código fica. Serão removidos o ambiente Python (.venv), o comando 'jarvis' e o item do menu."
+        echo "Esta é a pasta do projeto: o código fica. Serão removidos o ambiente Python (.venv), o comando 'kepler' e o item do menu."
     fi
     [ "$assume_yes" = 1 ] || ask "Continuar?" || { echo "Nada foi alterado."; exit 0; }
 
-    if grep -q "criado pelo instalador do Jarvis" "$COMMAND" 2>/dev/null; then rm -f "$COMMAND"; fi
+    if grep -q "criado pelo instalador do Kepler" "$COMMAND" 2>/dev/null; then rm -f "$COMMAND"; fi
     rm -f "$DESKTOP_FILE"
     if [ "$assume_yes" = 0 ]; then
         if [ -d "$HOME/.voice_assistant" ] && ask "Apagar também suas notas, conversas e preferências (~/.voice_assistant)?"; then
@@ -38,7 +38,7 @@ main() {
             rm -rf "$HOME/.local/share/piper-voices"
         fi
     fi
-    if [ -e "$DIR/.jarvis-install" ]; then
+    if [ -e "$DIR/.kepler-install" ]; then
         cd /
         rm -rf "$DIR"
     else

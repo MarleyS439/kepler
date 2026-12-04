@@ -102,16 +102,16 @@ class UninstallerTest(unittest.TestCase):
             (folder / ".venv").mkdir(parents=True)
             (home / ".voice_assistant").mkdir()
             (home / ".local/bin").mkdir(parents=True)
-            (home / ".local/bin/jarvis").write_text("# criado pelo instalador do Jarvis\n")
+            (home / ".local/bin/kepler").write_text("# criado pelo instalador do Kepler\n")
             (folder / "main.py").write_text("")
             shutil.copy(ROOT / "uninstall.sh", folder)
             if installed:
-                (folder / ".jarvis-install").touch()
+                (folder / ".kepler-install").touch()
             env = {**os.environ, "HOME": str(home)}
             env.pop("XDG_DATA_HOME", None)
             subprocess.run(["bash", str(folder / "uninstall.sh"), "--yes"], check=True, capture_output=True, env=env, timeout=30)
             return {str(p.relative_to(home)) for p in (folder, folder / "main.py", folder / ".venv", home / ".voice_assistant",
-                                                       home / ".local/bin/jarvis") if p.exists()}
+                                                       home / ".local/bin/kepler") if p.exists()}
 
     def test_removes_the_installation_and_keeps_personal_data(self):
         self.assertEqual(self.uninstall(installed=True), {".voice_assistant"})

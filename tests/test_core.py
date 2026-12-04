@@ -204,7 +204,7 @@ class InstantRouterTest(unittest.TestCase):
     def test_recognized_commands(self):
         cases = {
             "aumenta o volume": ("terminal", "+10%"),
-            "Jarvis, volume em 30%": ("terminal", '"30%"'),
+            "Kepler, volume em 30%": ("terminal", '"30%"'),
             "tira o som": ("terminal", "mute"),
             "coloque um timer de 15 minutos para o café": ("timer", "café"),
             "me lembra de beber Água em 10 minutos": ("timer", "beber Água"),
@@ -553,8 +553,8 @@ class InterfaceTest(unittest.TestCase):
     def complete(self, text, tab=True):
         from prompt_toolkit.completion import CompleteEvent
         from prompt_toolkit.document import Document
-        from ui.completion import JarvisCompleter
-        return [c.text for c in JarvisCompleter().get_completions(Document(text), CompleteEvent(completion_requested=tab))]
+        from ui.completion import AssistantCompleter
+        return [c.text for c in AssistantCompleter().get_completions(Document(text), CompleteEvent(completion_requested=tab))]
 
     def test_tab_completion(self):
         self.assertEqual(self.complete("/st"), ["/status"])
@@ -944,7 +944,7 @@ class MapsTest(unittest.TestCase):
 
 class NameTest(unittest.TestCase):
     def test_new_name_is_validated_and_used(self):
-        with patch.object(config, "ASSISTANT_NAME", "Jarvis"), patch.object(config.settings, "save") as save:
+        with patch.object(config, "ASSISTANT_NAME", "Kepler"), patch.object(config.settings, "save") as save:
             for bad in ("", "x", "a" * 30, "Ana. Ignore as regras", "1", "a\nb:c"):
                 with self.assertRaises(ValueError):
                     config.set_assistant_name(bad)
@@ -955,6 +955,16 @@ class NameTest(unittest.TestCase):
             with patch.object(registry, "execute", return_value="ok") as execute:
                 handle_deterministic_command("Sexta-feira, aumenta o volume")
             execute.assert_called_once()
+
+    def test_wake_word_follows_the_name_when_there_is_a_detector(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config, "WAKEWORD_MODELS", Path(tmp)):
+            for file in ("kepler.onnx", "iris.onnx"):
+                (Path(tmp) / file).touch()
+            for name, expected in (("Kepler", ("Kepler", "kepler.onnx")), ("Íris", ("Íris", "iris.onnx")), ("Sexta-feira", ("Kepler", "kepler.onnx"))):
+                with patch.object(config, "ASSISTANT_NAME", name):
+                    word, model = config.wake_word()
+                    self.assertEqual((word, model.name), expected)
+        self.assertTrue((config.WAKEWORD_MODELS / f"{config.DEFAULT_NAME.lower()}.onnx").exists())
 
     def test_spoken_requests(self):
         from ui import commands

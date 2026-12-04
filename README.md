@@ -1,4 +1,4 @@
-# Jarvis: assistente de voz e texto para Linux
+# Kepler: assistente de voz e texto para Linux
 
 Um assistente que roda no seu próprio computador, dentro do terminal. Você fala ou digita em português, e ele responde em texto e em voz, abre programas, lê documentos, pesquisa na web, acha lugares no mapa e controla o sistema.
 
@@ -7,12 +7,12 @@ O modelo de IA ([Ollama](https://ollama.com)), a transcrição ([Faster-Whisper]
 ```
 ❯ farmácias perto de mim
 
-✦ Jarvis  ⚡ instantâneo
+✦ Kepler  ⚡ instantâneo
   Farmácias perto de você:
   • Drogaria São Paulo · 180 m · Avenida Paulista 1766
   • Drogasil · 350 m · Rua Pamplona 386 · 07:00-23:00
 
-╭─ Jarvis ───────────────────────────────────────────────────────────────╮
+╭─ Kepler ───────────────────────────────────────────────────────────────╮
 │ ❯                                                                      │
 ╰────────────────────────────────────────────────────────────────────────╯
   híbrido · qwen2.5:3b-instruct · online · contexto 3%   / comandos  Tab completa
@@ -23,18 +23,18 @@ O modelo de IA ([Ollama](https://ollama.com)), a transcrição ([Faster-Whisper]
 ## Instalação
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MarleyS439/voice-assistant/master/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/MarleyS439/kepler/master/install.sh | bash
 ```
 
 Ou, a partir do código:
 
 ```bash
-git clone https://github.com/MarleyS439/voice-assistant.git
-cd voice-assistant
+git clone https://github.com/MarleyS439/kepler.git
+cd kepler
 ./install.sh
 ```
 
-O instalador mostra o que vai fazer e pede confirmação. Ele instala só o que falta no sistema, usa um Python próprio e cria o comando `jarvis` e um item no menu de aplicativos.
+O instalador mostra o que vai fazer e pede confirmação. Ele instala só o que falta no sistema, usa um Python próprio e cria o comando `kepler` e um item no menu de aplicativos.
 
 | Opção | O que faz |
 | :--- | :--- |
@@ -42,7 +42,7 @@ O instalador mostra o que vai fazer e pede confirmação. Ele instala só o que 
 | `--text` | Instala só o modo texto, sem voz nem microfone |
 | `--model nome` | Escolhe o modelo do Ollama |
 | `--no-model` | Não instala o Ollama nem baixa o modelo |
-| `--dir pasta` | Muda a pasta de instalação (padrão: `~/.local/share/voice-assistant`) |
+| `--dir pasta` | Muda a pasta de instalação (padrão: `~/.local/share/kepler`) |
 | `--yes` | Não pede confirmação |
 
 Com `curl`, as opções vão no fim: `... | bash -s -- --text`.
@@ -54,7 +54,7 @@ Com `curl`, as opções vão no fim: `... | bash -s -- --text`.
 - **Disco:** cerca de 1,5 GB para o assistente e até 6 GB para o Ollama com o modelo.
 
 > [!NOTE]
-> O assistente é usado no dia a dia só no CachyOS com KDE. O instalador ainda não foi testado por completo em outras distribuições. Se algo falhar, abra uma [issue](https://github.com/MarleyS439/voice-assistant/issues) com o nome do sistema e o que ele listou como pendente.
+> O assistente é usado no dia a dia só no CachyOS com KDE. O instalador ainda não foi testado por completo em outras distribuições. Se algo falhar, abra uma [issue](https://github.com/MarleyS439/kepler/issues) com o nome do sistema e o que ele listou como pendente.
 
 ### Opcionais
 
@@ -68,19 +68,19 @@ Com `curl`, as opções vão no fim: `... | bash -s -- --text`.
 
 Para atualizar, execute o instalador de novo. Notas, conversas e preferências são mantidas.
 
-Para remover, execute `~/.local/share/voice-assistant/uninstall.sh`. Seus dados só são apagados se você confirmar, e o Ollama continua no sistema.
+Para remover, execute `~/.local/share/kepler/uninstall.sh`. Seus dados só são apagados se você confirmar, e o Ollama continua no sistema.
 
 ## Como usar
 
 | Comando | Modo |
 | :--- | :--- |
-| `jarvis` | Voz: você fala e ele responde falando. Também dá para digitar |
-| `jarvis --text` | Texto: digitar e ler, sem áudio |
-| `jarvis --hybrid` | Híbrido: digitar e ouvir a resposta |
-| `jarvis --wake` | Espera você dizer "Jarvis" antes de ouvir |
-| `jarvis --offline-mode texto` | Sem internet. Aceita `voz`, `texto` ou `hibrido` |
-| `jarvis --model nome` | Usa outro modelo instalado no Ollama |
-| `jarvis "quanto é 15% de 80"` | Responde uma pergunta e encerra. Com `-y`, também fala |
+| `kepler` | Voz: você fala e ele responde falando. Também dá para digitar |
+| `kepler --text` | Texto: digitar e ler, sem áudio |
+| `kepler --hybrid` | Híbrido: digitar e ouvir a resposta |
+| `kepler --wake` | Espera você dizer "Kepler" antes de ouvir |
+| `kepler --offline-mode texto` | Sem internet. Aceita `voz`, `texto` ou `hibrido` |
+| `kepler --model nome` | Usa outro modelo instalado no Ollama |
+| `kepler "quanto é 15% de 80"` | Responde uma pergunta e encerra. Com `-y`, também fala |
 
 Sem instalar o comando, use `./run.sh` na pasta do projeto com as mesmas opções. `start_terminal.sh` abre o assistente em uma janela própria.
 
@@ -139,13 +139,13 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | Comando | O que faz |
 | :--- | :--- |
 | `/texto` `/hibrido` `/voz` | Muda o modo |
-| `/wake on\|off` | Espera a palavra "Jarvis" antes de ouvir |
+| `/wake on\|off` | Espera a palavra "Kepler" antes de ouvir |
 | `/online` `/offline` | Libera ou bloqueia as funções de internet, sem perder a conversa |
 | `/gemini auto\|perguntar\|off` | O que fazer quando o modelo local não souber |
 | `/local endereço\|auto\|apagar` | Onde você está |
 | `/modelo [nome]` | Lista ou troca o modelo de IA ✱ |
 | `/desempenho [perfil]` | `economico` (padrão), `equilibrado` ou `maximo` ✱ |
-| `/tema [nome]` | `jarvis`, `ambar`, `matrix`, `dracula`, `nord` ou `claro` ✱ |
+| `/tema [nome]` | `kepler`, `ambar`, `matrix`, `dracula`, `nord` ou `claro` ✱ |
 | `/nome [novo nome]` | Troca o nome do assistente ✱ |
 | `/copiar` | Copia a última resposta |
 | `/salvar [arquivo]` | Salva a conversa em Markdown |
@@ -172,7 +172,7 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 - A barra de digitação fica sempre visível. O que você enviar durante uma resposta entra em uma fila.
 - Ao sair, a conversa volta para o histórico do terminal, até as últimas 4.000 linhas.
 - Quando a conversa fica longa, as partes antigas são encurtadas sozinhas, sem usar o modelo: ficam o começo de cada pergunta e de cada resposta.
-- A palavra de ativação é sempre "Jarvis", mesmo com outro nome: o detector foi treinado só para ela.
+- Por voz, ele atende por "Kepler". Se você trocar o nome com `/nome`, a palavra de ativação só muda se houver um detector treinado para o nome novo (já existe um para "Jarvis").
 
 ## Privacidade e segurança
 
@@ -230,7 +230,7 @@ O projeto foi feito para computadores sem placa de vídeo e com pouca RAM.
 | `equilibrado` | 3 | 37% | 76 tokens/s | 10,6 tokens/s |
 | `maximo` | 4 | 49% | 97 tokens/s | 11,6 tokens/s |
 
-Se faltar RAM, use um modelo menor com `/modelo` ou reduza `JARVIS_NUM_CTX` para `4096`. No serviço do Ollama, `OLLAMA_FLASH_ATTENTION=1` e `OLLAMA_KV_CACHE_TYPE=q8_0` também reduzem a memória do contexto.
+Se faltar RAM, use um modelo menor com `/modelo` ou reduza `KEPLER_NUM_CTX` para `4096`. No serviço do Ollama, `OLLAMA_FLASH_ATTENTION=1` e `OLLAMA_KV_CACHE_TYPE=q8_0` também reduzem a memória do contexto.
 
 ## Configuração
 
@@ -240,10 +240,10 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 | :--- | :--- | :--- |
 | `OLLAMA_URL` | `http://localhost:11434/api/chat` | Servidor do Ollama |
 | `OLLAMA_MODEL` | última escolha ou `qwen2.5:3b-instruct` | Modelo de IA |
-| `JARVIS_NUM_CTX` | `8192` | Tamanho do contexto, em tokens |
-| `JARVIS_NUM_THREAD` | conforme `/desempenho` | Núcleos usados pelo modelo |
-| `JARVIS_KEEP_ALIVE` | `600` | Segundos parado até o modelo sair da RAM |
-| `JARVIS_AUDIO_IDLE` | `180` | Segundos parados até a voz e a transcrição saírem da RAM |
+| `KEPLER_NUM_CTX` | `8192` | Tamanho do contexto, em tokens |
+| `KEPLER_NUM_THREAD` | conforme `/desempenho` | Núcleos usados pelo modelo |
+| `KEPLER_KEEP_ALIVE` | `600` | Segundos parado até o modelo sair da RAM |
+| `KEPLER_AUDIO_IDLE` | `180` | Segundos parados até a voz e a transcrição saírem da RAM |
 | `WHISPER_MODEL_SIZE` | `base` | Modelo de transcrição |
 | `WHISPER_LANG` | `pt` | Idioma da transcrição |
 | `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
@@ -280,6 +280,13 @@ Dois cuidados ao mexer no contato com o modelo:
 
 - **Parâmetros fixos:** o Ollama recarrega o modelo do disco quando `num_ctx` ou `num_thread` mudam entre chamadas. Por isso toda conversa passa por `core/llm.py`.
 - **Ferramentas em texto:** o campo `tools` da API não é usado, porque o modelo padrão erra as chamadas e o servidor as descarta em silêncio. `core/tool_calls.py` envia o formato em texto, interpreta a resposta e corrige erros comuns.
+
+Para ensinar outra palavra de ativação, use `scripts/train_wakeword.py`. Ele cria os exemplos com vozes sintéticas e leva alguns minutos:
+
+```bash
+.venv/bin/pip install onnx
+.venv/bin/python scripts/train_wakeword.py Nome --test-voice voz-que-ficou-fora-do-treino.onnx
+```
 
 Para criar uma habilidade, herde de `skills/base.py`, registre em `skills/registry.py`, descreva em `TOOL_BRIEFS` (`config/config.py`) e ensine quando usá-la em `SKILL_RULES` (`actions/intent_router.py`). Se ela usar a internet, inclua em `ONLINE_SKILLS` (`config/config.py`).
 

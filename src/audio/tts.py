@@ -163,7 +163,7 @@ class SpeechSession:
             text = self._texts.get()
             if text is None:
                 break
-            fd, path = tempfile.mkstemp(suffix=".wav", prefix="jarvis-")
+            fd, path = tempfile.mkstemp(suffix=".wav", prefix="kepler-")
             os.close(fd)
             try:
                 synthesize(text, path)

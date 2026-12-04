@@ -246,7 +246,7 @@ class VisionSkill(Skill):
         """
         lower = text.lower()
         hints: List[str] = []
-        if any(w in lower for w in ["konsole", "terminal", "bash", "zsh", "prompt", "assistente", "jarvis", "cachyos", "arch"]):
+        if any(w in lower for w in ["konsole", "terminal", "bash", "zsh", "prompt", "assistente", "kepler", "cachyos", "arch"]):
             hints.append("Captura de tela do terminal Linux/Konsole com execução de comandos")
         if any(w in lower for w in ["python", "def ", "class ", "import ", "public class", "void main"]):
             hints.append("Código-fonte ou script de programação")
