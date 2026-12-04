@@ -12,7 +12,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, Iterator, List
+from typing import Any, Dict, Iterator, List, Tuple
 
 import requests
 
@@ -25,6 +25,9 @@ TIMEOUT = (4, 300)
 
 _session = requests.Session()
 _last_used = 0.0
+# Até quando o modelo está na RAM com certeza, e com qual configuração foi carregado
+_ready_until = 0.0
+_ready_setup: Tuple[Any, ...] = ()
 
 
 class LLMError(RuntimeError):
@@ -52,6 +55,21 @@ def options(num_predict: int = 700, temperature: float = 0.25) -> Dict[str, Any]
         "repeat_penalty": 1.15,
         "num_predict": num_predict,
     }
+
+
+def _setup() -> Tuple[Any, ...]:
+    """O que faz o Ollama recarregar o modelo quando muda."""
+    return config.OLLAMA_MODEL, config.NUM_CTX, config.NUM_THREAD
+
+
+def _mark_ready(setup: Tuple[Any, ...]) -> None:
+    global _ready_until, _ready_setup
+    _ready_until, _ready_setup = time.monotonic() + KEEP_ALIVE, setup
+
+
+def is_loading() -> bool:
+    """Indica se uma resposta agora ainda depende de carregar o modelo do disco."""
+    return time.monotonic() > _ready_until or _ready_setup != _setup()
 
 
 def _payload(messages: List[Dict[str, Any]], stream: bool, **opts: Any) -> Dict[str, Any]:
@@ -96,6 +114,7 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
         LLMError: Servidor indisponível, modelo ausente ou erro durante a geração.
     """
     payload = _payload(messages, stream=True, num_predict=num_predict)
+    setup = _setup()
     try:
         with _session.post(config.OLLAMA_URL, json=payload, stream=True, timeout=TIMEOUT) as resp:
             resp.raise_for_status()
@@ -105,6 +124,7 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
                 data = json.loads(line)
                 if data.get("error"):
                     raise LLMError(f"O Ollama interrompeu a resposta: {data['error']}")
+                _mark_ready(setup)
                 message = data.get("message") or {}
                 chunk = Chunk(text=message.get("content") or "")
                 if data.get("done"):
@@ -134,10 +154,13 @@ def warmup() -> None:
         {"role": "system", "content": config.build_system_prompt(config.OFFLINE_MODE)},
         {"role": "user", "content": "oi"},
     ]
+    setup = _setup()
     try:
-        _session.post(
+        response = _session.post(
             config.OLLAMA_URL, json=_payload(messages, stream=False, num_predict=1), timeout=TIMEOUT
         )
+        if response.ok:
+            _mark_ready(setup)
     except requests.exceptions.RequestException:
         pass
 

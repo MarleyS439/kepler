@@ -5,7 +5,7 @@ Componentes visuais do terminal: indicador de atividade, resposta em streaming, 
 import re
 import threading
 import time
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from rich.cells import cell_len
 from rich.table import Table
@@ -54,15 +54,16 @@ class Activity:
 
     def __init__(self) -> None:
         self._label = ""
+        self._waiting: Optional[Callable[[], str]] = None
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
-    def start(self, label: str) -> None:
-        """Mostra o indicador, substituindo o anterior."""
+    def start(self, label: str, waiting: Optional[Callable[[], str]] = None) -> None:
+        """Mostra o indicador, substituindo o anterior. 'waiting' explica a demora enquanto ela dura."""
         self.stop()
         if not console.is_terminal:
             return
-        self._label = label
+        self._label, self._waiting = label, waiting
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._animate, args=(self._stop,), daemon=True)
         self._thread.start()
@@ -85,10 +86,9 @@ class Activity:
             line.append(f" {self._label}… ", "dim2")
             if elapsed >= 1:
                 line.append(f"{elapsed:.0f}s", "dim2")
-            if elapsed >= 12:
-                line.append("  carregando o modelo na RAM, só na primeira vez", "dim2")
-            elif elapsed >= 3:
-                line.append("  Ctrl+C cancela", "dim2")
+            if elapsed >= 3:
+                reason = self._waiting() if self._waiting else ""
+                line.append(f"  {reason} · Ctrl+C cancela" if reason else "  Ctrl+C cancela", "dim2")
             status_line(line)
             frame += 1
             stop.wait(0.1)

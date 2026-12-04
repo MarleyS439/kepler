@@ -273,6 +273,11 @@ class VisionSkill(Skill):
         """
         p = Path(raw_path).expanduser().resolve()
         if not p.exists():
+            from skills.document import finder
+            found, problem = finder.locate(raw_path, frozenset(self.SUPPORTED_EXTS))
+            if not problem:
+                p = found
+        if not p.exists():
             # Fallback inteligente: se o arquivo não existe, mas a pasta pai existe (ex: o modelo chutou 'print.png' ou 'screenshot.png')
             if p.parent.exists() and p.parent.is_dir() and p.parent != Path.home():
                 p = p.parent

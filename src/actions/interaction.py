@@ -12,6 +12,7 @@ from rich.text import Text
 from audio.tts import WAVE_STEP, SpeechSession
 from config import config
 from core.agent import AgentOutput, Reply, agent
+from core import llm
 from ui import prompt
 from ui.render import (
     StreamRenderer, activity, assistant_header, bars, clear_line, footer, notice, status_line, tool_line, user_line,
@@ -40,7 +41,7 @@ class TerminalOutput(AgentOutput):
 
     def thinking(self, label: str) -> None:
         self._close_text()
-        activity.start(label)
+        activity.start(label, lambda: "carregando o modelo na RAM" if llm.is_loading() else "")
 
     def instant(self, source: str) -> None:
         self._note = source

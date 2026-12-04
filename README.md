@@ -100,7 +100,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `weather` 🌐 | Clima atual e previsão dos próximos dias | *"Como está o tempo em Curitiba?"* |
 | `gemini` 🌐 | Consulta o Google Gemini quando você pede ou autoriza | *"Pergunte ao Gemini como funciona X"* |
 | **Arquivos e estudo** | | |
-| `document` | Lê PDFs, lê e edita planilhas, e responde perguntas sobre o documento aberto | *"Leia o PDF termo.pdf"* |
+| `document` | Lê PDF, Word, planilha e texto pelo nome aproximado, sem precisar do formato. Edita planilhas e responde perguntas sobre o documento aberto | *"Analise o termo de aceite que está em Downloads"* |
 | `knowledge` | Indexa uma pasta de materiais e responde com base neles | *"Estude o diretório ~/estudos"* |
 | `filesystem` | Cria, lê, lista e procura arquivos na sua pasta pessoal | *"Crie um script Python em ~/Downloads"* |
 | `vision` | Lê o texto de imagens e, com um modelo visual, descreve o que aparece | *"Analise o print erro.png"* |

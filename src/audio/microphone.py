@@ -13,6 +13,7 @@ from rich.text import Text
 
 from config import config
 from core import llm
+from skills.document import finder
 from ui import prompt
 from ui.render import activity, bars, clear_line, notice, status_line
 
@@ -105,6 +106,8 @@ def listen() -> Optional[Union[str, np.ndarray]]:
 def transcribe(audio: np.ndarray) -> str:
     """Converte a fala em texto."""
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    names = finder.spoken_names()
+    names = f"Downloads, Documentos, {names}. " if names else ""
     if config.whisper_needs_download() and not config.OFFLINE_MODE:
         notice("Baixando o modelo de transcrição (cerca de 145 MB, só desta vez).", "warn", "·")
         activity.start("Baixando")
@@ -120,8 +123,9 @@ def transcribe(audio: np.ndarray) -> str:
             vad_filter=True,
             without_timestamps=True,
             condition_on_previous_text=False,
+            # Os nomes dos documentos recentes ajudam a reconhecê-los quando a pessoa pede um deles
             initial_prompt=(
-                f"{config.ASSISTANT_NAME}, {config.DISTRO}, Ollama, Python, PDF, Excel, terminal, script, Konsole, "
+                f"{names}{config.ASSISTANT_NAME}, {config.DISTRO}, Ollama, Python, PDF, Excel, terminal, script, Konsole, "
                 "Piper, RA, Markdown, bash, zsh, Linux, RAM, CPU."
             ),
         )

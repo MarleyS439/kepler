@@ -93,7 +93,7 @@ class FileSystemSkill(Skill):
                 },
                 "query": {
                     "type": "string",
-                    "description": "Padrão de busca para ação 'search' (ex: '*.java', '*.png').",
+                    "description": "O que buscar na ação 'search': parte do nome (ex: 'termo de aceite') ou padrão (ex: '*.java').",
                 },
             },
             "required": ["action"],
@@ -201,6 +201,17 @@ class FileSystemSkill(Skill):
                 audit_log("filesystem", "read", str(p), f"BLOCKED: {read_reason}")
                 return f"🛡️ Bloqueio de Segurança: A leitura foi impedida ({read_reason})."
 
+            if not p.exists():
+                from skills.document import finder
+                p, problem = finder.locate(raw_path)
+                if problem:
+                    return problem
+                # O arquivo encontrado é outro e passa pela mesma verificação
+                safe_read, read_reason = self._is_safe_read_path(p)
+                if not safe_read:
+                    audit_log("filesystem", "read", str(p), f"BLOCKED: {read_reason}")
+                    return f"🛡️ Bloqueio de Segurança: A leitura foi impedida ({read_reason})."
+
             if p.is_dir():
                 items = sorted([f for f in p.iterdir() if f.is_file()], key=lambda f: f.stat().st_mtime, reverse=True)
                 if not items:
@@ -229,9 +240,9 @@ class FileSystemSkill(Skill):
             if ext == ".pdf":
                 from skills.document.skill import DocumentSkill
                 return DocumentSkill().execute(action="read_pdf", path=str(p))
-            elif ext in [".xlsx", ".xls"]:
+            elif ext in [".xlsx", ".xls", ".docx", ".odt"]:
                 from skills.document.skill import DocumentSkill
-                return DocumentSkill().execute(action="read_excel", path=str(p))
+                return DocumentSkill().execute(action="read_document", path=str(p))
 
             if is_private_path(p) and not confirm_user_action("filesystem:read", f"Ler arquivo privado: {p}"):
                 audit_log("filesystem", "read", str(p), "DENIED_BY_USER")
@@ -258,6 +269,14 @@ class FileSystemSkill(Skill):
         elif action == "search":
             query = kwargs.get("query") or kwargs.get("path") or "*"
             search_dir = p if p.is_dir() else Path.home()
+            if not any(c in query for c in "*?["):
+                # Sem curingas é um nome, talvez incompleto ou mal transcrito
+                from skills.document import finder
+                found = finder.find_files(Path(query).name, None if search_dir == Path.home() else search_dir, extensions=None)
+                found = [m for m in found if self._is_safe_read_path(m)[0]]
+                if found:
+                    return "Arquivos encontrados:\n" + "\n".join(str(m) for m in found[:10])
+                return f"Nenhum arquivo com nome parecido com '{query}' em {search_dir}."
             matches = [m for m in search_dir.rglob(query) if self._is_safe_read_path(m)[0]][:10]
             if not matches:
                 return f"Nenhum arquivo encontrado com o padrão '{query}' em {search_dir}."

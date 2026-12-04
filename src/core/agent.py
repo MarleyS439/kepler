@@ -9,6 +9,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from actions.deterministic_router import handle_deterministic_command
@@ -21,6 +22,7 @@ from core.tool_calls import (
 from memory.active_context import active_context
 from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, fit_history, refresh_system_prompt
+from skills.document import finder
 from skills.guardrails import confirm_user_action, note_user_text
 from skills.registry import registry
 
@@ -55,6 +57,9 @@ def planned_search(query: str, offered: Set[str]) -> Optional[str]:
     match = next((m for m in (pattern.fullmatch(text) for pattern in _SEARCH_RES) if m), None)
     return match["query"].strip() if match else None
 
+
+# Depois de ler o documento, o pedido ainda inclui outra ação
+_THEN_ACT_RE = re.compile(r"\b(?:e|depois) (?:me |entao |ja )?(?:abr|cri|salv|grav|escrev|envi|mand|copi|anot|ger|edit|alter|adicion|avis|pesquis)\w*")
 
 _GEMINI_RE = re.compile(
     r"(?:pergunt|consult|question)\w* (?:isso |isto )?(?:ao|no|pro|para o|o|com o) gemini\b[\s,:]*(?:sobre |se )?(?P<query>.*)",
@@ -110,6 +115,10 @@ class Reply:
 class Agent:
     """Processa um pedido do usuário por vez, mantendo o histórico coerente inclusive em interrupções."""
 
+    def __init__(self) -> None:
+        # Arquivos oferecidos na última resposta, à espera de o usuário dizer qual
+        self._choices: List[Path] = []
+
     def run(self, query: str, output: Optional[AgentOutput] = None) -> Reply:
         """
         Responde ao usuário.
@@ -124,9 +133,16 @@ class Agent:
         note_user_text(query)
         HISTORY.append({"role": "user", "content": query})
         try:
-            if not self._answer_instantly(query, out, reply):
+            choices, self._choices = self._choices, []
+            document = finder.pick(query, choices)
+            if document or not self._answer_instantly(query, out, reply):
+                request = None if document else finder.parse_request(query)
+                if request and (request.only_find or len(request.files) != 1):
+                    self._answer_files(request, out, reply)
+                    reply.seconds = time.monotonic() - started
+                    return reply
                 fit_history()
-                self._converse(query, out, reply, started)
+                self._converse(query, out, reply, started, document or (request.files[0] if request else None))
                 self._escalate(query, out, reply)
                 fast_cache.store_if_safe(query, reply.text, reply.tools)
         except llm.LLMError as exc:
@@ -163,10 +179,32 @@ class Agent:
         HISTORY.append({"role": "assistant", "content": answer})
         return True
 
-    def _converse(self, query: str, out: AgentOutput, reply: Reply, started: float) -> None:
+    def _answer_files(self, request: finder.FileRequest, out: AgentOutput, reply: Reply) -> None:
+        """Mostra os arquivos encontrados, ou pergunta qual deles é, sem passar pelo modelo."""
+        where = f" em {request.folder.name}" if request.folder else ""
+        self._choices = request.files[:finder.MAX_CHOICES]
+        if request.files:
+            extra = len(request.files) - len(self._choices)
+            more = f"\n… e mais {extra}. Diga mais uma palavra do nome para eu filtrar." if extra else ""
+            title = f"Encontrei{where}:" if request.only_find else f"Há mais de um arquivo parecido com \"{request.name}\"{where}. Qual deles?"
+            reply.text = f"{title}\n{finder.describe(self._choices)}{more}"
+        else:
+            reply.text = f"Não achei nenhum arquivo parecido com \"{request.name}\"{where}."
+            self._choices = finder.recent_files(request.folder, 5)
+            if self._choices:
+                reply.text += f" É um destes, os mais recentes?\n{finder.describe(self._choices)}"
+        reply.instant = True
+        out.instant("instantâneo")
+        out.text(reply.text)
+        HISTORY.append({"role": "assistant", "content": reply.text})
+
+    def _converse(self, query: str, out: AgentOutput, reply: Reply, started: float, document: Optional[Path] = None) -> None:
         tools: List[Dict[str, Any]] = []
         question = query
-        if active_context.is_query_related(query):
+        if document:
+            if _THEN_ACT_RE.search(normalize_input(query)):
+                tools = registry.to_ollama_tools(query=query)
+        elif active_context.is_query_related(query):
             # O trecho do documento acompanha só esta pergunta; o histórico guarda o texto curto
             question = (
                 f"{query}\n\n{active_context.get_surgical_context(query)}\n\n"
@@ -182,7 +220,14 @@ class Agent:
         writes = bool(offered & {"filesystem", "clipboard", "document"})
         executed: Set[Tuple[str, str]] = set()
 
-        gemini = _GEMINI_RE.fullmatch(query.strip())
+        if document:
+            # O arquivo já foi encontrado: lê direto, sem gastar uma rodada do modelo para pedir isso
+            args = {"action": "read_document", "path": str(document)}
+            executed.add(("document", json.dumps(args, sort_keys=True, ensure_ascii=False)))
+            HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("document", args)]})
+            self._execute("document", args, out, reply)
+
+        gemini = None if document else _GEMINI_RE.fullmatch(query.strip())
         if gemini and not config.OFFLINE_MODE:
             # "pergunte ao Gemini", sem mais nada, repete a pergunta anterior
             earlier = [m["content"] for m in HISTORY[:turn_start] if m["role"] == "user"]
@@ -193,7 +238,7 @@ class Agent:
                 HISTORY.append({"role": "assistant", "content": reply.text})
                 return
 
-        search = planned_search(query, offered)
+        search = None if document else planned_search(query, offered)
         if search:
             args = {"action": "search", "query": search}
             executed.add(("browser", json.dumps(args, sort_keys=True, ensure_ascii=False)))
@@ -211,7 +256,7 @@ class Agent:
             messages[turn_start]["content"] = question
             if turn_tools:
                 messages.insert(turn_start, {"role": "system", "content": render_tools(turn_tools)})
-            out.thinking("Pensando" if turn == 0 else "Analisando o resultado")
+            out.thinking("Lendo o documento" if document and turn == 0 else "Pensando" if turn == 0 else "Analisando o resultado")
             content, calls = self._generate(messages, turn_tools, out, reply, started, WRITING_TOKENS if writes else 700)
 
             fresh = []

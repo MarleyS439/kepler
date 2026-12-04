@@ -273,6 +273,114 @@ class ContextTest(unittest.TestCase):
             self.assertTrue(self.manager.is_query_related(query), query)
 
 
+class FinderTest(unittest.TestCase):
+    def setUp(self):
+        from skills.document import finder
+        self.finder = finder
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        for name in (
+            "Downloads/TERMO DE ACEITE - GRUPO -8.pdf", "Downloads/termo_de_cooperação.pdf", "Downloads/foto.png", "Downloads/vendas 2025.xlsx",
+            "Documentos/Contrato Aluguel 2023.docx", "Documentos/Contrato Aluguel 2024.docx", "Documentos/Faculdade/RelatórioFinal.odt",
+            "Documentos/.oculto/termo de aceite.pdf",
+        ):
+            (self.home / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.home / name).touch()
+        for target in (patch.object(Path, "home", return_value=self.home), patch.dict("os.environ", {"HOME": str(self.home), "XDG_CONFIG_HOME": ""})):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def names(self, query):
+        request = self.finder.parse_request(query)
+        return None if request is None else sorted(f.name for f in request.files)
+
+    def test_spoken_requests_find_the_file(self):
+        for query in (
+            "analise o documento chamado termo de aceite que está em downloads", "termo de aceite está em downloads",
+            "Analisa o terno de azeite na pasta de Downloads.", "resuma o termo de aceite", "leia o arquivo termo de aceite ponto pdf",
+            "quero que você analise um documento chamado Termo de Aceite, que está em Downloads, e me diga os prazos",
+            "analise em downloads o termo de aceite do grupo oito", "onde está o documento termo de aceite?",
+            # Transcrições reais, com erros no verbo, no nome e na pasta
+            "Analis de documentos chamado Temo de aceite que está em dano dos.", "Analisa também o termo de aceite que está em downloads.",
+        ):
+            self.assertEqual(self.names(query), ["TERMO DE ACEITE - GRUPO -8.pdf"], query)
+        self.assertEqual(self.names("leia o relatório final da pasta faculdade"), ["RelatórioFinal.odt"])
+        self.assertEqual(self.names("analise o contrato de aluguel em documentos"), ["Contrato Aluguel 2023.docx", "Contrato Aluguel 2024.docx"])
+        self.assertEqual(self.names("analise o documento receita de bolo que está em downloads"), [])
+
+    def test_other_requests_are_left_alone(self):
+        for query in (
+            "resuma o documento", "analise o arquivo", "resuma o documento que está em downloads", "analise a situação do Brasil",
+            "explique o que é recursão", "procure um restaurante", "analise a imagem que está em downloads", "leia ~/Downloads/a.pdf",
+            "analise o documento quanto aos prazos", "o que está em downloads?", "oi", "",
+        ):
+            self.assertIsNone(self.names(query), query)
+
+    def test_model_paths_are_corrected(self):
+        target = self.home / "Downloads/TERMO DE ACEITE - GRUPO -8.pdf"
+        for raw in ("~/Downloads/termo de aceite", "~/downloads/termo_de_aceite.docx", "Downloads/termo de aceite.pdf", "termo de aceite", str(target)):
+            self.assertEqual(self.finder.locate(raw), (target, ""), raw)
+        self.assertIn("mais de um", self.finder.locate("~/Documentos/contrato aluguel")[1])
+        self.assertIn("não encontrei", self.finder.locate("~/Downloads/receita de bolo.pdf")[1])
+        # Pastas ocultas não são vasculhadas
+        self.assertNotEqual(self.finder.locate("~/Documentos/.oculto/termo")[1], "")
+
+    def test_choice_among_files(self):
+        files = [Path("Contrato Aluguel 2023.docx"), Path("Contrato Aluguel 2024.docx"), Path("Termo de aceite.pdf")]
+        for answer, index in (("o segundo", 1), ("2", 1), ("o último", 2), ("o primeiro deles", 0), ("termo de aceite", 2), ("número três", 2), ("o de 2024", 1)):
+            self.assertEqual(self.finder.pick(answer, files), files[index], answer)
+        for answer in ("9", "que horas são?", "contrato", "deixa pra lá"):
+            self.assertIsNone(self.finder.pick(answer, files), answer)
+
+    def test_editing_never_changes_a_similar_sheet(self):
+        from skills.document.skill import DocumentSkill
+        self.assertEqual(DocumentSkill._existing_sheet("~/Downloads/vendas.xlsx"), self.home / "Downloads/vendas.xlsx")
+        self.assertEqual(DocumentSkill._existing_sheet("~/downloads/Vendas_2025.xlsx"), self.home / "Downloads/vendas 2025.xlsx")
+
+    def test_word_documents_are_read(self):
+        import zipfile
+        from skills.document import skill
+        for name, member, xml in (
+            ("a.docx", "word/document.xml", '<w:d xmlns:w="w"><w:p><w:r><w:t>Prazo: </w:t></w:r><w:r><w:t>30 dias</w:t></w:r></w:p></w:d>'),
+            ("b.odt", "content.xml", '<o xmlns:t="t"><t:p>Prazo: <t:span>30</t:span> dias</t:p></o>'),
+        ):
+            with zipfile.ZipFile(self.home / name, "w") as package:
+                package.writestr(member, xml)
+            with patch("memory.active_context.active_context.set_active_document"):
+                self.assertIn("Prazo: 30 dias", skill.DocumentSkill().execute(action="read_document", path=str(self.home / name)))
+
+    def test_agent_reads_the_file_without_asking_the_model(self):
+        from core.agent import finder
+        memory.reset_history()
+        self.addCleanup(memory.reset_history)
+        agent, model = Agent(), FakeModel("O prazo é 30 dias.", "É o de 2024.")
+        with patch("core.agent.llm.stream_chat", model), patch.object(registry, "execute", return_value="texto") as execute:
+            reply = agent.run("analise o termo de aceite que está em downloads", Recorder())
+            self.assertEqual(reply.text, "O prazo é 30 dias.")
+            execute.assert_called_once_with("document", action="read_document", path=str(self.home / "Downloads/TERMO DE ACEITE - GRUPO -8.pdf"))
+            self.assertEqual(len(model.requests), 1)
+
+            question = agent.run("analise o contrato de aluguel em documentos", Recorder())
+            self.assertIn("Qual deles?", question.text)
+            chosen = agent._choices[1]
+            self.assertEqual(len(model.requests), 1)
+            agent.run("o segundo", Recorder())
+            execute.assert_called_with("document", action="read_document", path=str(chosen))
+            self.assertEqual(agent._choices, [])
+
+
+class LoadingTest(unittest.TestCase):
+    def test_loading_is_reported_only_while_it_happens(self):
+        with patch.object(llm, "_ready_until", 0.0), patch.object(llm, "_ready_setup", ()):
+            self.assertTrue(llm.is_loading())
+            llm._mark_ready(llm._setup())
+            self.assertFalse(llm.is_loading())
+            # Trocar o modelo ou o número de núcleos faz o Ollama carregar de novo
+            with patch.object(config, "NUM_THREAD", config.NUM_THREAD + 1):
+                self.assertTrue(llm.is_loading())
+
+
 class CacheTest(unittest.TestCase):
     def test_only_read_only_lookups_are_cached(self):
         cache = FastTTLCache()
