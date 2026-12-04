@@ -99,7 +99,7 @@ Digite `/` para abrir o menu de comandos. `/ajuda` mostra a lista completa.
 | `/doc [limpar]` | Mostra ou fecha o documento ativo |
 | `/status` | CPU, RAM, disco, contexto usado, modelo e Ollama |
 | `/skills` | O que o Jarvis sabe fazer |
-| `/compact` `/limpar` | Resume ou zera a conversa |
+| `/compact` `/limpar` | Resume com o modelo ou zera a conversa. Quando ela fica longa, as partes antigas são encurtadas sozinhas, sem usar o modelo |
 
 | Tecla | O que faz |
 | :--- | :--- |

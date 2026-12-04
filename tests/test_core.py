@@ -302,6 +302,29 @@ class HistoryTest(unittest.TestCase):
         self.assertTrue(HISTORY[1]["content"].startswith(memory.DIGEST_PREFIX))
         self.assertEqual(HISTORY[2]["role"], "user")
 
+    def test_removed_turns_leave_the_question_and_the_answer(self):
+        with patch("core.llm.complete") as complete:
+            for i in range(60):
+                HISTORY.extend([
+                    {"role": "user", "content": f"pergunta {i}"},
+                    {"role": "assistant", "content": "", "tool_calls": [("terminal", {})]},
+                    {"role": "tool", "content": "saída bruta " * 100},
+                    {"role": "assistant", "content": f"decisão {i}\n" + "detalhe " * 200},
+                ])
+                memory.fit_history()
+                self.assertLessEqual(memory.get_history_token_estimate(), memory.HISTORY_BUDGET)
+        complete.assert_not_called()
+        digests = [m["content"] for m in HISTORY if m["content"].startswith(memory.DIGEST_PREFIX)]
+        self.assertEqual(len(digests), 1)
+        lines = digests[0].splitlines()[1:]
+        # O registro vai até o último turno removido, sem falhas, e descarta os assuntos mais velhos
+        kept = int(HISTORY[2]["content"].split()[1])
+        self.assertEqual([line.split(" → ")[0] for line in lines], [f"- pergunta {i}" for i in range(kept - len(lines), kept)])
+        self.assertIn(f"→ decisão {kept - 1} detalhe", lines[-1])
+        self.assertTrue(lines[-1].endswith("detalhe…"))
+        self.assertNotIn("saída bruta", digests[0])
+        self.assertLessEqual(sum(map(len, lines)), memory.DIGEST_CHARS)
+
     def test_offline_toggle_keeps_the_conversation(self):
         HISTORY.append({"role": "user", "content": "oi"})
         with patch.object(config, "OFFLINE_MODE", False):
