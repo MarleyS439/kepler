@@ -214,8 +214,9 @@ class GeminiSkill(Skill):
         # Lança Chromium
         gemini_url = "https://gemini.google.com/app"
         try:
-            if shutil.which("chromium"):
-                cmd = ["chromium", f"--app={gemini_url}"]
+            browser = headless.find_chromium()
+            if browser:
+                cmd = [browser, f"--app={gemini_url}"]
                 subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
                 subprocess.Popen(["xdg-open", gemini_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

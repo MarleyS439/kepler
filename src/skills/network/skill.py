@@ -1,5 +1,5 @@
 """
-Skill de Diagnóstico de Rede e Conectividade para Linux (Arch/CachyOS).
+Skill de Diagnóstico de Rede e Conectividade para Linux.
 
 Permite consultar endereços IP (local e público), medir latência em tempo real (ping)
 e verificar a rede Wi-Fi conectada através de utilitários nativos (ip, ping, nmcli).

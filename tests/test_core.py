@@ -314,11 +314,43 @@ class HistoryTest(unittest.TestCase):
 class SkillFixesTest(unittest.TestCase):
     def test_volume_uses_wpctl_syntax(self):
         from skills.terminal.skill import TerminalSkill
-        with patch("skills.terminal.skill.subprocess.run", return_value=MagicMock(stdout="Volume: 0.60")) as run:
+        with patch("skills.terminal.skill.subprocess.run", return_value=MagicMock(stdout="Volume: 0.60")) as run, \
+             patch("skills.terminal.skill.shutil.which", return_value="wpctl"):
             self.assertEqual(TerminalSkill().execute(action="volume", volume_param="+10%"), "Volume em 60%.")
             self.assertIn("10%+", [arg for c in run.call_args_list for arg in c.args[0]])
             TerminalSkill().execute(action="volume", volume_param="mute")
             self.assertIn(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1"], [c.args[0] for c in run.call_args_list])
+
+    def test_volume_without_wireplumber(self):
+        from skills.terminal.skill import TerminalSkill
+        state = {"level": "95", "mute": "no"}
+
+        def pactl(command, **_):
+            action, value = command[1], command[-1]
+            if action == "set-sink-volume":
+                state["level"] = str(int(state["level"]) + int(value[1:-1])) if value[0] == "+" else value[:-1]
+            elif action == "set-sink-mute":
+                state["mute"] = {"1": "yes", "0": "no"}[value]
+            return MagicMock(stdout=f"Mute: {state['mute']}" if action == "get-sink-mute" else f"front-left: 1 / {state['level']}% /")
+
+        with patch("skills.terminal.skill.subprocess.run", side_effect=pactl), \
+             patch("skills.terminal.skill.shutil.which", return_value=None):
+            self.assertEqual(TerminalSkill().execute(action="volume", volume_param="+10%"), "Volume em 100%.")
+            self.assertEqual(TerminalSkill().execute(action="volume", volume_param="mute"), "Som no mudo (volume em 100%).")
+
+    def test_screenshot_uses_the_tool_of_each_desktop(self):
+        from skills.desktop.skill import DesktopSkill
+
+        def capture(command, **_):
+            if command[0] == "grim":
+                Path(command[-1]).write_bytes(b"png")
+            return MagicMock(returncode=1)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {"WAYLAND_DISPLAY": "wayland-0"}), \
+             patch("skills.desktop.skill.subprocess.run", side_effect=capture) as run, \
+             patch("skills.desktop.skill.shutil.which", side_effect=lambda name: name if name != "spectacle" else None):
+            self.assertTrue(DesktopSkill()._capture_all(Path(tmp) / "a.png"))
+        self.assertEqual(run.call_args.args[0][0], "grim")
 
     def test_exec_asks_unless_read_only(self):
         from skills.terminal.skill import TerminalSkill

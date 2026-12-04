@@ -37,13 +37,19 @@ class GeminiPageError(Exception):
     """A página não respondeu como esperado; a mensagem pode ser mostrada ao usuário."""
 
 
+def find_chromium() -> Optional[str]:
+    """Navegador baseado no Chromium; o nome do binário muda conforme a distribuição."""
+    names = ("chromium", "chromium-browser", "google-chrome-stable", "google-chrome", "brave-browser", "brave", "microsoft-edge")
+    return next(filter(None, map(shutil.which, names)), None)
+
+
 class _Browser:
     """Chromium headless com uma aba."""
 
     def __init__(self) -> None:
-        binary = shutil.which("chromium") or shutil.which("google-chrome-stable") or shutil.which("google-chrome")
+        binary = find_chromium()
         if not binary:
-            raise GeminiPageError("O Chromium não está instalado.")
+            raise GeminiPageError("Preciso do Chromium ou do Google Chrome, e nenhum está instalado.")
         PROFILE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
         child_in, self._out = os.pipe()
         self._in, child_out = os.pipe()

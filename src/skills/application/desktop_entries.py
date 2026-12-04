@@ -15,6 +15,10 @@ from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional
 
 from actions.intent_router import normalize_input
+from config import config
+
+# Abre um comando no terminal que o usuário tiver instalado
+_OPEN_TERMINAL = config.BASE_DIR / "scripts" / "open-terminal.sh"
 
 
 class DesktopApp(NamedTuple):
@@ -51,7 +55,7 @@ def installed_apps() -> Dict[str, DesktopApp]:
             if not command:
                 continue
             if entry.get("Terminal", "").lower() == "true":
-                command = ["konsole", "-e", *command]
+                command = [str(_OPEN_TERMINAL), *command]
             app = DesktopApp(entry.get("Name[pt_BR]") or entry.get("Name") or file.stem, command)
             for alias in (entry.get("Name"), entry.get("Name[pt_BR]"), file.stem, Path(command[0]).name):
                 if alias:

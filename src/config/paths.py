@@ -5,7 +5,7 @@ Padroniza todos os caminhos onde dados, arquivos temporários, rascunhos,
 capturas de tela, notas e bases de conhecimento são salvos:
   ~/.voice_assistant/
   ├── scratch/       -> Rascunhos rápidos, caches efêmeros e active_document.json
-  ├── screenshots/   -> Capturas de tela (KDE Spectacle / multi-monitores)
+  ├── screenshots/   -> Capturas de tela
   ├── notes.txt      -> Lembretes e notas rápidas do usuário
   └── knowledge.json -> Base vetorial/léxica RAG de matérias e estudos
 """

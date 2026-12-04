@@ -8,6 +8,7 @@ player de áudio, além dos system prompts (Online e Offline).
 
 import json
 import os
+import platform
 import re
 import shutil
 from datetime import date
@@ -353,6 +354,16 @@ TOOL_BRIEFS: Dict[str, str] = {
 }
 
 
+def _distro() -> str:
+    """Nome da distribuição, para o modelo sugerir os comandos certos."""
+    try:
+        return platform.freedesktop_os_release()["NAME"]
+    except (OSError, KeyError):
+        return "Linux"
+
+
+DISTRO: str = _distro()
+
 _WEEKDAYS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
 
 
@@ -365,7 +376,7 @@ def build_system_prompt(is_offline: bool = False) -> str:
     """
     today = date.today()
     prompt = (
-        f"Você é {ASSISTANT_NAME}, assistente pessoal no Linux (CachyOS/Arch) do usuário. "
+        f"Você é {ASSISTANT_NAME}, assistente pessoal no computador ({DISTRO}) do usuário. "
         "Responda em português do Brasil, como um colega técnico sênior: direto, natural e conciso.\n"
         f"Hoje é {_WEEKDAYS[today.weekday()]}, {today.strftime('%d/%m/%Y')}.\n\n"
         "REGRAS:\n"

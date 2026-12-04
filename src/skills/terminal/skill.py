@@ -9,10 +9,11 @@ com blocklist de comandos destrutivos (sudo, rm -rf, mkfs, dd, fork bombs, etc.)
 import os
 import re
 import shlex
+import shutil
 import subprocess
 from datetime import datetime
 from pathlib import Path
-from typing import Any, List, Tuple
+from typing import Any, List, Optional, Tuple
 import psutil
 from skills.base import Skill
 from skills.guardrails import SENSITIVE_RE, audit_log, confirm_user_action, is_private_path
@@ -98,7 +99,7 @@ class TerminalSkill(Skill):
             str: Resumo funcional para diagnóstico, processos, serviços systemd, telemetria e volume.
         """
         return (
-            "Diagnostica o computador no Linux (Arch/CachyOS): verifica uso de RAM, CPU, disco e bateria ('status'), "
+            "Diagnostica o computador no Linux: verifica uso de RAM, CPU, disco e bateria ('status'), "
             "faz diagnóstico completo ('diagnose'), lista os processos que mais consomem memória e CPU ('processes'), "
             "verifica o estado de serviços do sistema como mariadb, docker, ollama ('service') via systemctl, "
             "consulta data/hora ('datetime') e ajusta volume de áudio ('volume')."
@@ -196,7 +197,7 @@ class TerminalSkill(Skill):
                 return "Erro: Especifique o nome do serviço a ser verificado (ex: 'mariadb', 'docker', 'ollama')."
 
             try:
-                # Verifica status oficial via systemd no Arch/CachyOS
+                # Verifica status oficial via systemd
                 check_active = subprocess.run(["systemctl", "is-active", svc], capture_output=True, text=True)
                 is_active = check_active.stdout.strip()
 
@@ -221,7 +222,7 @@ class TerminalSkill(Skill):
             boot_time = datetime.fromtimestamp(psutil.boot_time()).strftime("%d/%m/%Y às %H:%M:%S")
 
             lines = [
-                "🩺 Diagnóstico Geral do Computador (CachyOS/Linux):",
+                "🩺 Diagnóstico Geral do Computador:",
                 f"• Processador (CPU): {cpu:.1f}% de uso em 8 threads",
                 f"• Memória RAM: {mem.used / (1024**3):.1f} GB usados de {mem.total / (1024**3):.1f} GB ({mem.percent}%) [Disponível: {mem.available / (1024**3):.1f} GB]",
                 f"• Memória Swap: {swap.used / (1024**3):.1f} GB de {swap.total / (1024**3):.1f} GB ({swap.percent}%)",
@@ -361,11 +362,15 @@ class TerminalSkill(Skill):
         return any(is_private_path(Path(piece)) for piece in {arg, *re.split(r"[=:]", arg)} if piece)
 
     def _volume(self, param: str) -> str:
-        """Ajusta ou consulta o volume pelo WirePlumber: '+10%', '-10%', '50%', 'mute', 'unmute' ou 'toggle'."""
+        """Ajusta ou consulta o volume pelo WirePlumber ou, sem ele, pelo PulseAudio: '+10%', '-10%', '50%', 'mute', 'unmute' ou 'toggle'."""
         sink = "@DEFAULT_AUDIO_SINK@"
         param = param.strip().lower().replace(" ", "")
         mute = {"mute": "1", "unmute": "0", "toggle": "toggle"}.get(param)
         level = re.fullmatch(r"([+-]?)(\d{1,3})%?([+-]?)", param)
+        if param and not mute and not level:
+            return f"Erro: volume '{param}' inválido. Use '50%', '+10%', '-10%', 'mute' ou 'unmute'."
+        if not shutil.which("wpctl"):
+            return self._volume_pulse(mute, f"{level[1] or level[3]}{min(100, int(level[2]))}%" if level else "")
         try:
             if mute:
                 subprocess.run(["wpctl", "set-mute", sink, mute], check=True, capture_output=True, timeout=3)
@@ -374,8 +379,6 @@ class TerminalSkill(Skill):
                 value = f"{min(100, int(level[2]))}%{level[1] or level[3]}"
                 subprocess.run(["wpctl", "set-mute", sink, "0"], capture_output=True, timeout=3)
                 subprocess.run(["wpctl", "set-volume", "-l", "1.0", sink, value], check=True, capture_output=True, timeout=3)
-            elif param:
-                return f"Erro: volume '{param}' inválido. Use '50%', '+10%', '-10%', 'mute' ou 'unmute'."
             out = subprocess.run(["wpctl", "get-volume", sink], check=True, capture_output=True, text=True, timeout=3).stdout
         except (OSError, subprocess.SubprocessError) as e:
             return f"Erro: não foi possível acessar o volume ({e})."
@@ -383,6 +386,34 @@ class TerminalSkill(Skill):
         current = re.search(r"(\d+\.\d+)", out)
         percent = round(float(current[1]) * 100) if current else 0
         return f"Som no mudo (volume em {percent}%)." if "MUTED" in out else f"Volume em {percent}%."
+
+    @staticmethod
+    def _volume_pulse(mute: Optional[str], level: str) -> str:
+        """Volume em sistemas sem o WirePlumber (Ubuntu 22.04, Debian 11...)."""
+
+        def pactl(*args: str) -> str:
+            return subprocess.run(
+                ["pactl", args[0], "@DEFAULT_SINK@", *args[1:]], check=True, capture_output=True, text=True, timeout=3,
+                env={**os.environ, "LC_ALL": "C"},
+            ).stdout
+
+        def current() -> int:
+            match = re.search(r"(\d+)%", pactl("get-sink-volume"))
+            return int(match[1]) if match else 0
+
+        try:
+            if mute:
+                pactl("set-sink-mute", mute)
+            elif level:
+                pactl("set-sink-mute", "0")
+                pactl("set-sink-volume", level)
+                # Diferente do wpctl, o pactl deixa passar de 100% e distorcer o som
+                if current() > 100:
+                    pactl("set-sink-volume", "100%")
+            percent, muted = current(), "yes" in pactl("get-sink-mute")
+        except (OSError, subprocess.SubprocessError) as e:
+            return f"Erro: não foi possível acessar o volume ({e})."
+        return f"Som no mudo (volume em {percent}%)." if muted else f"Volume em {percent}%."
 
     def _confirm_destructive_command(self, cmd: str) -> bool:
         """

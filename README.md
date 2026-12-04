@@ -1,10 +1,37 @@
 # 🎙️ Assistente Local Inteligente (Ollama + Whisper + Piper)
 
-Assistente de inteligência artificial executado 100% localmente no terminal Linux (CachyOS/Arch/Wayland) com onda da voz em uma linha, síntese de voz natural neural via **Piper TTS**, transcrição via **Faster-Whisper**, suporte a múltiplos monitores via **KDE Spectacle**, visão computacional e OCR efêmero via **Tesseract / Moondream**, isolamento de rede (**Modo Offline**) e gerenciamento de contexto ativo de documentos.
+Assistente de inteligência artificial executado 100% localmente no terminal Linux com onda da voz em uma linha, síntese de voz natural neural via **Piper TTS**, transcrição via **Faster-Whisper**, suporte a múltiplos monitores no KDE, visão computacional e OCR efêmero via **Tesseract / Moondream**, isolamento de rede (**Modo Offline**) e gerenciamento de contexto ativo de documentos.
 
 ---
 
+## 📦 Instalação
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MarleyS439/voice-assistant/master/install.sh | bash
+```
+
+Ou, com o projeto já baixado, `./install.sh`. O instalador mostra o que vai fazer e pede confirmação. Depois, abra com `jarvis` ou pelo menu de aplicativos.
+
+| Opção | O que faz |
+| :--- | :--- |
+| `--text` | Instala só o modo texto, sem voz nem microfone |
+| `--model nome` | Escolhe o modelo do Ollama. O padrão depende da sua RAM |
+| `--no-model` | Não instala o Ollama nem baixa o modelo |
+| `--dir pasta` | Muda a pasta de instalação (padrão: `~/.local/share/voice-assistant`) |
+| `--dry-run` | Só mostra o que seria feito |
+| `--yes` | Não pede confirmação |
+
+Com `curl`, as opções vão no fim: `... | bash -s -- --text`.
+
+* **Sistemas previstos:** Debian, Ubuntu, Fedora, openSUSE, Arch, Void e derivados, em x86_64 ou ARM de 64 bits. Por enquanto, o uso real foi só no CachyOS. Alpine e NixOS não servem: use um distrobox.
+* **Espaço:** cerca de 1,5 GB para o assistente e até 6 GB para o Ollama com o modelo.
+* **Atualizar:** execute o instalador de novo. Suas conversas e preferências são mantidas.
+* **Remover:** `~/.local/share/voice-assistant/uninstall.sh`. Seus dados só são apagados se você confirmar.
+* **Fora do KDE:** a captura de tela pega sempre a tela inteira e usa o programa do seu ambiente (`gnome-screenshot`, `grim`, `xfce4-screenshooter` ou `scrot`).
+
 ## 🚀 Como Executar
+
+Instalado, use `jarvis` no lugar de `./run.sh` nos exemplos abaixo.
 
 ### 1. No terminal atual:
 * **Modo padrão (falar e ouvir):**
@@ -35,7 +62,7 @@ Assistente de inteligência artificial executado 100% localmente no terminal Lin
   ./run.sh --offline-mode hibrido   # Teclado + respostas faladas
   ```
 
-### 2. Em uma janela dedicada no Konsole:
+### 2. Em uma janela própria:
 ```bash
 ~/Projetos/voice-assistant/start_terminal.sh
 # Suporta também os mesmos parâmetros, ex:
@@ -116,7 +143,7 @@ Com `/gemini auto` ou `/gemini perguntar`, uma resposta do tipo "não sei" encam
 | :--- | :---: | :--- | :--- |
 | **`gemini`** | 🌐 Nuvem | Consultor avançado Google Gemini para respostas objetivas, rápidas e factuais quando o modelo local não souber determinar, via API direta ou abertura visual no Chromium com prompt no clipboard | *"Pergunte ao Gemini como funciona X"*, *"Consulte o Gemini sobre a arquitetura do kernel"* |
 | **`document`** | 🔒 Local | Lê PDFs (`.pdf`), lê e edita planilhas Excel (`.xlsx`, `.csv`) e mantém os fatos do documento ativos na sessão para perguntas de acompanhamento | *"Leia o PDF termo.pdf"*, *"Quem assinou o contrato?"* |
-| **`desktop`** | 🔒 Local | Controle de desktop Wayland (KDE Spectacle), multi-monitores (Monitor 1, 2, Atual ou Todos), análise de tela visual via OCR/VLM, bloqueio de sessão e suspensão | *"Tire um print do monitor 1"*, *"O que tem na minha tela?"*, *"Bloqueie a tela"* |
+| **`desktop`** | 🔒 Local | Captura de tela, com escolha do monitor no KDE (Monitor 1, 2, Atual ou Todos), análise de tela visual via OCR/VLM, bloqueio de sessão e suspensão | *"Tire um print do monitor 1"*, *"O que tem na minha tela?"*, *"Bloqueie a tela"* |
 | **`docker`** | 🔒 Local | Gerenciamento e monitoramento de containers Docker locais (`ps`, `stats`, `start`, `stop`, `restart`) | *"Quais containers estão rodando?"*, *"Como está o consumo de RAM dos containers?"* |
 | **`ports`** | 🔒 Local | Mapeamento de portas e sockets de rede via `ss` e `lsof` (portas em escuta, identificação de processos/PIDs ouvintes e conexões ativas) | *"Quem está usando a porta 11434?"*, *"Quais portas estão abertas no PC?"* |
 | **`vision`** | 🔒 Local | Interpretação e OCR de imagens locais (`.png`, `.jpg`, `.webp`) com Tesseract e modelo VLM efêmero (Moondream) com descarregamento imediato de VRAM | *"Analise o print erro.png"*, *"O que cada imagem nesta pasta mostra?"* |
@@ -143,7 +170,7 @@ Todos os dados gerados, notas e arquivos de cache são centralizados e padroniza
 ```
 ~/.voice_assistant/
 ├── scratch/          # Rascunhos rápidos, caches efêmeros e active_document.json
-├── screenshots/      # Capturas de tela (KDE Spectacle com suporte a multi-monitores)
+├── screenshots/      # Capturas de tela
 ├── conversas/        # Conversas exportadas com /salvar
 ├── settings.json     # Tema e modelo escolhidos
 ├── input_history     # Histórico do que foi digitado (somente você pode ler)

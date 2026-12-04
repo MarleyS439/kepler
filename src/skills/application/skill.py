@@ -71,7 +71,7 @@ class ApplicationsSkill(Skill):
         "konsole", "bash", "zsh",
     }
 
-    # Mapeamento de apelidos comuns para os binários reais no CachyOS/Arch
+    # Mapeamento de apelidos comuns para os programas do KDE; sem eles, a busca usa o nome no menu do sistema
     APP_MAP: Dict[str, str] = {
         "navegador": "firefox",
         "browser": "firefox",

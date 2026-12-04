@@ -1,7 +1,7 @@
 """
-Skill de Controle de Desktop e Sessão Wayland (KDE Spectacle, Sessão e Energia).
+Skill de Controle de Desktop e Sessão Wayland (Captura, Sessão e Energia).
 
-Permite ao assistente capturar prints de tela em segundo plano via Spectacle
+Permite ao assistente capturar prints de tela em segundo plano,
 com suporte a seleção individual de monitores (Monitor 1, Monitor 2, Atual ou Todos),
 analisar o conteúdo visualmente via OCR/Vision, bloquear a tela via loginctl
 e suspender o computador quando solicitado pelo usuário.
@@ -176,14 +176,39 @@ class DesktopSkill(Skill):
 
         return "\n".join(lines)
 
+    # Captura da tela inteira em cada ambiente gráfico; o arquivo de destino vai no fim
+    _CAPTURE_COMMANDS = (
+        ("spectacle", "-b", "-n", "-f", "-o"),
+        ("gnome-screenshot", "-f"),
+        ("xfce4-screenshooter", "-f", "-s"),
+        ("grim",),
+    )
+    # No Wayland estes só enxergariam uma tela preta
+    _CAPTURE_COMMANDS_X11 = (("scrot",), ("maim",), ("import", "-window", "root"))
+    _NO_CAPTURE = (
+        "Erro: não consegui capturar a tela. Instale o programa do seu ambiente: spectacle (KDE), gnome-screenshot (GNOME), "
+        "xfce4-screenshooter (Xfce), grim (Sway e Hyprland) ou scrot (X11)."
+    )
+
+    def _capture_all(self, path: Path) -> bool:
+        """Salva a tela inteira com o primeiro programa instalado que funcionar."""
+        commands = self._CAPTURE_COMMANDS + (() if os.getenv("WAYLAND_DISPLAY") else self._CAPTURE_COMMANDS_X11)
+        for command in commands:
+            if not shutil.which(command[0]):
+                continue
+            try:
+                subprocess.run([*command, str(path)], capture_output=True, timeout=8)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if path.exists() and path.stat().st_size:
+                return True
+        return False
+
     def _take_screenshot(self, monitor: str = "", prompt: str = "", analyze: bool = False) -> str:
         """
-        Captura a tela em segundo plano via Spectacle (KDE) com suporte a monitor 1, 2 ou todos.
+        Captura a tela em segundo plano com suporte a monitor 1, 2 ou todos (fora do KDE, sempre a tela inteira).
         Se analyze=True ou prompt presente, envia o print específico para o pipeline de visão.
         """
-        if not shutil.which("spectacle"):
-            return "Erro: Utilitário de captura 'spectacle' não encontrado no sistema."
-
         SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
         SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -229,23 +254,19 @@ class DesktopSkill(Skill):
         # Execução da captura
         try:
             if target_mode == "current":
-                cmd = ["spectacle", "-b", "-n", "-m", "-o", str(final_path)]
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-                if res.returncode != 0 or not final_path.exists():
-                    # Fallback para fullscreen se -m falhar
-                    cmd_full = ["spectacle", "-b", "-n", "-f", "-o", str(final_path)]
-                    subprocess.run(cmd_full, capture_output=True, text=True, timeout=8)
+                if shutil.which("spectacle"):
+                    cmd = ["spectacle", "-b", "-n", "-m", "-o", str(final_path)]
+                    subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+                if not final_path.exists():
+                    self._capture_all(final_path)
 
             elif target_mode == "fullscreen":
-                cmd = ["spectacle", "-b", "-n", "-f", "-o", str(final_path)]
-                subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+                self._capture_all(final_path)
 
             elif target_mode == "crop" and crop_box:
                 temp_full = SCRATCH_DIR / f"temp_full_{now_str}.png"
-                cmd = ["spectacle", "-b", "-n", "-f", "-o", str(temp_full)]
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-                if res.returncode != 0 or not temp_full.exists():
-                    return f"Erro ao capturar tela com Spectacle: {res.stderr.strip()}"
+                if not self._capture_all(temp_full):
+                    return self._NO_CAPTURE
 
                 im = Image.open(temp_full)
                 cropped = im.crop(crop_box)
@@ -259,7 +280,7 @@ class DesktopSkill(Skill):
             return f"Falha na captura de tela: {e}"
 
         if not final_path.exists() or final_path.stat().st_size == 0:
-            return "Erro: O arquivo de captura de tela não foi gerado com sucesso."
+            return self._NO_CAPTURE
 
         # Se não for para analisar, confirma o salvamento
         if not analyze and not prompt:

@@ -121,7 +121,7 @@ def transcribe(audio: np.ndarray) -> str:
             without_timestamps=True,
             condition_on_previous_text=False,
             initial_prompt=(
-                f"{config.ASSISTANT_NAME}, Jarvis, CachyOS, Arch Linux, Ollama, Python, PDF, Excel, terminal, script, Konsole, "
+                f"{config.ASSISTANT_NAME}, Jarvis, {config.DISTRO}, Ollama, Python, PDF, Excel, terminal, script, Konsole, "
                 "Piper, RA, Markdown, bash, zsh, Linux, RAM, CPU."
             ),
         )
