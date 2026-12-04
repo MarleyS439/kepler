@@ -78,6 +78,14 @@ class RobustIntentRouter:
             ],
             "weight": 3,
         },
+        "news": {
+            "keywords": {"noticia", "noticias", "manchete", "manchetes", "noticiario", "jornal", "g1"},
+            "patterns": [
+                re.compile(r"\b(?:site|portal|pagina) de noticias?\b"),
+                re.compile(r"\bo que (?:esta |ta )?acontec\w+ (?:hoje|no (?:mundo|brasil|pais))\b"),
+            ],
+            "weight": 5,
+        },
         "weather": {
             "keywords": {
                 "clima", "previsao", "temperatura", "graus", "celsius",
@@ -175,7 +183,7 @@ class RobustIntentRouter:
             "keywords": {
                 "pesquise", "pesquisar", "pesquisando", "pesquisa", "busque", "buscar", "buscando", "busca",
                 "procure", "procurar", "procurando", "google", "bing", "duckduckgo", "internet",
-                "web", "online", "site", "pagina", "link", "url", "noticia", "noticias",
+                "web", "online", "site", "pagina", "link", "url",
                 "preco", "precos", "quanto custa",
                 "receita", "artigo", "wikipedia", "cotacao", "dolar", "euro", "bitcoin", "placar", "lancamento", "abra o site",
                 "abrir site", "abra no navegador", "abrir no navegador"
@@ -183,8 +191,8 @@ class RobustIntentRouter:
             "patterns": [
                 re.compile(r"\b(pesquis(e|ar|ando)|busc(ar|ando|que)|procur(e|ar|ando))\b"),
                 re.compile(r"\b(na\s+internet|pela\s+internet|na\s+web|no\s+google|no\s+bing)\b"),
-                re.compile(r"\b(noticias\s+de\s+hoje|ultimas\s+noticias|preco\s+de|quem\s+foi|quem\s+e)\s+[a-z]+"),
-                re.compile(r"\b(abra|abrir)\s+(o\s+)?(site|link|pagina|resultado|noticia)\s+(no\s+navegador|no\s+browser)?\b"),
+                re.compile(r"\b(preco\s+de|quem\s+foi|quem\s+e)\s+[a-z]+"),
+                re.compile(r"\b(abra|abrir)\s+(o\s+)?(site|link|pagina|resultado)\s+(no\s+navegador|no\s+browser)?\b"),
                 re.compile(r"\b(abra|abre|abrir)\s+(o\s+)?\w+\s+(resultado|link|site)\b"),
                 re.compile(r"https?:\/\/[a-z0-9_\-\.]+"),
             ],
@@ -327,6 +335,7 @@ class RobustIntentRouter:
     # Perfis semânticos para desempate BM25 leve quando keywords/regex não batem diretamente
     SKILL_PROFILES: Dict[str, str] = {
         "maps": "mapa maps endereco rota trajeto distancia perto proximo localizacao lugar chegar rua avenida bairro",
+        "news": "noticia noticias manchete jornal acontecendo acontecimentos imprensa materia reportagem",
         "weather": "clima tempo previsao temperatura chuva sol calor frio umidade vento cidade",
         "terminal": "ram memoria swap cpu processador disco ssd espaco livre bateria volume som audio sistema servico systemd horas data uptime",
         "application": "abrir fechar iniciar encerrar matar aplicativo programa software navegador editor terminal",
@@ -335,7 +344,7 @@ class RobustIntentRouter:
         "vision": "imagem foto print screenshot captura tela ocr figura png jpg webp descrever analisar",
         "memory": "lembrete lembrar anotar nota guardar recado",
         "nextcloud": "nextcloud tarefa pendencia agenda calendario evento compromisso reuniao marcar agendar",
-        "browser": "pesquisar buscar procurar internet web site pagina link url noticia preco wikipedia como fazer",
+        "browser": "pesquisar buscar procurar internet web site pagina link url preco wikipedia como fazer",
         "timer": "timer temporizador alarme cronometro pomodoro contar regressivo avisar",
         "network": "ip rede wifi internet ping latencia dns conexao roteador cabo offline online",
         "clipboard": "clipboard copiar colar area de transferencia texto copiado",

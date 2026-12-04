@@ -123,6 +123,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | **Informação** | | |
 | `browser` 🌐 | Pesquisa na web, lê páginas e abre resultados no navegador | *"Pesquise as novidades do Linux 7"* |
 | `maps` 🌐 | Onde você está, lugares por perto, endereços e rotas; abre no Google Maps | *"Como chegar no MASP?"* |
+| `news` 🌐 | Últimas notícias, por assunto, tema ou site; conta mais sobre uma delas e abre sites de notícia | *"Quais são as últimas notícias?"*, *"Fala mais sobre a segunda"*, *"Abre o G1"* |
 | `weather` 🌐 | Clima atual e previsão dos próximos dias | *"Como está o tempo em Curitiba?"* |
 | `gemini` 🌐 | Consulta o Google Gemini quando você pede ou autoriza | *"Pergunte ao Gemini como funciona X"* |
 | **Arquivos e estudo** | | |
@@ -216,6 +217,7 @@ No terminal:
 | Função | O que é enviado | Para quem |
 | :--- | :--- | :--- |
 | Pesquisa e páginas | O texto da busca e o endereço da página | Buscadores e o site visitado |
+| Notícias | O assunto pedido e o título da matéria que você quer ouvir | Google Notícias, G1, Bing, DuckDuckGo e o site da matéria |
 | Clima | O nome da cidade e as coordenadas dela | OpenStreetMap e Open-Meteo |
 | Mapas | O lugar buscado e a sua posição | OpenStreetMap e Photon |
 | Localização automática | Identificadores e sinal dos roteadores próximos, sem os nomes das redes | BeaconDB |

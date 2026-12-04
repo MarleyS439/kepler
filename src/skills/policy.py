@@ -36,6 +36,8 @@ CATALOG: Dict[str, Info] = {
     "maps": Info("Mapas", "mark-location", "Informação", "Detectar onde você está, na primeira vez", (
         ("where", "Dizer onde você está"), ("nearby", "Achar lugares por perto"), ("find", "Achar endereços"),
         ("route", "Calcular rotas"), ("open", "Abrir no Google Maps"))),
+    "news": Info("Notícias", "news-subscribe", "Informação", "", (
+        ("headlines more", "Buscar manchetes"), ("read", "Ler o começo de uma matéria"), ("open", "Abrir notícias e sites no navegador"))),
     "weather": Info("Clima", "weather-few-clouds", "Informação", ""),
     "gemini": Info("Google Gemini", "cloudstatus", "Informação", "Enviar uma pergunta que você não mandou enviar, conforme o modo do Gemini", (
         ("ask", "Enviar perguntas"), ("open", "Abrir o Gemini no navegador"))),

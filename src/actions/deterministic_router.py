@@ -318,9 +318,10 @@ def handle_deterministic_command(query: str) -> Optional[str]:
     text = _SUFFIX_RE.sub("", _PREFIX_RE.sub("", text))
     folded = fold(text)
 
+    from skills.news import requests as news
     from skills.nextcloud import requests as agenda
 
-    answer = agenda.answer_pending(text, _run)
+    answer = agenda.answer_pending(text, _run) or news.handle(text, _run)
     if answer:
         return answer
     for pattern, handler in _RULES:

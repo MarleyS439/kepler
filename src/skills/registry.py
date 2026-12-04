@@ -16,6 +16,7 @@ from skills.base import Skill
 from skills.guardrails import audit_log, confirm_user_action
 from skills.browser.skill import BrowserSkill
 from skills.weather.skill import WeatherSkill
+from skills.news.skill import NewsSkill
 from skills.application.skill import ApplicationsSkill
 from skills.filesystem.skill import FileSystemSkill
 from skills.terminal.skill import TerminalSkill
@@ -192,6 +193,7 @@ class SkillRegistry:
         """Instancia e registra as ferramentas padrão do sistema."""
         self.register(BrowserSkill())
         self.register(WeatherSkill())
+        self.register(NewsSkill())
         self.register(ApplicationsSkill())
         self.register(FileSystemSkill())
         self.register(TerminalSkill())

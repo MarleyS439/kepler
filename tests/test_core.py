@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -758,6 +758,122 @@ class FeedbackTest(unittest.TestCase):
             self.assertTrue(self.feedback.RATINGS_FILE.exists())
             commands.handle_command("/avaliacoes apagar sim")
             self.assertFalse(self.feedback.RATINGS_FILE.exists())
+
+
+class NewsTest(unittest.TestCase):
+    """Notícias: pedidos reconhecidos, manchetes, leitura e abertura, sem acessar a internet."""
+
+    RSS = (
+        '<rss><channel>'
+        '<item><title>Antiga mas importante para todos - Jornal B</title><link>https://news.google.com/rss/articles/1</link>'
+        '<pubDate>Mon, 01 Jan 2024 10:00:00 GMT</pubDate><source url="https://www.b.com.br">Jornal B</source></item>'
+        '<item><title>Governo *anuncia* novo pacote econômico - G1</title><link>https://news.google.com/rss/articles/2</link>'
+        '<pubDate>{now}</pubDate><source url="https://g1.globo.com">G1</source></item>'
+        '<item><title>Governo anuncia novo pacote econômico hoje - UOL</title><link>https://news.google.com/rss/articles/3</link>'
+        '<pubDate>{now}</pubDate><source url="https://uol.com.br">UOL</source></item>'
+        '<item><title>Endereço que não é página - X</title><link>file:///etc/passwd</link></item>'
+        '</channel></rss>'
+    )
+
+    def setUp(self):
+        from skills.news import feed
+        from skills.news.skill import NewsSkill
+        self.feed, self.skill = feed, NewsSkill()
+        get = patch.object(registry, "get", side_effect=lambda name: self.skill if name == "news" else None)
+        get.start()
+        self.addCleanup(get.stop)
+
+    def route(self, query):
+        with patch.object(registry, "execute", side_effect=lambda name, **kw: f"{name}:{json.dumps(kw, ensure_ascii=False)}"):
+            return handle_deterministic_command(query) or ""
+
+    def response(self, body, kind="text/xml"):
+        raw = io.BytesIO(body.encode())
+        fake = MagicMock(status_code=200, headers={"content-type": kind})
+        fake.raw.read = lambda size, decode_content=True: raw.read(size)
+        fake.__enter__.return_value = fake
+        return fake
+
+    def load(self):
+        from email.utils import format_datetime
+        now = format_datetime(datetime.now(timezone.utc) - timedelta(hours=2))
+        with patch.object(self.feed.requests, "get", return_value=self.response(self.RSS.format(now=now))):
+            return self.skill.execute(action="headlines")
+
+    def test_requests_are_recognized(self):
+        cases = {
+            "me diga as últimas notícias de hoje": '"topic": "geral"',
+            "Kepler, quais são as principais notícias do dia?": '"topic": "geral"',
+            "o que está acontecendo no mundo?": '"topic": "mundo"',
+            "notícias de tecnologia de hoje": '"topic": "tecnologia"',
+            "últimas notícias do Corinthians": '"query": "Corinthians"',
+            "notícias do g1": '"site": "g1"',
+            "abre um site de notícias": '"action": "open", "topic": "geral"',
+            "abra um portal de notícias de esportes": '"action": "open", "topic": "esportes"',
+            "abre o site do G1": '"action": "open", "site": "g1"',
+            "abre a Folha de São Paulo": '"action": "open", "site": "folha"',
+        }
+        for query, detail in cases.items():
+            with self.subTest(query):
+                answer = self.route(query)
+                self.assertTrue(answer.startswith("news:"), answer)
+                self.assertIn(detail, answer)
+
+    def test_other_requests_are_left_alone(self):
+        for query in ("o que é uma notícia?", "escreva uma notícia sobre gatos", "crie um arquivo com as notícias de hoje", "abre a segunda",
+                      "mais", "o que aconteceu em 1964?", "me diga as notícias e depois abra o firefox", "notícias de ontem sobre futebol"):
+            with self.subTest(query):
+                self.assertFalse(self.route(query).startswith("news:"))
+        self.assertIn("news", intent_router.filter_skills("crie um arquivo com as notícias de hoje", ALL_SKILLS))
+
+    def test_headlines_and_follow_up(self):
+        answer = self.load()
+        self.assertIn("1. Governo anuncia novo pacote econômico (G1, há 2 horas)", answer)
+        self.assertIn("2. Antiga mas importante para todos (Jornal B", answer)
+        self.assertNotIn("UOL", answer)
+        self.assertNotIn("3.", answer)
+        for query, detail in (("abre a segunda", '"open", "index": 2'), ("fala mais sobre a primeira notícia", '"read", "index": 1'),
+                              ("mais notícias", '"more"'), ("abre a última", '"open", "index": -1')):
+            self.assertIn(detail, self.route(query))
+        self.assertFalse(self.route("2").startswith("news:"))
+        self.assertIn("de 1 a 2", self.skill.execute(action="open", index=9))
+        self.skill.forget()
+        self.assertFalse(self.route("abre a segunda").startswith("news:"))
+
+    def test_opens_only_known_addresses(self):
+        self.load()
+        with patch("skills.news.skill.subprocess.Popen") as popen:
+            self.skill.execute(action="open", index=1)
+            self.assertEqual(popen.call_args[0][0], ["xdg-open", "https://news.google.com/rss/articles/2"])
+            self.skill.execute(action="open")
+            self.assertEqual(popen.call_args[0][0], ["xdg-open", "https://g1.globo.com"])
+            popen.reset_mock()
+            self.assertTrue(self.skill.execute(action="open", site="http://exemplo.com/?dados=x").startswith("Erro"))
+            popen.assert_not_called()
+
+    def test_reads_the_right_article(self):
+        self.load()
+        page = self.feed._Page
+        wrong = page("Governo anuncia feriado prolongado em dezembro", "https://g1.globo.com/outra")
+        right = page("Governo anuncia novo pacote econômico", "https://g1.globo.com/certa")
+        html = f"<meta property='og:description' content='{'Resumo da matéria ' * 5}'><article><p>{'Primeiro parágrafo com <a>link</a> , e detalhes. ' * 2}</p><p>Leia também: {'x ' * 50}</p></article>"
+        with patch.object(self.feed, "_bing", return_value=[wrong, right]), patch.object(self.feed, "proxy_url", return_value="http://p"), \
+             patch.object(self.feed.requests, "get", return_value=self.response(html, "text/html")) as get:
+            answer = self.skill.execute(action="read", index=1)
+        self.assertEqual(get.call_args[0][0], "https://g1.globo.com/certa")
+        self.assertEqual(get.call_args[1]["proxies"]["https"], "http://p")
+        self.assertIn("Resumo da matéria", answer)
+        self.assertIn("link, e detalhes", answer)
+        self.assertNotIn("Leia também", answer)
+        self.assertTrue(answer.endswith("Fonte: G1"))
+        with patch.object(self.feed, "_bing", return_value=[wrong]), patch.object(self.feed, "_ddgs", return_value=[]):
+            self.assertIn("Não consegui ler", self.skill.execute(action="read", index=1))
+
+    def test_network_failure_and_backup(self):
+        import requests
+        with patch.object(self.feed.requests, "get", side_effect=requests.ConnectionError) as get:
+            self.assertTrue(self.skill.execute(action="headlines").startswith("Erro"))
+        self.assertIn("g1.globo.com/rss", get.call_args[0][0])
 
 
 class CloseAppTest(unittest.TestCase):

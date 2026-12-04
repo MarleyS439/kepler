@@ -456,6 +456,7 @@ def _delete(arg: str) -> None:
     active_context.clear()
     guardrails.forget_session()
     feedback.forget_session()
+    registry.get("news").forget()
     copies = [str(path) for path in _saved_copies if path.exists()]
     _saved_copies.clear()
     screen.clear()

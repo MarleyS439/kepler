@@ -130,7 +130,7 @@ AUDIO_PLAYER: str = (
 SPEAK_ENABLED: bool = True     # Se True, fala as respostas e mostra a onda da voz
 LISTEN_ENABLED: bool = True    # Se True, microfone escuta ativamente; se False, digitação no teclado
 # Ferramentas que dependem da internet e ficam desligadas no modo offline
-ONLINE_SKILLS = frozenset({"browser", "weather", "gemini", "maps", "nextcloud"})
+ONLINE_SKILLS = frozenset({"browser", "news", "weather", "gemini", "maps", "nextcloud"})
 OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e clima
 WAKEWORD_ENABLED: bool = False # Se True, aguarda a palavra de ativação antes de abrir o microfone
 
@@ -340,9 +340,10 @@ def set_offline_mode(enabled: bool = True) -> str:
 # Descrição curta de cada ferramenta enviada ao modelo no lugar da descrição longa da skill.
 # Cada token aqui é reprocessado pela CPU a cada pergunta que usa a ferramenta.
 TOOL_BRIEFS: Dict[str, str] = {
-    "browser": "Internet: 'search' pesquisa na web (query curta, só o assunto), 'visit' lê uma página, 'open' abre o site ou resultado (index) no navegador do usuário. Use para notícias, preços e fatos atuais.",
+    "browser": "Internet: 'search' pesquisa na web (query curta, só o assunto), 'visit' lê uma página, 'open' abre o site ou resultado (index) no navegador do usuário. Use para preços e fatos atuais.",
     "gemini": "Google Gemini na nuvem: 'ask' envia a pergunta em 'prompt' e traz a resposta, 'open' abre no Chromium. Use quando o usuário citar o Gemini.",
     "maps": "Mapas: 'where' onde o usuário está, 'nearby' lugares próximos (query), 'find' endereço de um lugar (query), 'route' distância e tempo até destination, 'open' abre no Google Maps.",
+    "news": "Notícias: 'headlines' últimas manchetes (topic ou query), 'read' conta mais sobre a notícia index da lista, 'open' abre a notícia index ou um site de notícias (site) no navegador.",
     "weather": "Clima atual e previsão de hoje e dos próximos dias de uma cidade.",
     "application": "Abre ('open'), fecha ('close') ou lista ('list') programas do computador.",
     "timer": "Temporizador com aviso: 'set' cria (duration como '10m', label com o motivo), 'status' mostra o tempo restante, 'cancel' cancela.",
