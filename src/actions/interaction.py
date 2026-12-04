@@ -12,8 +12,8 @@ from rich.text import Text
 
 from audio.tts import WAVE_STEP, SpeechSession
 from config import config
-from core.agent import AgentOutput, Reply, agent
-from core import llm
+from core.agent import AgentOutput, Reply, agent, is_unsure
+from core import feedback, llm
 from ui import prompt
 from ui.render import (
     StreamRenderer, activity, assistant_header, bars, clear_line, footer, notice, status_line, tool_line, user_line,
@@ -75,17 +75,19 @@ class TerminalOutput(AgentOutput):
             self._renderer.close()
             self._renderer = None
 
-    def finish(self, reply: Optional[Reply] = None) -> None:
-        """Encerra o texto, mostra as métricas e aguarda a fala terminar."""
+    def finish(self, reply: Optional[Reply] = None, ref: str = "") -> None:
+        """Encerra o texto, mostra as métricas e aguarda a fala terminar. 'ref' identifica o pedido para a avaliação."""
         activity.stop()
         self._close_text()
-        if reply and not reply.instant and not reply.error:
+        if reply and (reply.instant or reply.error):
+            footer([], ref)
+        elif reply:
             parts: List[str] = [f"{reply.seconds:.1f}s"]
             if reply.tokens:
                 parts.append(f"{reply.tokens} tokens a {reply.tokens_per_second:.0f}/s")
             if reply.truncated:
                 parts.append("resposta cortada pelo limite, diga 'continue'")
-            footer(parts)
+            footer(parts, ref)
         if self.speech:
             self.speech.finish()
             self._show_wave(self.speech)
@@ -137,6 +139,9 @@ class PlainOutput(AgentOutput):
 class Interaction:
     """Operações de alto nível usadas pelo loop principal."""
 
+    # Última fala transcrita, para o registro saber se o pedido veio por voz
+    _spoken = ""
+
     @staticmethod
     def read() -> str:
         """Obtém a próxima mensagem do usuário na modalidade ativa; vazia se não houve entrada."""
@@ -169,6 +174,7 @@ class Interaction:
             return Interaction._typed(heard)
         text = microphone.transcribe(heard)
         if text:
+            Interaction._spoken = text
             user_line(text)
         return text
 
@@ -184,13 +190,20 @@ class Interaction:
     def ask(text: str) -> str:
         """Responde a um pedido, transmitindo na tela e em voz. Ctrl+C cancela só esta resposta."""
         output = TerminalOutput()
+        by_voice, Interaction._spoken = Interaction._spoken == text, ""
         if config.SPEAK_ENABLED:
             config.piper.preload()
+        feedback.begin()
+        started = time.monotonic()
+        reply: Optional[Reply] = None
         try:
             reply = agent.run(text, output)
-            output.finish(reply)
+            ref = feedback.record(text, reply, by_voice, unsure=is_unsure(reply.text))
+            output.finish(reply, ref)
             return reply.text
         except KeyboardInterrupt:
+            if reply is None:
+                feedback.record(text, Reply(seconds=time.monotonic() - started), by_voice, interrupted=True)
             output.abort()
             return ""
 

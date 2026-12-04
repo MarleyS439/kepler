@@ -12,6 +12,8 @@ Item {
     required property string body
     required property string detail
     required property string tone
+    required property string ref
+    required property string rating
 
     readonly property int columnWidth: Math.min(width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 46)
 
@@ -245,6 +247,18 @@ Item {
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.text: text
                 onClicked: backend.copy(message.detail)
+            }
+            RatingButton {
+                visible: message.ref.length > 0
+                good: true
+                checked: message.rating === "boa"
+                onClicked: backend.rate(message.ref, message.rating === "boa" ? "" : "boa")
+            }
+            RatingButton {
+                visible: message.ref.length > 0
+                good: false
+                checked: message.rating === "ruim"
+                onClicked: message.rating === "ruim" ? backend.rate(message.ref, "") : backend.explainProblem(message.ref)
             }
             QQC2.Label {
                 Layout.fillWidth: true

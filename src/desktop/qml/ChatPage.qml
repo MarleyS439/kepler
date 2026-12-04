@@ -185,7 +185,7 @@ Kirigami.ScrollablePage {
 
         parent: page.QQC2.Overlay.overlay
         title: "Excluir a conversa?"
-        subtitle: "As mensagens serão apagadas e o documento aberto será fechado. Não dá para desfazer.\n\nArquivos que você salvou continuam no computador."
+        subtitle: "As mensagens serão apagadas e o documento aberto será fechado. Não dá para desfazer.\n\nArquivos que você salvou e respostas que você avaliou continuam no computador."
         dialogType: Kirigami.PromptDialog.Warning
         preferredWidth: Kirigami.Units.gridUnit * 24
         showCloseButton: false

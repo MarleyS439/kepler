@@ -4,10 +4,11 @@ Motor do assistente para interfaces gráficas: troca mensagens em JSON, uma por 
 A janela roda em outro processo. Assim ela nunca trava enquanto o modelo, a transcrição ou a voz ocupam este aqui,
 e pode usar o Python e o Qt do sistema. Este módulo ocupa o lugar da barra de digitação do terminal (ui/prompt.py).
 
-Recebe: message {text, quiet}, listen, skip, cancel, answer {id, allow}, complete {id, text, tab}, details, wake.
+Recebe: message {text, quiet}, listen, skip, cancel, answer {id, allow}, complete {id, text, tab}, details, wake,
+rate {ref, verdict, reasons, comment}.
 Envia: state, details, busy {value}, user {text}, status {activity, label, levels}, reply {note}, text {delta},
-footer {text}, tool {name, detail, ok, seconds, error}, notice {text, style}, block {text}, ask {id, label, detail},
-completions {id, items}, clear, exit.
+footer {text, ref}, tool {name, detail, ok, seconds, error}, notice {text, style}, block {text}, ask {id, label, detail},
+completions {id, items}, rated {ref, verdict}, clear, forget, exit.
 """
 
 import io
@@ -24,7 +25,7 @@ from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 
 from config import config
-from core import llm, settings
+from core import feedback, llm, settings
 from memory.active_context import active_context
 from memory.memory import get_history_token_estimate
 from skills import policy
@@ -164,8 +165,20 @@ class Bridge:
             whisper=config.WHISPER_MODEL_SIZE,
             whisper_models=[{"name": name, "text": text} for name, text in config.WHISPER_MODELS.items()],
             commands=[{"name": c.names[0], "usage": c.usage, "text": c.help, "group": c.group} for c in COMMANDS],
+            feedback=self._feedback(),
+            reasons=[{"name": name, "text": text} for name, text in feedback.REASONS.items()],
             examples=[{"text": text, "kind": kind} for text, kind in SUGGESTIONS],
         )
+
+    @staticmethod
+    def _feedback() -> Dict[str, Any]:
+        data = feedback.summary()
+        for skill in data["skills"]:
+            info = policy.info(skill["name"])
+            skill.update(title=info.title, icon=info.icon)
+        # A lista serve para conferir; o relatório exportado tem tudo
+        data["problems"] = data["problems"][:30]
+        return data
 
     @staticmethod
     def _skill_order(name: str) -> int:
@@ -209,7 +222,7 @@ class Bridge:
             elif kind == "wake":
                 # A pessoa abriu a janela ou começou a digitar: há tempo de trazer o modelo para a RAM
                 llm.wake()
-            elif kind in ("complete", "details"):
+            elif kind in ("complete", "details", "rate"):
                 self._queries.put(message)
         self._close()
 
@@ -235,10 +248,20 @@ class Bridge:
             try:
                 if message["type"] == "details":
                     self._send_details()
+                elif message["type"] == "rate":
+                    self._rate(message)
                 elif self._queries.empty():
                     self.emit("completions", id=message.get("id"), items=self._complete(str(message.get("text") or ""), bool(message.get("tab"))))
             except Exception as exc:
                 print(f"Consulta da janela: {exc}", file=sys.stderr)
+
+    def _rate(self, message: Dict[str, Any]) -> None:
+        """Salva uma avaliação mesmo com um pedido em andamento."""
+        ref, verdict = str(message.get("ref") or ""), str(message.get("verdict") or "")
+        saved = feedback.rate(ref, verdict, map(str, message.get("reasons") or ()), str(message.get("comment") or ""))
+        self.emit("rated", ref=ref, verdict=verdict, saved=saved)
+        if saved:
+            self._send_details()
 
     def _complete(self, text: str, requested: bool) -> List[Dict[str, str]]:
         items = []

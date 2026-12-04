@@ -7,8 +7,10 @@ a execução segura com respeito ao modo Offline.
 """
 
 import copy
+import time
 from typing import Any, Dict, List, Optional
 
+from core import feedback
 from skills import policy
 from skills.base import Skill
 from skills.guardrails import audit_log, confirm_user_action
@@ -74,7 +76,7 @@ class SkillRegistry:
         """
         return list(self._skills.values())
 
-    def execute(self, skill_name: str, **kwargs: Any) -> Any:
+    def _execute(self, skill_name: str, **kwargs: Any) -> Any:
         """
         Executa uma skill, respeitando o modo offline e as permissões dadas pelo usuário, com captura de exceções.
 
@@ -102,6 +104,13 @@ class SkillRegistry:
             return skill.execute(**kwargs)
         except Exception as e:
             return f"Erro ao executar {skill_name}: {e}"
+
+    def execute(self, skill_name: str, **kwargs: Any) -> Any:
+        """Executa uma skill e anota como ela terminou, para o registro de funcionamento. Argumentos e retorno como em _execute."""
+        started = time.monotonic()
+        result = self._execute(skill_name, **kwargs)
+        feedback.note_call(skill_name, kwargs, result, time.monotonic() - started)
+        return result
 
     @staticmethod
     def _refusal(name: str, args: Dict[str, Any]) -> str:

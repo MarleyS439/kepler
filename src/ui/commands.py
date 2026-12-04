@@ -18,7 +18,7 @@ from rich.text import Text
 from actions.intent_router import normalize_input
 from config import config
 from config.paths import BASE_DIR
-from core import llm, settings
+from core import feedback, llm, settings
 from memory.active_context import active_context
 from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, compact_history, get_history_token_estimate, reset_history
@@ -455,6 +455,7 @@ def _delete(arg: str) -> None:
     fast_cache.clear()
     active_context.clear()
     guardrails.forget_session()
+    feedback.forget_session()
     copies = [str(path) for path in _saved_copies if path.exists()]
     _saved_copies.clear()
     screen.clear()
@@ -464,6 +465,62 @@ def _delete(arg: str) -> None:
         notice(f"A conversa foi excluída, mas não consegui limpar o histórico de digitação: {exc}", "error", "✗")
         return
     notice("Conversa excluída." + (f" A cópia que você salvou continua em {', '.join(copies)}" if copies else ""))
+
+
+def _rate(arg: str) -> None:
+    """Avalia a última resposta."""
+    word, _, comment = arg.strip().partition(" ")
+    verdict = {"boa": feedback.GOOD, "bom": feedback.GOOD, "certo": feedback.GOOD, "ruim": feedback.BAD, "errado": feedback.BAD}.get(normalize_input(word))
+    if not verdict:
+        notice("Use /avaliar boa ou /avaliar ruim, seguido do que deveria ter acontecido.", "dim2", "·")
+    elif not feedback.last_id():
+        notice("Ainda não há resposta para avaliar nesta conversa.", "dim2", "·")
+    elif feedback.rate(feedback.last_id(), verdict, comment=comment):
+        events.emit("rated", ref=feedback.last_id(), verdict=verdict)
+        notice("Avaliação salva neste computador. Veja o resumo com /avaliacoes.")
+    else:
+        notice("Não consegui salvar a avaliação.", "error", "✗")
+
+
+def _ratings(arg: str) -> None:
+    """Resumo do funcionamento, relatório e controle do registro."""
+    option, _, rest = arg.strip().partition(" ")
+    option = normalize_input(option)
+    if option in ("on", "off"):
+        feedback.set_enabled(option == "on")
+        notice("Registro automático ligado: anoto como cada pedido terminou, sem o texto." if option == "on" else "Registro automático desligado. Você ainda pode avaliar as respostas.")
+        return
+    if option == "apagar":
+        if normalize_input(rest) != "sim" and not guardrails.confirm_user_action("Apagar o registro", "O registro de funcionamento e todas as avaliações serão apagados. Não dá para desfazer."):
+            notice("O registro foi mantido.", "dim2", "·")
+            return
+        feedback.clear()
+        notice("Registro e avaliações apagados.")
+        return
+    if option == "exportar":
+        path = Path(rest.strip()).expanduser() if rest.strip() else feedback.FOLDER / f"relatorio-{datetime.now():%Y-%m-%d_%H%M%S}.md"
+        if path.exists():
+            notice(f"{path} já existe; escolha outro nome.", "error", "✗")
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(feedback.report(), encoding="utf-8")
+            path.chmod(0o600)
+        except OSError as exc:
+            notice(f"Não foi possível salvar: {exc}", "error", "✗")
+            return
+        notice(f"Relatório salvo em {path}. Ele inclui os pedidos e as respostas que você avaliou como ruins.")
+        return
+    data = feedback.summary()
+    notice(f"Últimos {data['days']} dias: {data['total']} pedidos, {data['flagged']} com sinal de problema. Avaliações: {data['good']} boas, {data['bad']} ruins.", "accent", "·")
+    for signal in data["signals"]:
+        console.print(Text(f"  {signal['count']:>4}  ", "accent") + Text(signal["text"]))
+    for skill in [s for s in data["skills"] if s["failures"]]:
+        console.print(Text(f"  {skill['name']:<14}", "accent") + Text(f"falhou {skill['failures']} de {skill['uses']} vezes"))
+    for problem in data["problems"][:5]:
+        console.print(Text("  ✗ ", "error") + Text(problem["question"][:80]) + Text("  " + (problem["comment"] or ", ".join(problem["reasons"]))[:80], "dim2"))
+    if not data["enabled"]:
+        notice("O registro automático está desligado. Para ligar: /avaliacoes on", "dim2", "·")
 
 
 _WINDOW_KEYS = (
@@ -544,6 +601,10 @@ COMMANDS: Tuple[Command, ...] = (
             phrases=tuple(f"{verb} {what}" for verb in ("excluir", "exclua", "exclui", "apagar", "apague", "apaga", "deletar", "delete", "deleta")
                           for what in ("conversa", "a conversa", "esta conversa", "essa conversa"))),
     Command(("/status",), "computador, modelo e uso do contexto", _status, "Informações"),
+    Command(("/avaliar",), "dizer se a última resposta funcionou", _rate, "Informações", "boa|ruim [o que você esperava]",
+            lambda: (("boa", "funcionou"), ("ruim ", "algo deu errado"))),
+    Command(("/avaliacoes", "/avaliações"), "como tenho funcionado e o que deu errado", _ratings, "Informações", "[exportar|apagar|on|off]",
+            lambda: (("exportar", "salvar um relatório"), ("apagar", "apagar o registro e as avaliações"), ("on", "ligar o registro automático"), ("off", "desligar"))),
     Command(("/skills",), "ver o que o assistente sabe fazer e limitar cada habilidade", _skills, "Informações", "[nome] [permissão]", _skill_arguments,
             phrases=("liste suas skills", "lista suas skills", "listar skills", "quais sao suas skills", "quais skills voce tem",
                      "o que voce pode fazer", "o que voce sabe fazer")),

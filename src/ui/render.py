@@ -246,9 +246,11 @@ def assistant_header(note: str = "") -> None:
     console.print(line)
 
 
-def footer(parts: List[str]) -> None:
-    """Rodapé discreto com as métricas da resposta."""
-    if parts and not events.emit("footer", text=" · ".join(parts)):
+def footer(parts: List[str], ref: str = "") -> None:
+    """Rodapé discreto com as métricas da resposta. Nas interfaces gráficas traz também os botões de avaliar o pedido 'ref'."""
+    if events.active():
+        events.emit("footer", text=" · ".join(parts), ref=ref)
+    elif parts:
         console.print(Text(_GUTTER + " · ".join(parts), "dim2"))
 
 

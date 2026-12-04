@@ -48,7 +48,7 @@ EXIT_MS = 7_000
 class Conversation(QAbstractListModel):
     """Linhas da conversa: mensagens, trechos de resposta, ferramentas e avisos."""
 
-    KIND, TEXT, DETAIL, STYLE = range(Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 5)
+    KIND, TEXT, DETAIL, STYLE, REF, RATING = range(Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 7)
     countChanged = Signal()
     flushed = Signal()
 
@@ -63,7 +63,8 @@ class Conversation(QAbstractListModel):
         self._timer.timeout.connect(self.flush)
 
     def roleNames(self) -> Dict[int, QByteArray]:
-        return {self.KIND: QByteArray(b"kind"), self.TEXT: QByteArray(b"body"), self.DETAIL: QByteArray(b"detail"), self.STYLE: QByteArray(b"tone")}
+        return {self.KIND: QByteArray(b"kind"), self.TEXT: QByteArray(b"body"), self.DETAIL: QByteArray(b"detail"), self.STYLE: QByteArray(b"tone"),
+                self.REF: QByteArray(b"ref"), self.RATING: QByteArray(b"rating")}
 
     def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
         return 0 if parent.isValid() else len(self._rows)
@@ -71,7 +72,8 @@ class Conversation(QAbstractListModel):
     def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if not index.isValid():
             return None
-        return self._rows[index.row()].get({self.KIND: "kind", self.TEXT: "text", self.DETAIL: "detail", self.STYLE: "style"}.get(role, "text"), "")
+        keys = {self.KIND: "kind", self.TEXT: "text", self.DETAIL: "detail", self.STYLE: "style", self.REF: "ref", self.RATING: "rating"}
+        return self._rows[index.row()].get(keys.get(role, "text"), "")
 
     @Property(int, notify=countChanged)
     def count(self) -> int:
@@ -82,7 +84,7 @@ class Conversation(QAbstractListModel):
         """Texto da resposta em andamento ou da última."""
         return self._raw
 
-    def add(self, kind: str, text: str, detail: str = "", style: str = "") -> None:
+    def add(self, kind: str, text: str, detail: str = "", style: str = "", ref: str = "") -> None:
         """Acrescenta uma linha no fim."""
         if len(self._rows) >= MAX_ROWS and self._start < 0:
             cut = MAX_ROWS // 5
@@ -90,7 +92,7 @@ class Conversation(QAbstractListModel):
             del self._rows[:cut]
             self.endRemoveRows()
         self.beginInsertRows(QModelIndex(), len(self._rows), len(self._rows))
-        self._rows.append({"kind": kind, "text": text, "detail": detail, "style": style})
+        self._rows.append({"kind": kind, "text": text, "detail": detail, "style": style, "ref": ref, "rating": ""})
         self.endInsertRows()
         self.countChanged.emit()
 
@@ -102,6 +104,13 @@ class Conversation(QAbstractListModel):
             self._set(len(self._rows) - 1, self._rows[-1]["text"] + "\n" + text)
         else:
             self.add("block", text)
+
+    def set_rating(self, ref: str, verdict: str) -> None:
+        """Mostra como uma resposta foi avaliada."""
+        for row, item in enumerate(self._rows):
+            if ref and item["ref"] == ref:
+                item["rating"] = verdict
+                self.dataChanged.emit(self.index(row), self.index(row))
 
     def begin_reply(self, note: str) -> None:
         """Começa uma resposta."""
@@ -220,6 +229,7 @@ class Backend(QObject):
     exited = Signal()
     openWindow = Signal()
     forgotten = Signal()
+    problem = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
@@ -242,6 +252,8 @@ class Backend(QObject):
         self._started = 0.0
         self._draft = ""
         self._answered = False
+        # Última resposta que pode ser avaliada, e a avaliação dela
+        self._ref = self._rating = ""
         self._exiting = False
         # Definido pela aplicação: a janela está à vista e em uso
         self.window_active = False
@@ -293,6 +305,14 @@ class Backend(QObject):
     @Property(str, notify=balloonChanged)
     def answer(self) -> str:
         return safe_document("\n\n".join(part for part in self._parts if part)) if self._balloon else ""
+
+    @Property(str, notify=balloonChanged)
+    def answerRef(self) -> str:
+        return self._ref
+
+    @Property(str, notify=balloonChanged)
+    def answerRating(self) -> str:
+        return self._rating
 
     @Property(bool, notify=balloonChanged)
     def typed(self) -> bool:
@@ -447,6 +467,21 @@ class Backend(QObject):
         else:
             self.toast.emit("Esse link não é um endereço da web.")
 
+    @Slot(str, str)
+    @Slot(str, str, "QVariantList", str)
+    def rate(self, ref: str, verdict: str, reasons: Any = (), comment: str = "") -> None:
+        """Avalia uma resposta como 'boa' ou 'ruim'; vazio desfaz."""
+        self.engine.send("rate", ref=ref, verdict=verdict, reasons=list(reasons), comment=comment)
+
+    @Slot(str)
+    def explainProblem(self, ref: str) -> None:
+        """Abre a janela, se preciso, e pergunta o que deu errado na resposta."""
+        if not self.window_active:
+            self.openWindow.emit()
+        if not self._details:
+            self.loadDetails()
+        self.problem.emit(ref)
+
     @Slot()
     def openDataFolder(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path.home() / ".voice_assistant")))
@@ -500,6 +535,7 @@ class Backend(QObject):
             self._on_busy(message["value"], quiet)
         elif kind == "user":
             self._heard, self._answered, self._parts = message["text"], False, []
+            self._ref = self._rating = ""
             self._conversation.end_reply()
             self._conversation.add("user", message["text"])
             self._update_balloon()
@@ -525,7 +561,11 @@ class Backend(QObject):
             self._refresh_balloon()
         elif kind == "footer":
             self._conversation.end_reply()
-            self._conversation.add("footer", message["text"], self._conversation.reply)
+            self._ref, self._rating = message.get("ref", ""), ""
+            self._conversation.add("footer", message["text"], self._conversation.reply, ref=self._ref)
+            self._refresh_balloon()
+        elif kind == "rated":
+            self._on_rated(message)
         elif kind == "ask":
             self._ask = message
             self.askChanged.emit()
@@ -541,11 +581,23 @@ class Backend(QObject):
         elif kind == "clear":
             self._conversation.clear()
             self._heard, self._answered, self._parts = "", False, []
+            self._ref = self._rating = ""
             self._refresh_balloon()
         elif kind == "forget":
             self.forgotten.emit()
         elif kind == "exit":
             self._exiting = True
+
+    def _on_rated(self, message: Dict[str, Any]) -> None:
+        if not message.get("saved", True):
+            self.toast.emit("Não consegui salvar: só dá para avaliar respostas da conversa atual.")
+            return
+        self._conversation.set_rating(message["ref"], message["verdict"])
+        if message["ref"] == self._ref:
+            self._rating = message["verdict"]
+            self._refresh_balloon()
+        if "saved" in message:
+            self.toast.emit("Avaliação salva neste computador." if message["verdict"] else "Avaliação desfeita.")
 
     def _on_status(self, message: Dict[str, Any]) -> None:
         activity = {

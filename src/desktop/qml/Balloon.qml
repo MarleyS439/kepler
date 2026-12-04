@@ -112,6 +112,18 @@ Window {
                 display: QQC2.AbstractButton.IconOnly
                 onClicked: backend.copyAnswer()
             }
+            RatingButton {
+                visible: !balloon.active && backend.answerRef.length > 0
+                good: true
+                checked: backend.answerRating === "boa"
+                onClicked: backend.rate(backend.answerRef, backend.answerRating === "boa" ? "" : "boa")
+            }
+            RatingButton {
+                visible: !balloon.active && backend.answerRef.length > 0
+                good: false
+                checked: backend.answerRating === "ruim"
+                onClicked: backend.answerRating === "ruim" ? backend.rate(backend.answerRef, "") : backend.explainProblem(backend.answerRef)
+            }
             QQC2.ToolButton {
                 icon.name: "window"
                 text: "Abrir a conversa"

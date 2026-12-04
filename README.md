@@ -108,6 +108,7 @@ Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem t
 - **Palavra de ativação:** ligue em Configurações → Voz, ou no menu da bandeja, e diga "Kepler" mesmo com a janela fechada. Um balão no canto da tela mostra o que ele ouviu e a resposta.
 - **KRunner:** aperte `Alt+Espaço` e digite `kp:` seguido do pedido, como `kp: timer de 10 minutos`. A resposta aparece em um balão no alto da tela, onde dá para continuar perguntando.
 - **Habilidades:** mostra o que cada uma pode fazer e deixa escolher entre *livre*, *perguntar* e *desligada*, para a habilidade inteira ou para cada ação.
+- **Avaliar as respostas:** use os botões abaixo de cada resposta, ou no balão, para dizer se ela funcionou. A página **Funcionamento** mostra as falhas e exporta um relatório.
 - **Excluir a conversa:** o botão com a lixeira, no alto da janela.
 - **Início automático:** em Configurações → Janela e bandeja. O modelo de IA só vai para a memória quando você usar.
 
@@ -181,6 +182,8 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | `/compact` | Resume a conversa com o modelo, para liberar contexto |
 | `/limpar` | Começa uma conversa nova |
 | `/excluir` | Exclui a conversa, fecha o documento aberto e apaga as perguntas dela do histórico das setas. Pede confirmação e mantém o que você salvou com `/salvar` |
+| `/avaliar boa\|ruim [comentário]` | Diz se a última resposta funcionou e o que você esperava |
+| `/avaliacoes [exportar\|apagar\|on\|off]` | Mostra como ele tem funcionado, salva um relatório ou controla o registro ✱ |
 | `/skills [nome] [ação] [permissão]` | Lista as habilidades, mostra uma delas ou muda a permissão: `/skills docker perguntar`, `/skills terminal exec desligada` ✱ |
 | `/status` `/ajuda` `/sair` | Estado do computador, ajuda e encerrar |
 
@@ -230,6 +233,7 @@ O áudio do microfone nunca sai do computador. O teste de ping é o único que f
 - **Arquivos:** chaves e `.env` são bloqueados. Outros arquivos ocultos pedem autorização.
 - **Páginas:** passam por um proxy local que recusa endereços da rede interna. Links que você não escreveu e que não vieram de uma busca pedem autorização.
 - **Registro:** as ações sensíveis ficam em `~/.voice_assistant/audit.log`.
+- **Funcionamento:** cada pedido gera uma linha com as habilidades usadas, o tempo e as falhas, sem o texto da conversa. O pedido só é guardado quando você avalia a resposta; se a avaliação for ruim, vão junto a resposta e o que as habilidades devolveram. Nada é enviado, e `/avaliacoes off` desliga o registro.
 
 **Onde ficam seus dados:**
 
@@ -242,6 +246,7 @@ O áudio do microfone nunca sai do computador. O teste de ping é o único que f
 ├── conversas/        # Conversas salvas com /salvar
 ├── screenshots/      # Capturas de tela
 ├── scratch/          # Arquivos temporários
+├── avaliacoes/       # Registro de funcionamento, avaliações e relatórios
 ├── audit.log         # Registro das ações sensíveis
 ├── nextcloud.json    # Endereço e senha de aplicativo do Nextcloud, se você conectar
 ├── gemini-profile/   # Perfil do navegador invisível usado com o Gemini

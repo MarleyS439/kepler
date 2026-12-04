@@ -17,7 +17,7 @@ Kirigami.ApplicationWindow {
         }
         current = name;
         pageStack.clear();
-        pageStack.push(Qt.resolvedUrl({ chat: "ChatPage.qml", skills: "SkillsPage.qml", settings: "SettingsPage.qml" }[name]));
+        pageStack.push(Qt.resolvedUrl({ chat: "ChatPage.qml", skills: "SkillsPage.qml", feedback: "FeedbackPage.qml", settings: "SettingsPage.qml" }[name]));
     }
 
     title: backend.state.name
@@ -51,6 +51,12 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.openPage("skills")
             },
             Kirigami.Action {
+                text: "Funcionamento"
+                icon.name: "office-chart-bar"
+                checked: root.current === "feedback"
+                onTriggered: root.openPage("feedback")
+            },
+            Kirigami.Action {
                 text: "Configurações"
                 icon.name: "configure"
                 shortcut: "Ctrl+,"
@@ -68,12 +74,19 @@ Kirigami.ApplicationWindow {
         function onOpenPage(name: string): void {
             root.openPage(name);
         }
+        function onProblem(ref: string): void {
+            problem.ask(ref);
+        }
         function onAskChanged(): void {
             if (backend.ask.id !== undefined)
                 permission.open();
             else
                 permission.close();
         }
+    }
+
+    ProblemDialog {
+        id: problem
     }
 
     Kirigami.PromptDialog {

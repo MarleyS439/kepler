@@ -109,6 +109,8 @@ class Reply:
     seconds: float = 0.0
     first_token_seconds: Optional[float] = None
     instant: bool = False
+    # De onde veio a resposta: modelo, instantâneo, cache ou arquivos
+    route: str = "modelo"
     truncated: bool = False
     error: bool = False
 
@@ -174,7 +176,7 @@ class Agent:
             source, answer = "cache", fast_cache.get(query)
         if not answer:
             return False
-        reply.instant = True
+        reply.instant, reply.route = True, source
         reply.text = answer
         out.instant(source)
         out.text(answer)
@@ -195,7 +197,7 @@ class Agent:
             self._choices = finder.recent_files(request.folder, 5)
             if self._choices:
                 reply.text += f" É um destes, os mais recentes?\n{finder.describe(self._choices)}"
-        reply.instant = True
+        reply.instant, reply.route = True, "arquivos"
         out.instant("instantâneo")
         out.text(reply.text)
         HISTORY.append({"role": "assistant", "content": reply.text})

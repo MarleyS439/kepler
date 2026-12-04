@@ -21,7 +21,7 @@ from actions.deterministic_router import handle_deterministic_command
 from actions.intent_router import intent_router
 from config import config
 from core import llm
-from core.agent import Agent, AgentOutput, planned_search
+from core.agent import Agent, AgentOutput, Reply, planned_search
 from core.when import WhenError, extract
 from core.tool_calls import ToolTextFilter, extract_text_tool_calls, resolve_call, to_model_messages
 from memory import memory
@@ -488,6 +488,10 @@ class DesktopTest(unittest.TestCase):
             self.assertEqual(until("state")["mode"], "texto")
             send(type="message", text="que horas são?")
             self.assertIn("Agora são", until("text")["delta"])
+            ref = until("footer")["ref"]
+            send(type="rate", ref=ref, verdict="ruim", reasons=["demorou"], comment="mais rápido")
+            self.assertTrue(until("rated")["saved"])
+            self.assertEqual(until("details")["feedback"]["problems"][0]["comment"], "mais rápido")
             send(type="complete", id=7, text="/mod", tab=False)
             self.assertEqual(until("completions")["items"][0]["text"], "/modelo ")
             # Excluir a conversa: pergunta se foi digitado, e não de novo se a janela já confirmou
@@ -666,6 +670,94 @@ class CacheTest(unittest.TestCase):
             self.assertIsNone(cache.get(query), query)
         cache.store_if_safe("clima em Santos", "22 graus", ["weather"])
         self.assertEqual(cache.get("Clima em Santos"), "22 graus")
+
+
+class FeedbackTest(unittest.TestCase):
+    """Registro de funcionamento e avaliações."""
+
+    def setUp(self):
+        from core import feedback
+        self.feedback = feedback
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name) / "avaliacoes"
+        for name, value in (("FOLDER", self.folder), ("LOG_FILE", self.folder / "log.jsonl"), ("RATINGS_FILE", self.folder / "notas.jsonl")):
+            patcher = patch.object(feedback, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        settings = patch.object(feedback.settings, "load", return_value={})
+        self.settings = settings.start()
+        self.addCleanup(settings.stop)
+        feedback.forget_session()
+        self.addCleanup(feedback.forget_session)
+
+    def ask(self, question="abra o segredo", text="Pronto", result="Erro: segredo", **reply):
+        self.feedback.begin()
+        self.feedback.note_call("application", {"action": "open", "application": "segredo"}, result, 0.1)
+        return self.feedback.record(question, Reply(text=text, **reply))
+
+    def test_automatic_log_has_no_conversation_text(self):
+        self.ask(text="o segredo é 42")
+        log = self.feedback.LOG_FILE.read_text()
+        self.assertNotIn("segredo", log)
+        self.assertNotIn("42", log)
+        self.assertEqual(json.loads(log)["signals"], ["habilidade"])
+        self.assertEqual(json.loads(log)["calls"][0]["action"], "open")
+        self.assertEqual(self.feedback.LOG_FILE.stat().st_mode & 0o777, 0o600)
+        self.settings.return_value = {"feedback_log": False}
+        ref = self.ask()
+        self.assertEqual(len(self.feedback.LOG_FILE.read_text().splitlines()), 1)
+        self.assertTrue(self.feedback.rate(ref, "boa"))
+
+    def test_rating_keeps_what_is_needed_and_can_be_changed(self):
+        ref = self.ask(text="resposta longa")
+        self.assertTrue(self.feedback.rate(ref, "boa"))
+        saved = self.feedback.RATINGS_FILE.read_text()
+        self.assertIn("abra o segredo", saved)
+        self.assertNotIn("resposta longa", saved)
+        self.assertNotIn("Erro: segredo", saved)
+        self.assertNotIn("moment", saved)
+        self.assertTrue(self.feedback.rate(ref, "ruim", ["acao", "inventado"], "abrir o cofre"))
+        data = self.feedback.summary()
+        self.assertEqual((data["good"], data["bad"], data["flagged"]), (0, 1, 1))
+        self.assertEqual(data["problems"][0]["reasons"], ["Fez a coisa errada"])
+        self.assertEqual(data["skills"], [{"name": "application", "uses": 1, "failures": 1}])
+        report = self.feedback.report()
+        for text in ("abra o segredo", "resposta longa", "abrir o cofre", "Erro: segredo"):
+            self.assertIn(text, report)
+        # Depois de excluir a conversa a nota continua, e ainda pode ser desfeita
+        self.feedback.forget_session()
+        self.assertTrue(self.feedback.rate(ref, ""))
+        self.assertEqual(self.feedback.RATINGS_FILE.read_text(), "")
+        self.assertFalse(self.feedback.rate(ref, "boa"))
+
+    def test_signals(self):
+        self.assertEqual(self.feedback.outcome("🛡️ Autorização Negada: x"), "negado")
+        self.assertEqual(self.feedback.outcome("🛡️ Bloqueio de Segurança: x"), "bloqueado")
+        self.assertEqual(self.feedback.outcome("Aviso: O daemon do Docker não está em execução"), "erro")
+        self.assertEqual(self.feedback.outcome("Firefox fechado."), "ok")
+        self.ask("fecha o firefox", result="ok")
+        self.ask("fecha o fire fox", result="ok", truncated=True)
+        self.assertEqual(json.loads(self.feedback.LOG_FILE.read_text().splitlines()[-1])["signals"], ["cortada", "repetido"])
+
+    def test_registry_calls_and_commands(self):
+        from ui import commands
+        self.feedback.begin()
+        registry.execute("inexistente", action="x")
+        self.feedback.record("faça x", Reply(text="não deu"))
+        with patch.object(commands, "notice") as notice, patch.object(commands.console, "print"):
+            commands.handle_command("/avaliar ruim era para fazer y")
+            self.assertIn("salva", notice.call_args[0][0])
+            self.assertEqual(self.feedback.summary()["problems"][0]["comment"], "era para fazer y")
+            commands.handle_command("/avaliacoes")
+            commands.handle_command("/avaliacoes exportar")
+            report, = self.folder.glob("relatorio-*.md")
+            self.assertIn("inexistente", report.read_text())
+            with patch.object(commands.guardrails, "confirm_user_action", return_value=False):
+                commands.handle_command("/avaliacoes apagar")
+            self.assertTrue(self.feedback.RATINGS_FILE.exists())
+            commands.handle_command("/avaliacoes apagar sim")
+            self.assertFalse(self.feedback.RATINGS_FILE.exists())
 
 
 class CloseAppTest(unittest.TestCase):
