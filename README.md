@@ -1,6 +1,8 @@
+<img src="assets/icons/kepler.svg" width="96" align="right" alt="">
+
 # Kepler: assistente de voz e texto para Linux
 
-Um assistente que roda no seu próprio computador, dentro do terminal. Você fala ou digita em português, e ele responde em texto e em voz, abre programas, lê documentos, pesquisa na web, acha lugares no mapa e controla o sistema.
+Um assistente que roda no seu próprio computador, no terminal ou em uma janela do KDE Plasma. Você fala ou digita em português, e ele responde em texto e em voz, abre programas, lê documentos, pesquisa na web, acha lugares no mapa e controla o sistema.
 
 O modelo de IA ([Ollama](https://ollama.com)), a transcrição ([Faster-Whisper](https://github.com/SYSTRAN/faster-whisper)) e a voz ([Piper](https://github.com/OHF-Voice/piper1-gpl)) são locais. Não precisa de placa de vídeo, de conta nem de chave de API. A internet só é usada nas funções que dependem dela, e `/offline` desliga todas.
 
@@ -34,7 +36,7 @@ cd kepler
 ./install.sh
 ```
 
-O instalador mostra o que vai fazer e pede confirmação. Ele instala só o que falta no sistema, usa um Python próprio e cria o comando `kepler` e um item no menu de aplicativos.
+O instalador mostra o que vai fazer e pede confirmação. Ele instala só o que falta no sistema, usa um Python próprio e cria os comandos `kepler` e `kp` e um item no menu de aplicativos. No KDE Plasma, instala também a janela, o ícone na bandeja e o `kp:` do KRunner.
 
 | Opção | O que faz |
 | :--- | :--- |
@@ -42,6 +44,7 @@ O instalador mostra o que vai fazer e pede confirmação. Ele instala só o que 
 | `--text` | Instala só o modo texto, sem voz nem microfone |
 | `--model nome` | Escolhe o modelo do Ollama |
 | `--no-model` | Não instala o Ollama nem baixa o modelo |
+| `--no-desktop` | Não instala a janela do KDE Plasma |
 | `--dir pasta` | Muda a pasta de instalação (padrão: `~/.local/share/kepler`) |
 | `--yes` | Não pede confirmação |
 
@@ -72,6 +75,10 @@ Para remover, execute `~/.local/share/kepler/uninstall.sh`. Seus dados só são 
 
 ## Como usar
 
+### No terminal
+
+`kp` é um atalho de `kepler`: os dois aceitam os mesmos argumentos.
+
 | Comando | Modo |
 | :--- | :--- |
 | `kepler` | Voz: você fala e ele responde falando. Também dá para digitar |
@@ -80,13 +87,30 @@ Para remover, execute `~/.local/share/kepler/uninstall.sh`. Seus dados só são 
 | `kepler --wake` | Espera você dizer "Kepler" antes de ouvir |
 | `kepler --offline-mode texto` | Sem internet. Aceita `voz`, `texto` ou `hibrido` |
 | `kepler --model nome` | Usa outro modelo instalado no Ollama |
-| `kepler "quanto é 15% de 80"` | Responde uma pergunta e encerra. Com `-y`, também fala |
+| `kp quanto é 15% de 80` | Responde uma pergunta e encerra. Com `-y`, também fala |
+| `kp /status` | Executa um dos [comandos](#comandos-e-teclas) e encerra |
+| `git diff \| kp resuma as mudanças` | Responde com base na saída de outro programa |
+| `kp explique recursão > resposta.md` | Grava só o texto da resposta |
+
+Use aspas se a pergunta tiver `?`, `*` ou outros símbolos que o seu shell interpreta.
 
 Sem instalar o comando, use `./run.sh` na pasta do projeto com as mesmas opções. `start_terminal.sh` abre o assistente em uma janela própria.
 
 Fale ou escreva naturalmente. Digite `/` para ver os comandos e `Tab` para completar.
 
 A primeira resposta do modelo demora mais, porque ele está sendo carregado na RAM.
+
+### No KDE Plasma
+
+Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem tudo o que o terminal tem, com as cores do seu sistema, e aceita arquivos arrastados.
+
+- **Bandeja:** ao fechar a janela, ele continua na bandeja. Clique no ícone para abrir ou esconder e use o botão do meio para falar. O botão direito mostra as outras opções.
+- **Palavra de ativação:** ligue em Configurações → Voz, ou no menu da bandeja, e diga "Kepler" mesmo com a janela fechada. Um balão no canto da tela mostra o que ele ouviu e a resposta.
+- **KRunner:** aperte `Alt+Espaço` e digite `kp:` seguido do pedido, como `kp: timer de 10 minutos`. A resposta aparece em um balão no alto da tela, onde dá para continuar perguntando.
+- **Habilidades:** mostra o que cada uma pode fazer e deixa escolher entre *livre*, *perguntar* e *desligada*, para a habilidade inteira ou para cada ação.
+- **Início automático:** em Configurações → Janela e bandeja. O modelo de IA só vai para a memória quando você usar.
+
+Para criar um atalho de teclado, abra Configurações do Sistema → Teclado → Atalhos, adicione o Kepler e escolha a tecla de "Falar agora" ou "Nova conversa". Pela linha de comando há `kepler --desktop --listen`, `--toggle`, `--ask "pergunta"`, `--quit` e outras opções (`kepler --desktop --help`).
 
 ## O que ele faz
 
@@ -106,6 +130,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `vision` | Lê o texto de imagens e, com um modelo visual, descreve o que aparece | *"Analise o print erro.png"* |
 | **Dia a dia** | | |
 | `timer` | Temporizadores com som e notificação | *"Timer de 15 minutos para o café"* |
+| `nextcloud` 🌐 | Cria, lista e conclui tarefas, e cria e lista eventos na sua agenda. Conecte com `/nextcloud` | *"Marque dentista sexta às 15h"* |
 | `memory` | Notas e lembretes | *"Quais são minhas notas?"* |
 | `media` | Controla música e vídeo de qualquer player | *"Pausa a música"* |
 | `clipboard` | Lê e escreve na área de transferência | *"O que está copiado?"* |
@@ -143,18 +168,23 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | `/online` `/offline` | Libera ou bloqueia as funções de internet, sem perder a conversa |
 | `/gemini auto\|perguntar\|off` | O que fazer quando o modelo local não souber |
 | `/local endereço\|auto\|apagar` | Onde você está |
+| `/nextcloud [endereço\|sair]` | Conecta suas tarefas e sua agenda. `/nextcloud tarefas <lista>` e `/nextcloud agenda <calendário>` escolhem onde salvar |
 | `/modelo [nome]` | Lista ou troca o modelo de IA ✱ |
 | `/desempenho [perfil]` | `economico` (padrão), `equilibrado` ou `maximo` ✱ |
-| `/tema [nome]` | `kepler`, `ambar`, `matrix`, `dracula`, `nord` ou `claro` ✱ |
+| `/transcricao [modelo]` | `base` (padrão, mais leve) ou `small` (entende melhor, três vezes mais lento) ✱ |
+| `/tema [nome]` | No terminal: `kepler`, `ambar`, `matrix`, `dracula`, `nord` ou `claro` ✱ |
 | `/nome [novo nome]` | Troca o nome do assistente ✱ |
 | `/copiar` | Copia a última resposta |
 | `/salvar [arquivo]` | Salva a conversa em Markdown |
 | `/doc [limpar]` | Mostra ou fecha o documento aberto |
 | `/compact` | Resume a conversa com o modelo, para liberar contexto |
 | `/limpar` | Começa uma conversa nova |
-| `/status` `/skills` `/ajuda` `/sair` | Estado do computador, habilidades, ajuda e encerrar |
+| `/skills [nome] [ação] [permissão]` | Lista as habilidades, mostra uma delas ou muda a permissão: `/skills docker perguntar`, `/skills terminal exec desligada` ✱ |
+| `/status` `/ajuda` `/sair` | Estado do computador, ajuda e encerrar |
 
 ✱ A escolha fica salva.
+
+No terminal:
 
 | Tecla | O que faz |
 | :--- | :--- |
@@ -185,13 +215,15 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | Mapas | O lugar buscado e a sua posição | OpenStreetMap e Photon |
 | Localização automática | Identificadores e sinal dos roteadores próximos, sem os nomes das redes | BeaconDB |
 | Gemini | Só o texto da pergunta, sem a conversa nem os documentos | Google |
+| Nextcloud | As tarefas e os eventos que você criar ou consultar. Com ele conectado, "me lembra de..." também vira tarefa | Só o seu servidor |
 | IP e teste de conexão | Uma consulta do seu IP público e o ping | ipify e o endereço testado |
 
 O áudio do microfone nunca sai do computador. O teste de ping é o único que funciona também com `/offline`, e só se você pedir.
 
 **O que ele pode fazer sozinho:**
 
-- **Autorização:** é sempre digitada, nunca por voz, e vale "não" por padrão. Fechar programas, parar containers, sobrescrever arquivos e apagar notas pedem autorização.
+- **Permissões:** cada habilidade, e cada ação dela, pode ficar livre, pedir autorização sempre ou ser desligada. Isso só restringe: o que já pede autorização continua pedindo.
+- **Autorização:** é sempre digitada ou clicada, nunca por voz, e vale "não" por padrão. Fechar programas, parar containers, sobrescrever arquivos e apagar notas pedem autorização.
 - **Comandos:** só os de leitura rodam sem perguntar. Os destrutivos são bloqueados.
 - **Arquivos:** chaves e `.env` são bloqueados. Outros arquivos ocultos pedem autorização.
 - **Páginas:** passam por um proxy local que recusa endereços da rede interna. Links que você não escreveu e que não vieram de uma busca pedem autorização.
@@ -209,6 +241,7 @@ O áudio do microfone nunca sai do computador. O teste de ping é o único que f
 ├── screenshots/      # Capturas de tela
 ├── scratch/          # Arquivos temporários
 ├── audit.log         # Registro das ações sensíveis
+├── nextcloud.json    # Endereço e senha de aplicativo do Nextcloud, se você conectar
 ├── gemini-profile/   # Perfil do navegador invisível usado com o Gemini
 └── gemini.key        # Opcional: chave da API do Gemini
 ```
@@ -221,6 +254,8 @@ O projeto foi feito para computadores sem placa de vídeo e com pouca RAM.
 - **Só as ferramentas necessárias:** cada ferramenta enviada ao modelo custa segundos. Perguntas conceituais não enviam nenhuma.
 - **Resposta em tempo real:** o texto aparece e a voz começa enquanto o restante ainda é gerado.
 - **Memória devolvida:** a voz e a transcrição saem da RAM após 3 minutos parados, e o modelo de IA após 10 minutos ou ao encerrar. Voltam quando você começa a digitar ou falar.
+
+- **Janela separada:** a interface roda em outro processo e não trava enquanto o modelo trabalha. Escondida por um minuto e meio, ela sai da memória; na bandeja, o Kepler ocupa cerca de 150 MB, e mais 180 MB e um décimo de um núcleo com a palavra de ativação ligada.
 
 `/desempenho` define quantos núcleos o modelo usa. Medido em um i5-1035G1 (4 núcleos) com `qwen2.5:3b-instruct`:
 
@@ -244,7 +279,7 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 | `KEPLER_NUM_THREAD` | conforme `/desempenho` | Núcleos usados pelo modelo |
 | `KEPLER_KEEP_ALIVE` | `600` | Segundos parado até o modelo sair da RAM |
 | `KEPLER_AUDIO_IDLE` | `180` | Segundos parados até a voz e a transcrição saírem da RAM |
-| `WHISPER_MODEL_SIZE` | `base` | Modelo de transcrição |
+| `WHISPER_MODEL_SIZE` | conforme `/transcricao` | Modelo de transcrição |
 | `WHISPER_LANG` | `pt` | Idioma da transcrição |
 | `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
 | `GEMINI_API_KEY` | nenhuma | Chave do Gemini, no lugar do arquivo `gemini.key` |
@@ -264,7 +299,8 @@ src/
 ├── core/                 # Agente, contato com o Ollama, protocolo de ferramentas e preferências
 ├── actions/              # Respostas instantâneas, escolha de ferramentas e palavra de ativação
 ├── audio/                # Microfone, transcrição e voz
-├── ui/                   # Tela, barra de digitação, comandos e temas
+├── ui/                   # Tela, barra de digitação, comandos, temas e a ligação com a janela (bridge.py)
+├── desktop/              # Janela do KDE Plasma, bandeja e KRunner, com o Python e o Qt do sistema
 ├── memory/               # Histórico, documento aberto e cache
 ├── config/               # Configuração e pastas
 └── skills/               # Uma pasta por habilidade, mais as regras de segurança
@@ -288,7 +324,9 @@ Para ensinar outra palavra de ativação, use `scripts/train_wakeword.py`. Ele c
 .venv/bin/python scripts/train_wakeword.py Nome --test-voice voz-que-ficou-fora-do-treino.onnx
 ```
 
-Para criar uma habilidade, herde de `skills/base.py`, registre em `skills/registry.py`, descreva em `TOOL_BRIEFS` (`config/config.py`) e ensine quando usá-la em `SKILL_RULES` (`actions/intent_router.py`). Se ela usar a internet, inclua em `ONLINE_SKILLS` (`config/config.py`).
+A janela (`src/desktop/app.py`) inicia `main.py --bridge` e os dois trocam mensagens em JSON, uma por linha. O formato está no começo de `src/ui/bridge.py` e serve para qualquer outra interface. O que aparece na tela passa por `ui/render.py`, que escreve no terminal ou envia um evento.
+
+Para criar uma habilidade, herde de `skills/base.py`, registre em `skills/registry.py`, apresente em `CATALOG` (`skills/policy.py`), descreva em `TOOL_BRIEFS` (`config/config.py`) e ensine quando usá-la em `SKILL_RULES` (`actions/intent_router.py`). Se ela usar a internet, inclua em `ONLINE_SKILLS` (`config/config.py`).
 
 ## Licença
 

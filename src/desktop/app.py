@@ -1,0 +1,923 @@
+#!/usr/bin/env python3
+"""
+Kepler para KDE Plasma: janela, ícone na bandeja e balão de voz.
+
+Roda com o Python e o Qt do sistema. O assistente fica em outro processo (main.py --bridge, com o ambiente dele), e os
+dois trocam mensagens em JSON: ver src/ui/bridge.py. A interface só existe na memória enquanto está em uso.
+"""
+
+import argparse
+import ctypes
+import gc
+import json
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+try:
+    from PySide6.QtCore import (
+        Property, QAbstractListModel, QByteArray, QModelIndex, QObject, QProcess, QSettings, Qt, QTimer, QUrl, Signal, Slot,
+    )
+    from PySide6.QtGui import QActionGroup, QDesktopServices, QGuiApplication, QIcon
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQuickControls2 import QQuickStyle
+    from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+except ImportError as error:
+    sys.exit(f"Falta o PySide6 no Python do sistema ({error}). Execute o install.sh de novo para instalar a versão de janela.")
+
+import krunner
+from markdown import excerpt, safe_document, safe_markdown, split_segments
+
+ROOT = Path(__file__).resolve().parents[2]
+QML = Path(__file__).resolve().parent / "qml"
+ICONS = ROOT / "assets" / "icons"
+APP_ID = "kepler"
+MAX_ROWS = 1500
+# A resposta chega em dezenas de fragmentos por segundo; redesenhar a cada um só gastaria CPU
+FLUSH_MS = 70
+# Tempo escondida até a interface sair da memória
+RELEASE_MS = 90_000
+BALLOON_MS = 9_000
+EXIT_MS = 7_000
+
+
+class Conversation(QAbstractListModel):
+    """Linhas da conversa: mensagens, trechos de resposta, ferramentas e avisos."""
+
+    KIND, TEXT, DETAIL, STYLE = range(Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 5)
+    countChanged = Signal()
+    flushed = Signal()
+
+    def __init__(self, parent: QObject) -> None:
+        super().__init__(parent)
+        self._rows: List[Dict[str, str]] = []
+        self._raw = ""
+        # Primeira linha da resposta em andamento; -1 quando não há
+        self._start = -1
+        self._dirty = False
+        self._timer = QTimer(self, singleShot=True, interval=FLUSH_MS)
+        self._timer.timeout.connect(self.flush)
+
+    def roleNames(self) -> Dict[int, QByteArray]:
+        return {self.KIND: QByteArray(b"kind"), self.TEXT: QByteArray(b"body"), self.DETAIL: QByteArray(b"detail"), self.STYLE: QByteArray(b"tone")}
+
+    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self._rows)
+
+    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
+        if not index.isValid():
+            return None
+        return self._rows[index.row()].get({self.KIND: "kind", self.TEXT: "text", self.DETAIL: "detail", self.STYLE: "style"}.get(role, "text"), "")
+
+    @Property(int, notify=countChanged)
+    def count(self) -> int:
+        return len(self._rows)
+
+    @property
+    def reply(self) -> str:
+        """Texto da resposta em andamento ou da última."""
+        return self._raw
+
+    def add(self, kind: str, text: str, detail: str = "", style: str = "") -> None:
+        """Acrescenta uma linha no fim."""
+        if len(self._rows) >= MAX_ROWS and self._start < 0:
+            cut = MAX_ROWS // 5
+            self.beginRemoveRows(QModelIndex(), 0, cut - 1)
+            del self._rows[:cut]
+            self.endRemoveRows()
+        self.beginInsertRows(QModelIndex(), len(self._rows), len(self._rows))
+        self._rows.append({"kind": kind, "text": text, "detail": detail, "style": style})
+        self.endInsertRows()
+        self.countChanged.emit()
+
+    def add_block(self, text: str) -> None:
+        """Saída de um comando; as consecutivas formam um bloco só."""
+        # A margem que os comandos usam no terminal não faz sentido aqui
+        text = "\n".join(line[2:] if line.startswith("  ") else line for line in text.split("\n"))
+        if self._rows and self._rows[-1]["kind"] == "block":
+            self._set(len(self._rows) - 1, self._rows[-1]["text"] + "\n" + text)
+        else:
+            self.add("block", text)
+
+    def begin_reply(self, note: str) -> None:
+        """Começa uma resposta."""
+        self.end_reply()
+        self.add("header", note)
+        self._raw, self._start = "", len(self._rows)
+
+    def feed(self, delta: str) -> None:
+        """Recebe um fragmento da resposta."""
+        self._raw += delta
+        self._dirty = True
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def flush(self) -> None:
+        """Leva para a tela o que chegou: só o último trecho muda, os anteriores já estão prontos."""
+        if not self._dirty or self._start < 0:
+            return
+        self._dirty = False
+        shown = len(self._rows) - self._start
+        for index, segment in enumerate(split_segments(self._raw)):
+            text = safe_markdown(segment.text) if segment.kind == "text" else segment.text
+            if index >= shown:
+                self.add(segment.kind, text, segment.language)
+            elif index >= shown - 1:
+                self._set(self._start + index, text, segment.kind, segment.language)
+        self.flushed.emit()
+
+    def end_reply(self) -> None:
+        """Conclui a resposta, se houver uma."""
+        self.flush()
+        self._start = -1
+
+    def clear(self) -> None:
+        """Apaga tudo."""
+        self.beginResetModel()
+        self._rows.clear()
+        self._raw, self._start, self._dirty = "", -1, False
+        self.endResetModel()
+        self.countChanged.emit()
+
+    def _set(self, row: int, text: str, kind: str = "", detail: str = "") -> None:
+        item = self._rows[row]
+        changed = {**item, "text": text, "kind": kind or item["kind"], "detail": detail or item["detail"]}
+        if changed != item:
+            self._rows[row] = changed
+            self.dataChanged.emit(self.index(row), self.index(row))
+
+
+class Engine(QObject):
+    """Processo do assistente."""
+
+    event = Signal(dict)
+    stopped = Signal()
+
+    def __init__(self, parent: QObject) -> None:
+        super().__init__(parent)
+        self._buffer = b""
+        self._process = QProcess(self)
+        self._process.setProcessChannelMode(QProcess.ProcessChannelMode.ForwardedErrorChannel)
+        self._process.readyReadStandardOutput.connect(self._read)
+        self._process.finished.connect(self.stopped)
+        self._process.errorOccurred.connect(self._failed)
+
+    @property
+    def running(self) -> bool:
+        return self._process.state() != QProcess.ProcessState.NotRunning
+
+    def start(self) -> None:
+        self._buffer = b""
+        self._process.start(str(ROOT / ".venv/bin/python"), [str(ROOT / "main.py"), "--bridge"])
+
+    def send(self, kind: str, **data: Any) -> None:
+        if not self.running:
+            self.start()
+        self._process.write(json.dumps({"type": kind, **data}, ensure_ascii=False).encode() + b"\n")
+
+    def close(self) -> None:
+        """Pede para o assistente encerrar; ele tem alguns segundos para tirar o modelo da RAM."""
+        self._process.closeWriteChannel()
+
+    def kill(self) -> None:
+        self._process.kill()
+
+    def _failed(self, problem: QProcess.ProcessError) -> None:
+        if problem == QProcess.ProcessError.FailedToStart:
+            self.stopped.emit()
+
+    def _read(self) -> None:
+        *lines, self._buffer = (self._buffer + bytes(self._process.readAllStandardOutput())).split(b"\n")
+        for line in lines:
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            self.event.emit(message)
+
+
+class Backend(QObject):
+    """O que a interface em QML enxerga."""
+
+    stateChanged = Signal()
+    detailsChanged = Signal()
+    activityChanged = Signal()
+    levelsChanged = Signal()
+    busyChanged = Signal()
+    askChanged = Signal()
+    balloonChanged = Signal()
+    optionsChanged = Signal()
+    draftChanged = Signal()
+    completions = Signal(int, list)
+    toast = Signal(str)
+    openPage = Signal(str)
+    finished = Signal(str)
+    asked = Signal(str)
+    exited = Signal()
+    openWindow = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._options = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "kepler", "desktop", self)
+        self._conversation = Conversation(self)
+        self._state: Dict[str, Any] = {"name": "Kepler", "mode": "texto", "model": "", "offline": False, "wake": False, "context": 0, "document": ""}
+        self._details: Dict[str, Any] = {}
+        self._activity: Dict[str, Any] = {"kind": "", "label": "", "reason": "", "speaking": False}
+        self._levels: List[int] = []
+        self._busy = False
+        self._ask: Dict[str, Any] = {}
+        self._heard = ""
+        self._balloon = False
+        # Respostas e avisos do pedido atual, em Markdown, para o balão
+        self._parts: List[str] = []
+        self._by_voice = False
+        # O pedido veio do KRunner: o balão aparece no alto da tela, perto de onde a pessoa digitou
+        self._typed = False
+        self._requested_listen = False
+        self._started = 0.0
+        self._draft = ""
+        self._answered = False
+        self._exiting = False
+        # Definido pela aplicação: a janela está à vista e em uso
+        self.window_active = False
+        self._balloon_timer = QTimer(self, singleShot=True, interval=BALLOON_MS)
+        self._balloon_timer.timeout.connect(self.hideBalloon)
+        self._conversation.flushed.connect(self._refresh_balloon)
+        self.engine = Engine(self)
+        self.engine.event.connect(self._on_event)
+        self.engine.stopped.connect(self._on_stopped)
+
+    # ---- propriedades
+
+    @Property(QObject, constant=True)
+    def conversation(self) -> QObject:
+        return self._conversation
+
+    @Property("QVariantMap", notify=stateChanged)
+    def state(self) -> Dict[str, Any]:
+        return self._state
+
+    @Property("QVariantMap", notify=detailsChanged)
+    def details(self) -> Dict[str, Any]:
+        return self._details
+
+    @Property("QVariantMap", notify=activityChanged)
+    def activity(self) -> Dict[str, Any]:
+        return self._activity
+
+    @Property("QVariantList", notify=levelsChanged)
+    def levels(self) -> List[int]:
+        return self._levels
+
+    @Property(bool, notify=busyChanged)
+    def busy(self) -> bool:
+        return self._busy
+
+    @Property("QVariantMap", notify=askChanged)
+    def ask(self) -> Dict[str, Any]:
+        return self._ask
+
+    @Property(bool, notify=balloonChanged)
+    def balloon(self) -> bool:
+        return self._balloon
+
+    @Property(str, notify=balloonChanged)
+    def heard(self) -> str:
+        return self._heard
+
+    @Property(str, notify=balloonChanged)
+    def answer(self) -> str:
+        return safe_document("\n\n".join(part for part in self._parts if part)) if self._balloon else ""
+
+    @Property(bool, notify=balloonChanged)
+    def typed(self) -> bool:
+        return self._typed
+
+    @Property(str, notify=draftChanged)
+    def draft(self) -> str:
+        return self._draft
+
+    @draft.setter
+    def draft(self, text: str) -> None:
+        # Guardado aqui porque a interface sai da memória quando fica escondida
+        self._draft = text
+
+    @Property(bool, notify=optionsChanged)
+    def keepInTray(self) -> bool:
+        return self._options.value("tray", True, type=bool)
+
+    @keepInTray.setter
+    def keepInTray(self, value: bool) -> None:
+        self._options.setValue("tray", value)
+        self.optionsChanged.emit()
+
+    @Property(bool, notify=optionsChanged)
+    def showBalloon(self) -> bool:
+        return self._options.value("balloon", True, type=bool)
+
+    @showBalloon.setter
+    def showBalloon(self, value: bool) -> None:
+        self._options.setValue("balloon", value)
+        self.optionsChanged.emit()
+
+    @Property(bool, notify=optionsChanged)
+    def autostart(self) -> bool:
+        return _autostart_file().exists()
+
+    @autostart.setter
+    def autostart(self, value: bool) -> None:
+        path = _autostart_file()
+        try:
+            if value:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(
+                    "[Desktop Entry]\nType=Application\nName=Kepler\nComment=Assistente na bandeja do sistema\n"
+                    f'Exec="{ROOT / "run.sh"}" --desktop --tray\nIcon=kepler\nX-KDE-autostart-phase=2\n', encoding="utf-8")
+            else:
+                path.unlink(missing_ok=True)
+        except OSError as error:
+            self.toast.emit(f"Não foi possível mudar o início automático: {error}")
+        self.optionsChanged.emit()
+
+    # ---- ações
+
+    @Slot(str)
+    def send(self, text: str) -> None:
+        """Envia uma mensagem ou um comando para a conversa."""
+        if text.strip():
+            self._by_voice = self._typed = False
+            self.engine.send("message", text=text.strip())
+
+    @Slot(str)
+    def askInBalloon(self, text: str) -> None:
+        """Envia uma mensagem e mostra a resposta no balão do alto da tela, sem abrir a janela."""
+        if not text.strip():
+            return
+        self._by_voice, self._typed = False, True
+        self._heard, self._answered, self._parts = text.strip(), False, []
+        self._balloon_timer.stop()
+        self._balloon = True
+        self.balloonChanged.emit()
+        self.engine.send("message", text=text.strip())
+
+    @Slot()
+    def copyAnswer(self) -> None:
+        self.copy(self._conversation.reply if self._answered else self._heard)
+
+    @Slot(bool)
+    def holdBalloon(self, hold: bool) -> None:
+        """Com o mouse ou o teclado no balão, ele não some."""
+        if hold:
+            self._balloon_timer.stop()
+        elif self._balloon and not self._busy:
+            self._start_balloon_timer()
+
+    @Slot(str)
+    def command(self, text: str) -> None:
+        """Executa um comando das telas de configuração: o resultado aparece como aviso, fora da conversa."""
+        self.engine.send("message", text=text, quiet=True)
+
+    @Slot()
+    def newConversation(self) -> None:
+        self.cancel()
+        self.command("/limpar")
+
+    @Slot()
+    def listen(self) -> None:
+        """Ouve uma mensagem pelo microfone."""
+        self._requested_listen = self._by_voice = True
+        self._typed = False
+        self._heard, self._answered, self._parts = "", False, []
+        self.engine.send("listen")
+
+    @Slot()
+    def stop(self) -> None:
+        """Interrompe o que estiver em andamento: conclui a escuta, cala a voz ou cancela a resposta."""
+        if self._activity["kind"] in ("listening", "speaking"):
+            self.engine.send("skip")
+        else:
+            self.cancel()
+
+    @Slot()
+    def cancel(self) -> None:
+        if self._busy:
+            self.engine.send("cancel")
+
+    @Slot()
+    def wakeModel(self) -> None:
+        self.engine.send("wake")
+
+    @Slot(int, str, bool)
+    def complete(self, request: int, text: str, requested: bool) -> None:
+        self.engine.send("complete", id=request, text=text, tab=requested)
+
+    @Slot()
+    def loadDetails(self) -> None:
+        self.engine.send("details")
+
+    @Slot(bool)
+    def answerAsk(self, allow: bool) -> None:
+        if self._ask:
+            self.engine.send("answer", id=self._ask["id"], allow=allow)
+            self._ask = {}
+            self.askChanged.emit()
+
+    @Slot(str)
+    def copy(self, text: str) -> None:
+        QGuiApplication.clipboard().setText(text)
+        self.toast.emit("Copiado.")
+
+    @Slot(str)
+    def openLink(self, link: str) -> None:
+        """Abre um link da conversa. Só endereços da web: o texto pode vir de uma página ou de um arquivo."""
+        url = QUrl(link)
+        if url.scheme() in ("http", "https", "mailto"):
+            QDesktopServices.openUrl(url)
+        else:
+            self.toast.emit("Esse link não é um endereço da web.")
+
+    @Slot()
+    def openDataFolder(self) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path.home() / ".voice_assistant")))
+
+    @Slot("QVariantList", result=str)
+    def pathsToText(self, urls: List[QUrl]) -> str:
+        """Arquivos soltos na janela, no formato que o assistente entende."""
+        paths = [QUrl(url).toLocalFile() for url in urls]
+        home = str(Path.home())
+        return " ".join("~" + path[len(home):] if path.startswith(home + "/") else path for path in paths if path)
+
+    @Slot()
+    def hideBalloon(self) -> None:
+        self._balloon_timer.stop()
+        if self._balloon:
+            self._balloon = False
+            self.balloonChanged.emit()
+
+    def told_about_tray(self) -> bool:
+        """Indica se a pessoa já foi avisada de que fechar a janela não encerra; só vale avisar uma vez."""
+        told = self._options.value("told", False, type=bool)
+        self._options.setValue("told", True)
+        return told
+
+    def shutdown(self) -> None:
+        """Encerra o assistente; 'exited' avisa quando ele terminar."""
+        self._exiting = True
+        self.hideBalloon()
+        if not self.engine.running:
+            self.exited.emit()
+            return
+        self.engine.close()
+        QTimer.singleShot(EXIT_MS, self.engine.kill)
+
+    # ---- eventos do assistente
+
+    def _on_event(self, message: Dict[str, Any]) -> None:
+        kind = message.pop("type", "")
+        quiet = message.pop("quiet", False)
+        if kind == "status":
+            self._on_status(message)
+        elif kind == "text":
+            self._answered = True
+            self._parts = self._parts or [""]
+            self._parts[-1] += message["delta"]
+            self._conversation.feed(message["delta"])
+        elif kind == "state":
+            self._state = message
+            self.stateChanged.emit()
+        elif kind == "busy":
+            self._on_busy(message["value"], quiet)
+        elif kind == "user":
+            self._heard, self._answered, self._parts = message["text"], False, []
+            self._conversation.end_reply()
+            self._conversation.add("user", message["text"])
+            self._update_balloon()
+        elif kind == "reply":
+            self._parts.append("")
+            self._conversation.begin_reply(message["note"])
+        elif kind == "notice":
+            if quiet:
+                self.toast.emit(message["text"])
+            else:
+                self._conversation.end_reply()
+                self._conversation.add("notice", message["text"], style=message["style"])
+                self._parts.append(message["text"])
+                self._refresh_balloon()
+        elif kind == "tool":
+            self._conversation.end_reply()
+            detail = message["detail"] + (f"\n{message['error']}" if message["error"] else "")
+            self._conversation.add("tool", message["name"], detail, "ok" if message["ok"] else "error")
+        elif kind == "block":
+            self._conversation.end_reply()
+            self._conversation.add_block(message["text"])
+            self._parts.append(f"```\n{message['text']}\n```")
+            self._refresh_balloon()
+        elif kind == "footer":
+            self._conversation.end_reply()
+            self._conversation.add("footer", message["text"], self._conversation.reply)
+        elif kind == "ask":
+            self._ask = message
+            self.askChanged.emit()
+            self.asked.emit(message["label"])
+        elif kind == "ask_end":
+            self._ask = {}
+            self.askChanged.emit()
+        elif kind == "details":
+            self._details = message
+            self.detailsChanged.emit()
+        elif kind == "completions":
+            self.completions.emit(message["id"], message["items"])
+        elif kind == "clear":
+            self._conversation.clear()
+        elif kind == "exit":
+            self._exiting = True
+
+    def _on_status(self, message: Dict[str, Any]) -> None:
+        activity = {
+            "kind": message["activity"], "label": message.get("label", ""), "reason": message.get("reason", ""),
+            "speaking": message.get("speaking", False),
+        }
+        if activity["kind"] == "wake" and not self._busy:
+            self._by_voice = True
+        if activity != self._activity:
+            self._activity = activity
+            self.activityChanged.emit()
+            self._update_balloon()
+        if "levels" in message and (self.window_active or self._balloon):
+            self._levels = message["levels"]
+            self.levelsChanged.emit()
+
+    def _on_busy(self, value: bool, quiet: bool) -> None:
+        self._busy = value
+        self.busyChanged.emit()
+        if value:
+            self._started = time.monotonic()
+            return
+        self._conversation.end_reply()
+        self._requested_listen = False
+        if quiet:
+            return
+        if self._balloon:
+            self.balloonChanged.emit()
+            self._start_balloon_timer()
+        elif self._answered and not self.window_active and time.monotonic() - self._started > 3:
+            self.finished.emit(excerpt(self._conversation.reply))
+
+    def _update_balloon(self) -> None:
+        """Mostra o balão quando a conversa por voz acontece com a janela escondida."""
+        kind = self._activity["kind"]
+        listening = kind == "listening" and (self._state["wake"] or self._requested_listen or self._activity["speaking"])
+        wanted = listening or (self._by_voice and kind in ("working", "speaking"))
+        if wanted and self.showBalloon and not self.window_active:
+            if listening and not self._balloon:
+                self._heard, self._answered, self._parts = "", False, []
+            if listening:
+                self._typed = False
+            self._balloon = True
+            self._balloon_timer.stop()
+        elif self._balloon and not self._busy and not self._typed and not self._balloon_timer.isActive():
+            self._start_balloon_timer()
+        self.balloonChanged.emit()
+
+    def _refresh_balloon(self) -> None:
+        if self._balloon:
+            self.balloonChanged.emit()
+
+    def _start_balloon_timer(self) -> None:
+        """O balão fica mais tempo quando há mais para ler."""
+        self._balloon_timer.start(BALLOON_MS + 45 * min(1500, sum(map(len, self._parts))))
+
+    def _on_stopped(self) -> None:
+        if self._exiting:
+            self.exited.emit()
+            return
+        self._busy, self._ask = False, {}
+        self._activity = {"kind": "", "label": "", "reason": "", "speaking": False}
+        for changed in (self.busyChanged, self.askChanged, self.activityChanged):
+            changed.emit()
+        self._conversation.end_reply()
+        self._conversation.add("notice", "O assistente parou de funcionar. Ele volta quando você enviar outra mensagem.", style="error")
+
+
+def _return_memory() -> None:
+    """Devolve ao sistema o que a interface ocupava; sem isto a biblioteca C guarda as páginas para reutilizar."""
+    gc.collect()
+    try:
+        ctypes.CDLL(None).malloc_trim(0)
+    except (OSError, AttributeError):
+        # Só existe na glibc
+        pass
+
+
+def _autostart_file() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autostart" / "kepler.desktop"
+
+
+def _icon(name: str) -> QIcon:
+    # Pelo nome, o Plasma ajusta as cores ao painel; o arquivo serve para quando os ícones não foram instalados
+    return QIcon.fromTheme(name) if QIcon.hasThemeIcon(name) else QIcon(str(ICONS / f"{name}.svg"))
+
+
+class Desktop(QObject):
+    """Janela, bandeja e a ligação entre elas e o assistente."""
+
+    def __init__(self, app: QApplication, backend: Backend) -> None:
+        super().__init__()
+        self._app = app
+        self.backend = backend
+        self._qml: Optional[QQmlApplicationEngine] = None
+        self._windows: Dict[str, Any] = {}
+        self._release = QTimer(self, singleShot=True, interval=RELEASE_MS)
+        self._release.timeout.connect(self._release_interface)
+        self._tray = self._build_tray()
+        backend.stateChanged.connect(self._update_tray)
+        backend.activityChanged.connect(self._update_tray)
+        backend.balloonChanged.connect(self._on_balloon)
+        backend.asked.connect(self._on_ask)
+        backend.openWindow.connect(self.show)
+        backend.finished.connect(self._notify)
+        backend.exited.connect(app.quit)
+        self._update_tray()
+
+    # ---- janela
+
+    def _load(self, name: str) -> Any:
+        """Cria uma das janelas (Main ou Balloon), se ela ainda não existir."""
+        self._release.stop()
+        if self._qml is None:
+            self._qml = QQmlApplicationEngine()
+            self._qml.rootContext().setContextProperty("backend", self.backend)
+        if name not in self._windows:
+            before = len(self._qml.rootObjects())
+            self._qml.load(QUrl.fromLocalFile(str(QML / f"{name}.qml")))
+            created = self._qml.rootObjects()[before:]
+            self._windows[name] = created[0] if created else None
+        return self._windows[name]
+
+    @property
+    def _window(self) -> Any:
+        return self._windows.get("Main")
+
+    def show(self, page: str = "") -> None:
+        """Mostra a janela, opcionalmente em uma das páginas."""
+        if self._window is None:
+            if self._load("Main") is None:
+                message = "A janela não abriu. Confira se o Kirigami e o Kirigami Addons estão instalados."
+                self._notify(message)
+                print(message, file=sys.stderr)
+                return
+            self._window.activeChanged.connect(self._track)
+            self._window.visibleChanged.connect(self._track)
+        self._window.show()
+        self._window.raise_()
+        self._window.requestActivate()
+        self.backend.hideBalloon()
+        self.backend.wakeModel()
+        if page:
+            self.backend.openPage.emit(page)
+
+    def toggle(self) -> None:
+        if self._window is not None and self._window.isVisible() and self._window.isActive():
+            self._window.hide()
+        else:
+            self.show()
+
+    def _track(self) -> None:
+        if self._window is None:
+            return
+        self.backend.window_active = self._window.isVisible() and self._window.isActive()
+        if self._window.isVisible():
+            self._release.stop()
+            return
+        if not self.backend.keepInTray or self._tray is None:
+            self.quit()
+        else:
+            self._release.start()
+            if not self.backend.told_about_tray():
+                self._notify("Continuo aqui na bandeja. Para encerrar, use Sair no meu ícone.")
+
+    def _on_balloon(self) -> None:
+        if self.backend.balloon:
+            if "Balloon" not in self._windows and self._load("Balloon") is None:
+                # Sem o LayerShellQt não há balão; a resposta aparece na janela
+                self.show()
+        elif self._qml is not None and not (self._window and self._window.isVisible()) and not self._release.isActive():
+            self._release.start()
+
+    def _release_interface(self) -> None:
+        """Escondida há algum tempo: devolve a memória. A conversa continua no modelo e reaparece ao abrir."""
+        if self._qml is None or self.backend.balloon or self.backend.ask or (self._window and self._window.isVisible()):
+            return
+        qml, self._qml, self._windows = self._qml, None, {}
+        self.backend.window_active = False
+        qml.destroyed.connect(lambda: QTimer.singleShot(500, _return_memory))
+        qml.deleteLater()
+
+    # ---- bandeja
+
+    def _build_tray(self) -> Optional[QSystemTrayIcon]:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return None
+        tray = QSystemTrayIcon(_icon("kepler-tray"), self)
+        menu = QMenu()
+        self._open_action = menu.addAction(QIcon.fromTheme("window"), "Abrir o Kepler", self.show)
+        self._talk_action = menu.addAction(QIcon.fromTheme("audio-input-microphone"), "Falar agora", self._talk)
+        menu.addSeparator()
+        self._wake_action = menu.addAction("Esperar eu chamar")
+        self._wake_action.setCheckable(True)
+        self._wake_action.triggered.connect(lambda on: self.backend.command(f"/wake {'on' if on else 'off'}"))
+        self._offline_action = menu.addAction("Trabalhar sem internet")
+        self._offline_action.setCheckable(True)
+        self._offline_action.triggered.connect(lambda on: self.backend.command("/offline" if on else "/online"))
+        modes = menu.addMenu(QIcon.fromTheme("dialog-messages"), "Modo")
+        group = QActionGroup(menu)
+        self._mode_actions = {}
+        for mode, label in (("texto", "Texto: digitar e ler"), ("hibrido", "Híbrido: digitar e ouvir"), ("voz", "Voz: falar e ouvir")):
+            action = modes.addAction(label)
+            action.setCheckable(True)
+            action.triggered.connect(lambda _, name=mode: self.backend.command(f"/{name}"))
+            group.addAction(action)
+            self._mode_actions[mode] = action
+        menu.addSeparator()
+        menu.addAction(QIcon.fromTheme("preferences-plugin"), "Habilidades", lambda: self.show("skills"))
+        menu.addAction(QIcon.fromTheme("configure"), "Configurações", lambda: self.show("settings"))
+        menu.addSeparator()
+        menu.addAction(QIcon.fromTheme("application-exit"), "Sair", self.quit)
+        self._menu = menu
+        tray.setContextMenu(menu)
+        tray.activated.connect(self._on_tray)
+        tray.messageClicked.connect(self.show)
+        tray.show()
+        return tray
+
+    def _on_tray(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self.toggle()
+        elif reason == QSystemTrayIcon.ActivationReason.MiddleClick:
+            self._talk()
+
+    def _talk(self) -> None:
+        if self.backend.busy or self.backend.activity["kind"] in ("listening", "speaking"):
+            self.backend.stop()
+        else:
+            self.backend.listen()
+
+    def _update_tray(self) -> None:
+        if self._tray is None:
+            return
+        state, kind = self.backend.state, self.backend.activity["kind"]
+        active = kind in ("listening", "speaking", "working")
+        icon = "kepler-tray-active" if active else "kepler-tray" if state["wake"] else "kepler-tray-off"
+        if icon != self._tray.property("shown"):
+            self._tray.setProperty("shown", icon)
+            self._tray.setIcon(_icon(icon))
+        text = {"listening": "Ouvindo", "speaking": "Falando", "working": "Pensando"}.get(
+            kind, f"Esperando você dizer \"{state.get('wake_word', 'Kepler')}\"" if state["wake"] else "Pronto")
+        self._tray.setToolTip(f"{state['name']}: {text}")
+        self._talk_action.setText("Parar" if active else "Falar agora")
+        self._wake_action.setText(f"Esperar eu chamar \"{state.get('wake_word', 'Kepler')}\"")
+        self._wake_action.setChecked(state["wake"])
+        self._offline_action.setChecked(state["offline"])
+        self._mode_actions[state["mode"]].setChecked(True)
+
+    def _notify(self, text: str) -> None:
+        if self._tray is not None and text:
+            self._tray.showMessage(self.backend.state["name"], text, _icon("kepler"))
+
+    def _on_ask(self, label: str) -> None:
+        """Uma autorização precisa ser vista: traz a janela para a frente."""
+        if not self.backend.window_active:
+            self._notify(f"Preciso da sua autorização: {label}")
+            self.show()
+
+    def quit(self) -> None:
+        if self._window is not None:
+            self._window.blockSignals(True)
+            self._window.hide()
+        if self._tray is not None:
+            self._tray.hide()
+        self.backend.shutdown()
+
+    # ---- pedidos de outra execução
+
+    def handle(self, request: Dict[str, Any]) -> None:
+        """Atende às opções da linha de comando, desta ou de uma segunda execução."""
+        token = request.get("token")
+        if token:
+            # Sem isto o Wayland não deixa a janela vir para a frente
+            os.environ["XDG_ACTIVATION_TOKEN"] = str(token)
+        action = request.get("action")
+        if action == "listen":
+            self.backend.listen()
+        elif action == "ask":
+            self.backend.askInBalloon(str(request.get("text") or ""))
+            return
+        elif action == "toggle":
+            self.toggle()
+        elif action == "new":
+            self.backend.newConversation()
+            self.show()
+        elif action == "quit":
+            self.quit()
+        elif action in ("skills", "settings"):
+            self.show(action)
+        elif action != "tray" or self._tray is None:
+            self.show()
+        if request.get("text"):
+            self.backend.send(str(request["text"]))
+
+
+def parse_args() -> Dict[str, Any]:
+    """Interpreta a linha de comando como um pedido à janela."""
+    parser = argparse.ArgumentParser(prog="kepler --desktop", description="Kepler em uma janela do KDE Plasma")
+    parser.add_argument("pergunta", nargs="*", help="abre a janela e já envia esta mensagem")
+    options = parser.add_mutually_exclusive_group()
+    for name, text in (
+        ("tray", "inicia só na bandeja"), ("ask", "responde à pergunta em um balão, sem abrir a janela"), ("listen", "ouve uma mensagem pelo microfone"), ("toggle", "mostra ou esconde a janela"),
+        ("new", "começa uma conversa nova"), ("skills", "abre as habilidades"), ("settings", "abre as configurações"), ("quit", "encerra"),
+    ):
+        options.add_argument(f"--{name}", dest="action", action="store_const", const=name, help=text)
+    args = parser.parse_args()
+    return {"action": args.action or "show", "text": " ".join(args.pergunta), "token": os.environ.pop("XDG_ACTIVATION_TOKEN", "")}
+
+
+def send_to_running(address: str, request: Dict[str, Any]) -> bool:
+    """Entrega o pedido à janela que já estiver aberta."""
+    socket = QLocalSocket()
+    socket.connectToServer(address)
+    if not socket.waitForConnected(500):
+        return False
+    socket.write(json.dumps(request, ensure_ascii=False).encode() + b"\n")
+    socket.waitForBytesWritten(1000)
+    socket.disconnectFromServer()
+    return True
+
+
+def serve(address: str, desktop: Desktop) -> QLocalServer:
+    """Recebe os pedidos das próximas execuções. O endereço fica na pasta privada da sessão do usuário."""
+    server = QLocalServer(desktop)
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+
+    def accept() -> None:
+        socket = server.nextPendingConnection()
+
+        def read() -> None:
+            if not socket.canReadLine():
+                return
+            try:
+                request = json.loads(bytes(socket.readLine()))
+            except ValueError:
+                return
+            if isinstance(request, dict):
+                desktop.handle(request)
+
+        socket.readyRead.connect(read)
+        socket.disconnected.connect(socket.deleteLater)
+        read()
+
+    server.newConnection.connect(accept)
+    if not server.listen(address):
+        QLocalServer.removeServer(address)
+        server.listen(address)
+    return server
+
+
+def main() -> None:
+    """Abre a janela, ou repassa o pedido à que já está aberta."""
+    request = parse_args()
+    address = str(Path(os.environ.get("XDG_RUNTIME_DIR") or Path.home()) / "kepler-desktop.sock")
+    if send_to_running(address, request):
+        return
+    if request["action"] == "quit":
+        return
+    if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
+        QQuickStyle.setStyle("org.kde.desktop")
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName(APP_ID)
+    app.setApplicationDisplayName("Kepler")
+    app.setDesktopFileName(APP_ID)
+    app.setWindowIcon(_icon("kepler"))
+    app.setQuitOnLastWindowClosed(False)
+    for number in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(number, signal.SIG_DFL)
+
+    backend = Backend()
+    desktop = Desktop(app, backend)
+    server = serve(address, desktop)
+    runner = krunner.serve(desktop.handle)
+    backend.engine.start()
+    desktop.handle(request)
+    code = app.exec()
+    server.close()
+    del runner
+    # Encerra sem desmontar os objetos do Qt em ordem arbitrária, o que pode falhar na saída do Python
+    sys.stdout.flush()
+    os._exit(code)
+
+
+if __name__ == "__main__":
+    main()

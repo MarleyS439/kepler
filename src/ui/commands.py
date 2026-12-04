@@ -4,6 +4,7 @@ Comandos internos ('/...'): fonte única para execução, autocompletar e ajuda.
 
 import difflib
 import re
+import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
@@ -21,9 +22,12 @@ from core import llm, settings
 from memory.active_context import active_context
 from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, compact_history, get_history_token_estimate, reset_history
+from skills import policy
 from skills.maps import location
+from skills.nextcloud import client as nextcloud
+from skills.nextcloud.skill import choose as choose_list
 from skills.registry import registry
-from ui import render, theme
+from ui import events, render, theme
 from ui.render import activity, notice
 from ui.theme import console
 
@@ -88,7 +92,8 @@ def _model(arg: str) -> None:
         for name, detail in models:
             active = name == config.OLLAMA_MODEL
             console.print(Text(f"  {'●' if active else '○'} {name:<24}", "accent" if active else "") + Text(detail, "dim2"))
-        console.print(Text("  Ctrl+O abre a lista na barra. Modelos menores usam menos memória e CPU.", "dim2"))
+        shortcut = "" if events.active() else "Ctrl+O abre a lista na barra. "
+        console.print(Text(f"  {shortcut}Modelos menores usam menos memória e CPU.", "dim2"))
         return
     previous = config.OLLAMA_MODEL
     message = config.set_model(arg)
@@ -151,6 +156,73 @@ def _place(arg: str) -> None:
     notice(message)
 
 
+def _nextcloud(arg: str) -> None:
+    account = nextcloud.load_account()
+    word, _, value = arg.partition(" ")
+    choice = normalize_input(word)
+    if choice in ("sair", "desconectar", "apagar"):
+        if not account:
+            notice("Nenhum Nextcloud conectado.", "dim2", "·")
+        elif nextcloud.disconnect(account):
+            notice("Nextcloud desconectado, e a senha do assistente foi revogada.")
+        else:
+            notice("Apaguei a conta daqui, mas não consegui revogar a senha. Revogue em Configurações → Segurança, no Nextcloud.", "warn", "·")
+        return
+    if config.OFFLINE_MODE:
+        notice("Preciso da internet para isso. Use /online.", "warn", "·")
+        return
+    try:
+        if not account or (arg and choice not in ("tarefas", "agenda")):
+            account = _connect_nextcloud(arg)
+        activity.start("Consultando o Nextcloud")
+        collections = nextcloud.Client(account).collections()
+        if choice in ("tarefas", "agenda") and value.strip():
+            chosen = choose_list(collections, choice == "tarefas", value.strip(), "")
+            setattr(account, choice, chosen.path)
+            nextcloud.save_account(account)
+    except nextcloud.NextcloudError as exc:
+        activity.stop()
+        notice(str(exc), "error", "✗")
+        return
+    finally:
+        activity.stop()
+    notice(f"Conectado a {account.server}")
+    for tasks, title, default in ((True, "Tarefas", account.tasks), (False, "Agenda", account.agenda)):
+        usable = [c for c in collections if (c.tasks if tasks else c.events) and c.writable]
+        active = choose_list(collections, tasks, "", default) if usable else None
+        for index, item in enumerate(usable):
+            console.print(Text(f"  {title if not index else '':<9}", "dim2") + Text(f"{'●' if item is active else '○'} {item.name}", "accent" if item is active else ""))
+    console.print(Text("  Troque com /nextcloud tarefas <lista> ou /nextcloud agenda <calendário>.", "dim2"))
+
+
+def _connect_nextcloud(address: str) -> "nextcloud.Account":
+    """Conecta a conta: o usuário autoriza no navegador, e a senha dele não passa por aqui."""
+    address = address or nextcloud.desktop_server()
+    if not address:
+        raise nextcloud.NextcloudError("Informe o endereço: /nextcloud https://nuvem.exemplo.com")
+    server = nextcloud.clean_server(address)
+    activity.start(f"Falando com {server}")
+    try:
+        page, endpoint, token = nextcloud.start_login(server)
+    finally:
+        activity.stop()
+    notice(f"Autorize o acesso no navegador, em {server}. Se ele não abrir, use este endereço:", "accent", "→")
+    console.print(Text(f"  {page}", "dim2"), soft_wrap=True)
+    try:
+        subprocess.Popen(["xdg-open", page], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+    activity.start("Esperando sua autorização")
+    try:
+        account = nextcloud.wait_login(server, endpoint, token)
+    except KeyboardInterrupt:
+        raise nextcloud.NextcloudError("Conexão cancelada.") from None
+    finally:
+        activity.stop()
+    nextcloud.save_account(account)
+    return account
+
+
 def _gemini(arg: str) -> None:
     mode = {"on": "auto", "ligar": "auto", "desligar": "off", "ask": "perguntar"}.get(normalize_input(arg), normalize_input(arg))
     if mode in config.GEMINI_MODES:
@@ -178,6 +250,9 @@ def _name(arg: str) -> None:
 
 
 def _theme(arg: str) -> None:
+    if events.active():
+        notice("Na janela, as cores são as do seu sistema. Os temas valem para o terminal.", "dim2", "·")
+        return
     if arg and theme.set_theme(normalize_input(arg)):
         notice(f"Tema '{theme.current_name}' ativado.")
         return
@@ -218,18 +293,77 @@ def _status(_: str) -> None:
     console.print(table)
 
 
-def _skills(_: str) -> None:
+_LEVEL_WORDS = {
+    "livre": policy.FREE, "ligar": policy.FREE, "on": policy.FREE, "permitir": policy.FREE,
+    "perguntar": policy.ASK, "pergunte": policy.ASK,
+    "desligada": policy.OFF, "desligar": policy.OFF, "off": policy.OFF, "bloquear": policy.OFF,
+}
+
+
+def _skills(arg: str) -> None:
+    if arg:
+        _skill_level(arg)
+        return
     table = Table.grid(padding=(0, 2))
     table.add_column(style="accent")
     table.add_column(max_width=90)
     for skill in sorted(registry.all(), key=lambda s: s.name):
-        online = skill.name in config.ONLINE_SKILLS
         text = Text(config.TOOL_BRIEFS.get(skill.name, skill.description))
-        if online:
+        if skill.name in config.ONLINE_SKILLS:
             text.append("  (desativada: offline)" if config.OFFLINE_MODE else "  (usa internet)", "second")
+        if policy.summary(skill.name) != policy.FREE:
+            text.append(f"  ({policy.summary(skill.name)})", "warn")
         table.add_row(f"  {skill.name}", text)
     console.print()
     console.print(table)
+    console.print(Text("\n  /skills <nome> mostra o que ela pode fazer; /skills <nome> [ação] livre|perguntar|desligada muda.", "dim2"))
+
+
+def _skill_level(arg: str) -> None:
+    """Mostra ou muda a permissão de uma habilidade ('docker perguntar') ou de uma ação ('terminal exec desligada')."""
+    words = normalize_input(arg).split()
+    skill = registry.get(words[0])
+    level = _LEVEL_WORDS.get(words[-1]) if len(words) > 1 else None
+    if not skill or len(words) > 3 or (len(words) > 1 and not level):
+        names = ", ".join(sorted(s.name for s in registry.all()))
+        notice(f"Use /skills <nome> [ação] livre, perguntar ou desligada. Nomes: {names}.", "warn", "·")
+        return
+    info = policy.info(skill.name)
+    if level:
+        action = words[1] if len(words) == 3 else ""
+        try:
+            policy.set_level(skill.name, action, level)
+        except ValueError as exc:
+            notice(str(exc), "error", "✗")
+            return
+        fast_cache.clear()
+        label = next((text for names, text in info.actions if action in names.split()), "") if action else ""
+        notice(f"{info.title}{f', {label.lower()}' if label else ''}: {level} ({policy.LEVELS[level]}).")
+        return
+    notice(f"{info.title}: {policy.own_level(skill.name)} ({policy.LEVELS[policy.own_level(skill.name)]}).", "accent", "·")
+    width = max((len(text) for _, text in info.actions), default=0) + 2
+    for names, text in info.actions:
+        console.print(Text(f"  {names.split()[0]:<14}", "accent") + Text(f"{text:<{width}}") + Text(policy.own_level(skill.name, names.split()[0]), "dim2"))
+    if info.asks:
+        notice(f"Sempre pede autorização para: {info.asks[0].lower()}{info.asks[1:]}.", "dim2", "·")
+
+
+def _skill_arguments() -> List[Tuple[str, str]]:
+    options = []
+    for skill in sorted(registry.all(), key=lambda s: s.name):
+        options.append((f"{skill.name} ", policy.info(skill.name).title))
+        options += [(f"{skill.name} {level}", text) for level, text in policy.LEVELS.items()]
+    return options
+
+
+def _transcription(arg: str) -> None:
+    name = normalize_input(arg)
+    if name in config.WHISPER_MODELS:
+        notice(config.set_whisper_model(name))
+        return
+    for model, text in config.WHISPER_MODELS.items():
+        active = model == config.WHISPER_MODEL_SIZE
+        console.print(Text(f"  {'●' if active else '○'} {model:<8}", "accent" if active else "") + Text(text, "dim2"))
 
 
 def _document(arg: str) -> None:
@@ -252,7 +386,7 @@ def _copy(_: str) -> None:
     if not answer:
         notice("Ainda não há resposta para copiar.", "dim2", "·")
         return
-    result = registry.execute("clipboard", action="write", content=answer)
+    result = str(registry.get("clipboard").execute(action="write", content=answer))
     if result.startswith("Erro"):
         notice(result, "error", "✗")
     else:
@@ -296,7 +430,19 @@ def _compact(_: str) -> None:
 def _reset(_: str) -> None:
     reset_history()
     fast_cache.clear()
+    events.emit("clear")
     notice("Conversa zerada.")
+
+
+_WINDOW_KEYS = (
+    ("Tab", "completa comandos, caminhos (~/ ou @) e frases"),
+    ("↑ ↓", "volta às mensagens que você enviou"),
+    ("Shift+Enter", "quebra de linha"),
+    ("Esc", "para a resposta, a fala ou o microfone"),
+    ("Ctrl+M", "fala uma mensagem"),
+    ("Ctrl+N", "começa uma conversa nova"),
+    ("Ctrl+,", "abre as configurações"),
+)
 
 
 def _help(_: str) -> None:
@@ -313,7 +459,7 @@ def _help(_: str) -> None:
             table.add_row(f"  {command.names[0]} {command.usage}".rstrip(), command.help)
     table.add_row("", "")
     table.add_row(Text("  Teclado", "second"), "")
-    for key, action in (
+    for key, action in _WINDOW_KEYS if events.active() else (
         ("Tab", "completa comandos, modelos, temas, caminhos (~/ ou @) e frases"),
         ("→", "aceita a sugestão em cinza, tirada do seu histórico"),
         ("↑ ↓  Ctrl+R", "navega e busca no histórico"),
@@ -337,17 +483,21 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/wake", "/wakeword"), "esperar a palavra de ativação antes de ouvir", _wake, "Modo", "on|off",
             lambda: (("on", "ativar"), ("off", "desativar"))),
     Command(("/offline",), "bloquear ferramentas que usam internet", _offline(True), "Modo", phrases=("modo offline", "ativar modo offline")),
-    Command(("/online",), "liberar pesquisa, mapas, clima e Gemini", _offline(False), "Modo", phrases=("modo online", "desativar modo offline")),
+    Command(("/online",), "liberar pesquisa, mapas, clima, Nextcloud e Gemini", _offline(False), "Modo", phrases=("modo online", "desativar modo offline")),
     Command(("/gemini",), "o que fazer quando eu não souber responder", _gemini, "Modo", "auto|perguntar|off",
             lambda: list(config.GEMINI_MODES.items())),
     Command(("/local",), "onde você está, para buscas por perto e rotas", _place, "Modo", "endereço|auto|apagar",
             lambda: (("auto", "detectar pelas redes Wi-Fi"), ("apagar", "esquecer o local e a permissão")),
             pattern=r"meu (?:endere[cç]o|local) (?:[eé]|agora [eé]) (.+)"),
+    Command(("/nextcloud",), "conectar suas tarefas e sua agenda", _nextcloud, "Modo", "[endereço|tarefas|agenda|sair]",
+            lambda: (("tarefas ", "escolher a lista das tarefas novas"), ("agenda ", "escolher o calendário dos eventos novos"), ("sair", "desconectar"))),
     Command(("/modelo", "/model"), "ver ou trocar o modelo de IA", _model, "Aparência e modelo", "[nome]",
             _model_names,
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar) (?:o |de )?modelo para (?:o )?(\S+)"),
     Command(("/desempenho", "/cpu"), "quanto da CPU o modelo pode usar", _performance, "Aparência e modelo", "[perfil]",
             lambda: [(name, text) for name, (_, text) in config.CPU_PROFILES.items()]),
+    Command(("/transcricao", "/transcrição"), "modelo que entende a sua fala", _transcription, "Aparência e modelo", "[base|small]",
+            lambda: list(config.WHISPER_MODELS.items())),
     Command(("/tema", "/theme"), "ver ou trocar as cores", _theme, "Aparência e modelo", "[nome]",
             lambda: [(name, p.label) for name, p in theme.PALETTES.items()],
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar|que) (?:o )?tema para (?:o )?(.+)"),
@@ -359,7 +509,7 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/compact", "/compactar"), "resumir o que já foi conversado", _compact, "Conversa", phrases=("compactar contexto",)),
     Command(("/limpar", "/clear", "/reset"), "começar uma conversa nova", _reset, "Conversa", phrases=("limpar conversa", "nova conversa")),
     Command(("/status",), "computador, modelo e uso do contexto", _status, "Informações"),
-    Command(("/skills",), "listar o que o assistente sabe fazer", _skills, "Informações",
+    Command(("/skills",), "ver o que o assistente sabe fazer e limitar cada habilidade", _skills, "Informações", "[nome] [permissão]", _skill_arguments,
             phrases=("liste suas skills", "lista suas skills", "listar skills", "quais sao suas skills", "quais skills voce tem",
                      "o que voce pode fazer", "o que voce sabe fazer")),
     Command(("/ajuda", "/help"), "esta lista", _help, "Informações"),

@@ -299,6 +299,16 @@ class RobustIntentRouter:
             ],
             "weight": 3,
         },
+        "nextcloud": {
+            "keywords": {
+                "nextcloud", "tarefa", "tarefas", "pendencia", "pendencias", "agenda", "agende", "agendar", "calendario",
+                "evento", "eventos", "compromisso", "compromissos", "reuniao"
+            },
+            "patterns": [
+                re.compile(r"\b(marque|marcar|marca|agende|agendar)\s+.*\b(hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo|dia\s+\d+)\b"),
+            ],
+            "weight": 4,
+        },
         "gemini": {
             "keywords": {
                 "gemini", "google gemini", "pergunte ao gemini", "consulte o gemini",
@@ -323,7 +333,8 @@ class RobustIntentRouter:
         "filesystem": "arquivo pasta diretorio criar salvar escrever gerar ler listar escanear script codigo python java bash downloads documentos desktop",
         "document": "pdf planilha excel xlsx csv tabela celula contrato termo relatorio ler resumir editar",
         "vision": "imagem foto print screenshot captura tela ocr figura png jpg webp descrever analisar",
-        "memory": "lembrete lembrar anotar nota guardar recado compromisso tarefa",
+        "memory": "lembrete lembrar anotar nota guardar recado",
+        "nextcloud": "nextcloud tarefa pendencia agenda calendario evento compromisso reuniao marcar agendar",
         "browser": "pesquisar buscar procurar internet web site pagina link url noticia preco wikipedia como fazer",
         "timer": "timer temporizador alarme cronometro pomodoro contar regressivo avisar",
         "network": "ip rede wifi internet ping latencia dns conexao roteador cabo offline online",

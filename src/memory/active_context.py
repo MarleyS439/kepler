@@ -19,12 +19,19 @@ from config.paths import SCRATCH_DIR, ACTIVE_DOC_FILE
 CACHE_FILE = ACTIVE_DOC_FILE
 CACHE_TEXT_FILE = SCRATCH_DIR / "active_document.txt"
 
+# Quanto do documento acompanha cada pergunta (cerca de mil tokens) e quanto de um texto enviado pela entrada padrão
+CONTEXT_CHARS = 3500
+ATTACHED_CHARS = 7000
+
 
 class ActiveDocumentManager:
     """
     Gerenciador singleton de documento ativo em sessão.
     Mantém dados estruturados em RAM e persiste em cache leve no disco.
     """
+
+    # O texto veio junto com a pergunta (kp com '|'): ela é sobre ele, seja qual for a frase
+    attached: bool = False
 
     # Palavras de parada para ignorar na verificação de match léxico
     STOP_WORDS: Set[str] = {
@@ -118,6 +125,8 @@ class ActiveDocumentManager:
         }
 
         self._current_doc = doc_data
+        if self.attached:
+            return
 
         try:
             SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
@@ -125,6 +134,11 @@ class ActiveDocumentManager:
             CACHE_TEXT_FILE.write_text(full_text, encoding="utf-8")
         except Exception:
             pass
+
+    def attach(self, name: str, text: str) -> None:
+        """Usa um texto como documento só nesta execução, sem gravar em disco nem trocar o documento aberto."""
+        self.attached = True
+        self.set_active_document(name, "", "text", text)
 
     def get_active_document(self) -> Optional[Dict[str, Any]]:
         """Retorna os dados do documento atualmente ativo, se houver."""
@@ -153,6 +167,8 @@ class ActiveDocumentManager:
         """
         if not self._current_doc:
             return False
+        if self.attached:
+            return True
 
         q_lower = query.lower()
 
@@ -271,13 +287,14 @@ class ActiveDocumentManager:
 
         return facts
 
-    def get_surgical_context(self, query: str, max_chars: int = 3500) -> str:
+    def get_surgical_context(self, query: str, max_chars: int = 0) -> str:
         """
         Extrai cirurgicamente os trechos mais pertinentes do documento para a pergunta do usuário,
         economizando tokens e mantendo a alta relevância.
         """
         if not self._current_doc:
             return ""
+        max_chars = max_chars or (ATTACHED_CHARS if self.attached else CONTEXT_CHARS)
 
         full_text = self._current_doc.get("full_text", "")
         pages = self._current_doc.get("pages", [])

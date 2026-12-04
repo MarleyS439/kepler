@@ -29,12 +29,13 @@ _BLOCKED_METADATA_HOSTS = {
 
 def confirm_user_action(action_label: str, detail: str) -> bool:
     """
-    Solicita confirmação interativa [s/N] no terminal antes de executar uma ação de impacto.
-    Em ambientes não interativos (sem TTY), nega por padrão por segurança.
+    Solicita confirmação interativa antes de executar uma ação de impacto: [s/N] no terminal ou um diálogo na janela.
+    Em ambientes não interativos (sem TTY nem janela), nega por padrão por segurança.
     """
-    if not sys.stdin or not sys.stdin.isatty():
+    from ui import events, prompt
+
+    if not events.active() and (not sys.stdin or not sys.stdin.isatty()):
         return False
-    from ui import prompt
 
     # Caracteres de controle poderiam esconder na tela parte do que será executado
     visible = "".join(c if c.isprintable() else repr(c)[1:-1] for c in detail)

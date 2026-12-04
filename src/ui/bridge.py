@@ -1,0 +1,330 @@
+"""
+Motor do assistente para interfaces gráficas: troca mensagens em JSON, uma por linha, pela entrada e saída padrão.
+
+A janela roda em outro processo. Assim ela nunca trava enquanto o modelo, a transcrição ou a voz ocupam este aqui,
+e pode usar o Python e o Qt do sistema. Este módulo ocupa o lugar da barra de digitação do terminal (ui/prompt.py).
+
+Recebe: message {text, quiet}, listen, skip, cancel, answer {id, allow}, complete {id, text, tab}, details, wake.
+Envia: state, details, busy {value}, user {text}, status {activity, label, levels}, reply {note}, text {delta},
+footer {text}, tool {name, detail, ok, seconds, error}, notice {text, style}, block {text}, ask {id, label, detail},
+completions {id, items}, clear, exit.
+"""
+
+import io
+import json
+import os
+import queue
+import signal
+import sys
+import threading
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Optional, Tuple
+
+from prompt_toolkit.completion import CompleteEvent
+from prompt_toolkit.document import Document
+
+from config import config
+from core import llm, settings
+from memory.active_context import active_context
+from memory.memory import get_history_token_estimate
+from skills import policy
+from skills.maps import location
+from skills.nextcloud import client as nextcloud
+from skills.registry import registry
+from ui import events, prompt
+from ui.commands import COMMANDS
+from ui.completion import SUGGESTIONS, AssistantCompleter
+from ui.theme import console
+
+_MODES = ("texto", "voz", "hibrido")
+_BLOCK_COLUMNS = 92
+_MAX_COMPLETIONS = 40
+# Prazo para encerrar depois que a janela fecha, mesmo que uma ferramenta esteja presa
+_EXIT_SECONDS = 6
+
+
+def current_mode() -> str:
+    """Modalidade ativa, com o nome aceito por config.set_mode()."""
+    if not config.SPEAK_ENABLED:
+        return "texto"
+    return "voz" if config.LISTEN_ENABLED else "hibrido"
+
+
+class _Blocks(io.TextIOBase):
+    """Recebe o que os comandos escrevem no console (tabelas e listas) e envia como texto de largura fixa."""
+
+    def __init__(self) -> None:
+        self._buffer = ""
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: str) -> int:
+        self._buffer += data
+        return len(data)
+
+    def flush(self) -> None:
+        text, self._buffer = self._buffer, ""
+        if text.strip():
+            events.emit("block", text="\n".join(line.rstrip() for line in text.strip("\n").split("\n")))
+
+
+class Bridge:
+    """Ligação com a janela."""
+
+    def __init__(self, source: int, target: int) -> None:
+        """
+        Args:
+            source: Descritor de onde chegam as mensagens da janela.
+            target: Descritor para onde vão os eventos.
+        """
+        self._in = os.fdopen(source, "r", encoding="utf-8", errors="replace")
+        self._out = os.fdopen(target, "w", encoding="utf-8")
+        self._write_lock = threading.Lock()
+        self._messages: "queue.Queue[Tuple[str, bool]]" = queue.Queue()
+        self._answers: "queue.Queue[Tuple[int, bool]]" = queue.Queue()
+        self._queries: "queue.Queue[Dict[str, Any]]" = queue.Queue()
+        self._skip = threading.Event()
+        self._completer = AssistantCompleter()
+        self._ask_id = 0
+        self._busy = False
+        self._closed = False
+        # Palavra de ativação ligada e a modalidade para a qual voltar quando ela for desligada
+        saved = settings.load()
+        self._mode = saved.get("desktop_mode") if saved.get("desktop_mode") in _MODES else "texto"
+        self._wake = bool(saved.get("desktop_wake"))
+        config.set_mode(self._mode)
+        if self._wake:
+            config.set_wakeword(True)
+        # O pedido atual veio de um botão das configurações: não entra na conversa
+        self._quiet = False
+
+    def start(self) -> None:
+        """Passa a receber mensagens e envia o estado inicial."""
+        events.attach(self.emit)
+        console.file = _Blocks()
+        console.width = _BLOCK_COLUMNS
+        self.send_state()
+        threading.Thread(target=self._read_loop, daemon=True, name="janela").start()
+        threading.Thread(target=self._query_loop, daemon=True, name="consultas").start()
+
+    def stop(self) -> None:
+        """Avisa a janela de que o assistente encerrou."""
+        self.emit("exit")
+
+    # ---- envio
+
+    def emit(self, kind: str, **data: Any) -> None:
+        """Envia um evento, por qualquer thread."""
+        if self._quiet:
+            if kind == "user":
+                return
+            data["quiet"] = True
+        line = json.dumps({"type": kind, **data}, ensure_ascii=False)
+        with self._write_lock:
+            try:
+                self._out.write(line + "\n")
+                self._out.flush()
+            except (OSError, ValueError):
+                # A janela fechou; a leitura também percebe e encerra
+                pass
+
+    def send_state(self) -> None:
+        """Envia o que a janela mostra o tempo todo."""
+        document = active_context.get_active_document()
+        self.emit(
+            "state",
+            name=config.ASSISTANT_NAME,
+            model=config.OLLAMA_MODEL,
+            mode=current_mode(),
+            offline=config.OFFLINE_MODE,
+            wake=config.WAKEWORD_ENABLED and config.LISTEN_ENABLED,
+            wake_word=config.wake_word()[0],
+            context=round(get_history_token_estimate() * 100 / config.NUM_CTX),
+            document=document["name"] if document else "",
+        )
+
+    def _send_details(self) -> None:
+        """Envia o que só aparece nas telas de configuração e de habilidades."""
+        place, account = location.saved_place(), nextcloud.load_account()
+        self.emit(
+            "details",
+            models=[{"name": name, "size": f"{size:.1f} GB".replace(".", ",")} for name, size in config.get_model_sizes().items()],
+            cpu=config.CPU_PROFILE,
+            cpu_profiles=[{"name": name, "text": f"{cores} núcleos, {text}"} for name, (cores, text) in config.CPU_PROFILES.items()],
+            gemini=config.GEMINI_MODE,
+            gemini_modes=[{"name": name, "text": text} for name, text in config.GEMINI_MODES.items()],
+            place=place.name if place else "",
+            nextcloud=account.server if account else "",
+            nextcloud_hint="" if account else nextcloud.desktop_server(),
+            skills=[
+                self._describe_skill(skill.name) for skill in sorted(registry.all(), key=lambda s: self._skill_order(s.name))
+            ],
+            levels=[{"name": name, "text": text} for name, text in policy.LEVELS.items()],
+            whisper=config.WHISPER_MODEL_SIZE,
+            whisper_models=[{"name": name, "text": text} for name, text in config.WHISPER_MODELS.items()],
+            commands=[{"name": c.names[0], "usage": c.usage, "text": c.help, "group": c.group} for c in COMMANDS],
+            examples=[{"text": text, "kind": kind} for text, kind in SUGGESTIONS],
+        )
+
+    @staticmethod
+    def _skill_order(name: str) -> int:
+        return list(policy.CATALOG).index(name) if name in policy.CATALOG else len(policy.CATALOG)
+
+    @staticmethod
+    def _describe_skill(name: str) -> Dict[str, Any]:
+        info = policy.info(name)
+        return {
+            "name": name, "title": info.title, "icon": info.icon, "group": info.group, "asks": info.asks,
+            "online": name in config.ONLINE_SKILLS, "level": policy.own_level(name), "summary": policy.summary(name),
+            "actions": [
+                {"name": names.split()[0], "text": text, "level": policy.own_level(name, names.split()[0])} for names, text in info.actions
+            ],
+        }
+
+    # ---- recebimento
+
+    def _read_loop(self) -> None:
+        for line in self._in:
+            try:
+                message = json.loads(line)
+                kind = message["type"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if kind == "message":
+                quiet = bool(message.get("quiet"))
+                self._messages.put((str(message.get("text") or ""), quiet))
+                if not quiet:
+                    self._skip.set()
+            elif kind == "listen":
+                self._messages.put((prompt.LISTEN, False))
+            elif kind == "skip":
+                self._skip.set()
+                if not self._busy:
+                    self._messages.put(("", False))
+            elif kind == "cancel":
+                self._interrupt()
+            elif kind == "answer":
+                self._answers.put((int(message.get("id") or 0), message.get("allow") is True))
+            elif kind == "wake":
+                # A pessoa abriu a janela ou começou a digitar: há tempo de trazer o modelo para a RAM
+                llm.wake()
+            elif kind in ("complete", "details"):
+                self._queries.put(message)
+        self._close()
+
+    def _close(self) -> None:
+        """A janela fechou: nega o que estiver pendente, cancela o pedido atual e encerra."""
+        self._closed = True
+        self._messages.put((prompt.EXIT, False))
+        self._answers.put((0, False))
+        self._interrupt()
+        timer = threading.Timer(_EXIT_SECONDS, os._exit, (0,))
+        timer.daemon = True
+        timer.start()
+
+    def _interrupt(self) -> None:
+        if self._busy:
+            # Só um sinal na própria thread principal interrompe uma leitura de rede em andamento
+            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+
+    def _query_loop(self) -> None:
+        """Consultas que podem demorar, como a lista de modelos, sem atrasar o botão de cancelar."""
+        while True:
+            message = self._queries.get()
+            try:
+                if message["type"] == "details":
+                    self._send_details()
+                elif self._queries.empty():
+                    self.emit("completions", id=message.get("id"), items=self._complete(str(message.get("text") or ""), bool(message.get("tab"))))
+            except Exception as exc:
+                print(f"Consulta da janela: {exc}", file=sys.stderr)
+
+    def _complete(self, text: str, requested: bool) -> List[Dict[str, str]]:
+        items = []
+        for option in self._completer.get_completions(Document(text), CompleteEvent(completion_requested=requested)):
+            cut = len(text) + option.start_position
+            items.append({"text": text[:cut] + option.text, "label": option.display_text.strip(), "detail": option.display_meta_text})
+            if len(items) == _MAX_COMPLETIONS:
+                break
+        return items
+
+    # ---- no lugar da barra de digitação, pela thread principal
+
+    def get(self, timeout: Optional[float]) -> Optional[str]:
+        """Próxima mensagem (vazia se só pediram para concluir a fala), ou None se o prazo acabar."""
+        if self._closed:
+            return prompt.EXIT
+        try:
+            text, self._quiet = self._messages.get(timeout=timeout) if timeout != 0 else self._messages.get_nowait()
+        except queue.Empty:
+            return None
+        if text == prompt.LISTEN and config.LISTEN_ENABLED:
+            # O microfone já está em uso: o botão equivale a Enter
+            return ""
+        return text
+
+    @contextmanager
+    def working(self) -> Iterator[None]:
+        """Marca o período em que o assistente está ocupado com um pedido."""
+        self._skip.clear()
+        self._busy = True
+        self.emit("busy", value=True)
+        try:
+            yield
+        finally:
+            self._busy = False
+            self._keep_mode()
+            self.emit("busy", value=False)
+            self.send_state()
+            if self._quiet:
+                self._queries.put({"type": "details"})
+            self._quiet = False
+
+    def _keep_mode(self) -> None:
+        """Salva a modalidade, se mudou, e evita que desligar a palavra de ativação deixe o microfone sempre aberto."""
+        wake = config.WAKEWORD_ENABLED and config.LISTEN_ENABLED
+        if self._wake and not wake and current_mode() == "voz":
+            config.set_mode(self._mode)
+        elif not wake:
+            self._mode = current_mode()
+        if (wake, self._mode) != (self._wake, settings.load().get("desktop_mode")):
+            settings.save(desktop_mode=self._mode, desktop_wake=wake)
+        self._wake = wake
+
+    def skip_requested(self) -> bool:
+        """Indica se a pessoa quer interromper a fala."""
+        if self._skip.is_set():
+            self._skip.clear()
+            return True
+        return False
+
+    def confirm(self, label: str, detail: str) -> bool:
+        """Pergunta na janela se uma ação está autorizada. Só vale a resposta a esta pergunta."""
+        self._ask_id += 1
+        self.emit("ask", id=self._ask_id, label=label, detail=detail)
+        allowed = False
+        try:
+            while not self._closed:
+                answered, allowed = self._answers.get()
+                if answered == self._ask_id:
+                    break
+                allowed = False
+        finally:
+            self.emit("ask_end", id=self._ask_id)
+        self.emit("notice", text=f"{label}: {'autorizado' if allowed else 'negado'}", style="ok" if allowed else "dim2")
+        return allowed
+
+
+def start() -> Bridge:
+    """Reserva a entrada e a saída padrão para a conversa com a janela e começa a atendê-la."""
+    source, target = os.dup(0), os.dup(1)
+    # Bibliotecas e programas chamados daqui não podem ler as mensagens nem escrever no meio delas
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+    os.dup2(2, 1)
+    bridge = Bridge(source, target)
+    bridge.start()
+    prompt.use(bridge)
+    return bridge

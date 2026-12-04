@@ -4,6 +4,7 @@ apresenta a resposta na tela e, se habilitado, em voz alta.
 """
 
 import re
+import sys
 import time
 from typing import Any, Dict, List, Optional
 
@@ -113,12 +114,24 @@ class TerminalOutput(AgentOutput):
                 line.append(wave[: _WAVE_WIDTH // 3], "dim2")
                 line.append(wave[_WAVE_WIDTH // 3:], "accent")
                 line.append("  Enter interrompe", "dim2")
-                status_line(line)
+                status_line(line, activity="speaking", levels=speech.levels(_WAVE_WIDTH))
                 time.sleep(_WAVE_FRAME)
         except KeyboardInterrupt:
             speech.stop()
         finally:
             clear_line()
+
+
+class PlainOutput(AgentOutput):
+    """Só o texto da resposta na saída padrão, para usar com arquivos e outros programas. O resto vai para a saída de erros."""
+
+    def text(self, delta: str) -> None:
+        sys.stdout.write(delta)
+        sys.stdout.flush()
+
+    def tool_end(self, name: str, result: str, seconds: float) -> None:
+        failed = result.startswith(("Erro", "🛡️", "Falha"))
+        print(f"[{name}: {'falhou' if failed else 'ok'}, {seconds:.1f}s]", file=sys.stderr)
 
 
 class Interaction:
@@ -128,7 +141,8 @@ class Interaction:
     def read() -> str:
         """Obtém a próxima mensagem do usuário na modalidade ativa; vazia se não houve entrada."""
         if not config.LISTEN_ENABLED:
-            return Interaction._typed(prompt.poll(None) or "")
+            line = prompt.poll(None) or ""
+            return Interaction._hear() if line == prompt.LISTEN else Interaction._typed(line)
 
         if config.WAKEWORD_ENABLED:
             from actions.wakeword import wakeword_detector
@@ -136,7 +150,11 @@ class Interaction:
             typed = wakeword_detector.wait_for_wake()
             if typed:
                 return Interaction._typed(typed)
+        return Interaction._hear()
 
+    @staticmethod
+    def _hear() -> str:
+        """Ouve uma fala pelo microfone; durante a espera também aceita uma mensagem digitada."""
         from audio import microphone
 
         try:

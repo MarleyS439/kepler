@@ -5,7 +5,14 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 COMMAND="$HOME/.local/bin/kepler"
+SHORT_COMMAND="$HOME/.local/bin/kp"
 DESKTOP_FILE="$DATA_HOME/applications/kepler.desktop"
+EXTRA_FILES=(
+    "$DATA_HOME/krunner/dbusplugins/kepler.desktop"
+    "$DATA_HOME/dbus-1/services/io.github.marleys439.Kepler.service"
+    "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/kepler.desktop"
+    "$DATA_HOME"/icons/hicolor/scalable/apps/kepler{,-tray,-tray-off,-tray-active}.svg
+)
 
 ask() {
     local answer
@@ -28,8 +35,13 @@ main() {
     fi
     [ "$assume_yes" = 1 ] || ask "Continuar?" || { echo "Nada foi alterado."; exit 0; }
 
-    if grep -q "criado pelo instalador do Kepler" "$COMMAND" 2>/dev/null; then rm -f "$COMMAND"; fi
-    rm -f "$DESKTOP_FILE"
+    local command
+    if [ -x "$DIR/run.sh" ] && [ -S "${XDG_RUNTIME_DIR:-/nenhuma}/kepler-desktop.sock" ]; then "$DIR/run.sh" --desktop --quit >/dev/null 2>&1 || true; fi
+    for command in "$COMMAND" "$SHORT_COMMAND"; do
+        if grep -q "criado pelo instalador do Kepler" "$command" 2>/dev/null; then rm -f "$command"; fi
+    done
+    rm -f "$DESKTOP_FILE" "${EXTRA_FILES[@]}"
+    if command -v kbuildsycoca6 >/dev/null; then kbuildsycoca6 >/dev/null 2>&1 || true; fi
     if [ "$assume_yes" = 0 ]; then
         if [ -d "$HOME/.voice_assistant" ] && ask "Apagar também suas notas, conversas e preferências (~/.voice_assistant)?"; then
             rm -rf "$HOME/.voice_assistant"

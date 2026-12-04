@@ -12,7 +12,7 @@ from rich.table import Table
 from rich.text import Text
 
 from config import config
-from ui import theme
+from ui import events, theme
 from ui.live import screen
 from ui.theme import console
 
@@ -27,8 +27,10 @@ def bars(levels: Iterable[int]) -> str:
     return "".join(_BARS[max(0, min(7, level))] for level in levels)
 
 
-def status_line(text: Text) -> None:
-    """Redesenha uma linha de estado no lugar, sem rolar a tela."""
+def status_line(text: Text, **event: Any) -> None:
+    """Redesenha uma linha de estado no lugar, sem rolar a tela. 'event' é a versão dela para as interfaces gráficas."""
+    if events.emit("status", **event):
+        return
     text.truncate(max(10, console.width - 1), overflow="ellipsis")
     if screen.active:
         with console.capture() as capture:
@@ -42,6 +44,8 @@ def status_line(text: Text) -> None:
 
 def clear_line() -> None:
     """Apaga a linha de estado."""
+    if events.emit("status", activity=""):
+        return
     if screen.active:
         screen.set_status("")
     elif console.is_terminal:
@@ -61,11 +65,12 @@ class Activity:
     def start(self, label: str, waiting: Optional[Callable[[], str]] = None) -> None:
         """Mostra o indicador, substituindo o anterior. 'waiting' explica a demora enquanto ela dura."""
         self.stop()
-        if not console.is_terminal:
+        if not events.active() and not console.is_terminal:
             return
         self._label, self._waiting = label, waiting
         self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._animate, args=(self._stop,), daemon=True)
+        target = self._report if events.active() else self._animate
+        self._thread = threading.Thread(target=target, args=(self._stop,), daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
@@ -75,6 +80,16 @@ class Activity:
             self._thread.join()
             self._thread = None
             clear_line()
+
+    def _report(self, stop: threading.Event) -> None:
+        """A janela faz a própria animação: só recebe o que está acontecendo e o motivo, se demorar."""
+        events.emit("status", activity="working", label=self._label)
+        shown = ""
+        while self._waiting and not stop.wait(3 if not shown else 1):
+            reason = self._waiting()
+            if reason != shown:
+                events.emit("status", activity="working", label=self._label, reason=reason)
+            shown = reason or " "
 
     def _animate(self, stop: threading.Event) -> None:
         started = time.monotonic()
@@ -117,6 +132,9 @@ class StreamRenderer:
 
     def feed(self, delta: str) -> None:
         """Recebe um fragmento; palavras são escritas quando se completam."""
+        if events.active():
+            events.emit("text", delta="".join(c for c in delta if c in "\n\t" or c.isprintable() or c in "\u200d\ufe0f"))
+            return
         for char in delta:
             if char < " " and char not in "\n\t" or "\x7f" <= char <= "\x9f":
                 # Sequências de controle vindas de páginas ou arquivos não podem comandar o terminal
@@ -219,6 +237,8 @@ class StreamRenderer:
 
 def assistant_header(note: str = "") -> None:
     """Cabeçalho da resposta."""
+    if events.emit("reply", note=note):
+        return
     line = Text("\n")
     line.append(f"✦ {config.ASSISTANT_NAME}", "heading")
     if note:
@@ -228,7 +248,7 @@ def assistant_header(note: str = "") -> None:
 
 def footer(parts: List[str]) -> None:
     """Rodapé discreto com as métricas da resposta."""
-    if parts:
+    if parts and not events.emit("footer", text=" · ".join(parts)):
         console.print(Text(_GUTTER + " · ".join(parts), "dim2"))
 
 
@@ -242,6 +262,10 @@ def describe_args(args: Dict[str, Any], limit: int = 70) -> str:
 def tool_line(name: str, args: Dict[str, Any], result: str, seconds: float) -> None:
     """Linha que registra uma ferramenta executada e o início do resultado."""
     failed = result.startswith(("Erro", "🛡️", "Falha"))
+    if events.active():
+        error = result.splitlines()[0][:200] if failed else ""
+        events.emit("tool", name=name, detail=describe_args(args, 200), ok=not failed, seconds=round(seconds, 1), error=error)
+        return
     line = Text(_GUTTER)
     line.append("✗ " if failed else "✓ ", "error" if failed else "ok")
     line.append(name, "accent")
@@ -257,6 +281,8 @@ def tool_line(name: str, args: Dict[str, Any], result: str, seconds: float) -> N
 
 def user_line(text: str) -> None:
     """Mostra o que foi entendido da fala do usuário."""
+    if events.emit("user", text=text):
+        return
     line = Text("\n")
     line.append("❯ ", "accent")
     line.append(text)
@@ -265,6 +291,8 @@ def user_line(text: str) -> None:
 
 def notice(message: str, style: str = "ok", icon: str = "✓") -> None:
     """Mensagem curta do sistema."""
+    if events.emit("notice", text=message, style=style):
+        return
     line = Text(_GUTTER)
     line.append(f"{icon} ", style)
     line.append(message)

@@ -2,9 +2,12 @@
 
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -18,11 +21,14 @@ from actions.intent_router import intent_router
 from config import config
 from core import llm
 from core.agent import Agent, AgentOutput, planned_search
+from core.when import WhenError, extract
 from core.tool_calls import ToolTextFilter, extract_text_tool_calls, resolve_call, to_model_messages
 from memory import memory
 from memory.active_context import ActiveDocumentManager
 from memory.fast_cache import FastTTLCache, fast_cache
 from memory.memory import HISTORY
+from skills import policy
+from skills.nextcloud import client as nextcloud
 from skills.registry import registry
 
 ALL_SKILLS = [skill.name for skill in registry.all()]
@@ -351,7 +357,6 @@ class FinderTest(unittest.TestCase):
                 self.assertIn("Prazo: 30 dias", skill.DocumentSkill().execute(action="read_document", path=str(self.home / name)))
 
     def test_agent_reads_the_file_without_asking_the_model(self):
-        from core.agent import finder
         memory.reset_history()
         self.addCleanup(memory.reset_history)
         agent, model = Agent(), FakeModel("O prazo é 30 dias.", "É o de 2024.")
@@ -379,6 +384,268 @@ class LoadingTest(unittest.TestCase):
             # Trocar o modelo ou o número de núcleos faz o Ollama carregar de novo
             with patch.object(config, "NUM_THREAD", config.NUM_THREAD + 1):
                 self.assertTrue(llm.is_loading())
+
+
+class PolicyTest(unittest.TestCase):
+    def setUp(self):
+        self.saved = {}
+        for target in (patch.object(policy.settings, "load", lambda: self.saved), patch.object(policy.settings, "save", lambda **k: self.saved.update(k))):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def test_catalog_matches_the_real_skills(self):
+        self.assertEqual(set(policy.CATALOG), {s.name for s in registry.all()})
+        for skill in registry.all():
+            listed = {name for names, _ in policy.info(skill.name).actions for name in names.split()}
+            self.assertEqual(listed, set(skill.parameters.get("properties", {}).get("action", {}).get("enum", [])), skill.name)
+
+    def test_disabled_skill_never_runs_nor_reaches_the_model(self):
+        policy.set_level("docker", "", policy.OFF)
+        with patch.object(registry.get("docker"), "execute") as execute:
+            self.assertIn("desligou", registry.execute("docker", action="ps"))
+        execute.assert_not_called()
+        self.assertNotIn("docker", [t["function"]["name"] for t in registry.to_ollama_tools()])
+
+    def test_one_action_can_be_limited_without_shortcuts(self):
+        policy.set_level("docker", "list", policy.OFF)
+        with patch.object(registry.get("docker"), "execute", return_value="ok") as execute:
+            self.assertEqual(registry.execute("docker", action="stats"), "ok")
+            # Sinônimo, ação ausente e apelido desconhecido não podem escapar do limite
+            for args in ({"action": "ps"}, {"action": "list"}, {}, {"action": "apelido"}):
+                self.assertIn("desligou", registry.execute("docker", **args), args)
+        self.assertEqual(execute.call_count, 1)
+        schema = next(t for t in registry.to_ollama_tools() if t["function"]["name"] == "docker")
+        self.assertNotIn("ps", schema["function"]["parameters"]["properties"]["action"]["enum"])
+
+    def test_ask_level_depends_on_the_answer(self):
+        policy.set_level("clipboard", "", policy.ASK)
+        with patch.object(registry.get("clipboard"), "execute", return_value="ok"):
+            for allowed in (True, False):
+                with patch("skills.registry.confirm_user_action", return_value=allowed) as confirm, patch("skills.registry.audit_log"):
+                    self.assertEqual(registry.execute("clipboard", action="read") == "ok", allowed)
+                    confirm.assert_called_once()
+
+    def test_skills_command(self):
+        from ui import commands
+        with patch.object(commands, "notice") as notice:
+            commands.handle_command("/skills terminal exec desligada")
+            self.assertEqual(self.saved["skills"], {"terminal.exec": policy.OFF})
+            commands.handle_command("/skills terminal exec livre")
+            self.assertEqual(self.saved["skills"], {})
+            commands.handle_command("/skills terminal voar desligada")
+            self.assertEqual(notice.call_args[0][1], "error")
+
+
+class DesktopTest(unittest.TestCase):
+    """Partes da janela que não dependem do Qt."""
+
+    def setUp(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src" / "desktop"))
+        self.addCleanup(sys.path.pop, 0)
+
+    def test_code_blocks_are_separated_while_streaming(self):
+        import markdown
+        text = "Veja:\n```python\nx = 1\n\ny = 2\n```\nPronto."
+        self.assertEqual([tuple(s) for s in markdown.split_segments(text)], [("text", "Veja:", ""), ("code", "x = 1\n\ny = 2", "python"), ("text", "Pronto.", "")])
+        self.assertEqual(markdown.split_segments(text[:20])[-1].kind, "code")
+
+    def test_remote_content_cannot_be_loaded(self):
+        import markdown
+        for text in ("![x](https://mau.exemplo/?d=1)", "<img src='https://mau.exemplo'>", "&lt;img>", "a\n\n<b>x"):
+            safe = markdown.safe_document(text)
+            self.assertNotIn("![", safe)
+            self.assertNotIn("<", safe)
+        self.assertEqual(markdown.safe_markdown("use `a < b`"), "use `a < b`")
+        self.assertEqual(markdown.safe_markdown("a\nb"), "a  \nb")
+
+    def test_krunner_only_answers_to_its_prefix(self):
+        import krunner
+        self.assertEqual(krunner.find_matches("kpartes: x"), [])
+        self.assertEqual(krunner.find_matches("firefox"), [])
+        match, = krunner.find_matches("KP: que horas são: agora?")
+        self.assertEqual(krunner.to_request(match[0], ""), {"action": "ask", "text": "que horas são: agora?", "token": ""})
+        self.assertEqual(krunner.to_request(match[0], "window", "t"), {"action": "show", "text": "que horas são: agora?", "token": "t"})
+        self.assertEqual({krunner.to_request(m[0], "")["action"] for m in krunner.find_matches("kp:")}, {"show", "listen", "skills"})
+
+    def test_engine_speaks_json_and_exits_with_the_window(self):
+        root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as home:
+            env = {**os.environ, "HOME": home, "OLLAMA_URL": "http://127.0.0.1:9/api/chat"}
+            engine = subprocess.Popen([sys.executable, str(root / "main.py"), "--bridge"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
+            self.addCleanup(engine.kill)
+
+            def send(**message):
+                engine.stdin.write(json.dumps(message) + "\n")
+                engine.stdin.flush()
+
+            def until(kind):
+                for line in engine.stdout:
+                    event = json.loads(line)
+                    if event["type"] == kind:
+                        return event
+
+            self.assertEqual(until("state")["mode"], "texto")
+            send(type="message", text="que horas são?")
+            self.assertIn("Agora são", until("text")["delta"])
+            send(type="complete", id=7, text="/mod", tab=False)
+            self.assertEqual(until("completions")["items"][0]["text"], "/modelo ")
+            # A autorização só vale para a pergunta que está na tela
+            send(type="message", text="/skills clipboard perguntar", quiet=True)
+            self.assertTrue(until("notice")["quiet"])
+            send(type="message", text="/skills media perguntar")
+            send(type="message", text="pausa a música")
+            asked = until("ask")
+            send(type="answer", id=asked["id"] + 5, allow=True)
+            send(type="answer", id=asked["id"], allow=False)
+            self.assertIn("negado", until("notice")["text"])
+            send(type="message", text="pausa a música")
+            until("ask")
+            engine.stdin.close()
+            self.assertEqual(engine.wait(10), 0)
+            engine.stdout.close()
+
+
+class CommandLineTest(unittest.TestCase):
+    def run_kepler(self, *args, **options):
+        with tempfile.TemporaryDirectory() as home:
+            env = {**os.environ, "HOME": home, "OLLAMA_URL": "http://127.0.0.1:9/api/chat"}
+            main = Path(__file__).resolve().parent.parent / "main.py"
+            return subprocess.run([sys.executable, str(main), *args], capture_output=True, text=True, env=env, timeout=60, **options)
+
+    def test_answers_and_commands(self):
+        result = self.run_kepler("que", "horas", "são", stdin=subprocess.DEVNULL)
+        self.assertRegex(result.stdout, r"^Agora são \d\d:\d\d\.\n$")
+        self.assertIn("Listar containers", self.run_kepler("/skills", "docker", stdin=subprocess.DEVNULL).stdout)
+
+    def test_piped_text_goes_with_the_question(self):
+        # Sem modelo, a pergunta precisa chegar até ele (e falhar), e não ser respondida por uma regra instantânea
+        result = self.run_kepler("que horas são", input="reunião às 15h")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Ollama", result.stdout)
+        manager = ActiveDocumentManager()
+        with patch("memory.active_context.CACHE_FILE") as cache:
+            manager.attach("entrada", "reunião às 15h")
+            cache.write_text.assert_not_called()
+        self.assertTrue(manager.is_query_related("resuma"))
+        self.assertIn("reunião às 15h", manager.get_surgical_context("resuma"))
+
+
+class WhenTest(unittest.TestCase):
+    NOW = datetime(2026, 12, 4, 10, 0)  # sexta-feira
+
+    def test_spoken_dates(self):
+        for text, title, moment, end in (
+            ("reunião com João amanhã às 15h", "reunião com João", (5, 15, 0), None),
+            ("dentista na próxima terça às três e meia da tarde", "dentista", (8, 15, 30), None),
+            ("reunião segunda das 2 às 4 da tarde", "reunião", (7, 14, 0), (16, 0)),
+            ("curso de 2 horas de Python amanhã às 19h", "curso de Python", (5, 19, 0), (21, 0)),
+            ("almoço com a Ana ao meio-dia de domingo", "almoço com a Ana", (6, 12, 0), None),
+            ("ligar pra mãe às 8h", "ligar pra mãe", (5, 8, 0), None),
+            ("tomar remédio em 2 horas", "tomar remédio", (4, 12, 0), None),
+            ("festa sábado às 8 da noite", "festa", (5, 20, 0), None),
+        ):
+            with self.subTest(text):
+                rest, found = extract(text, self.NOW)
+                self.assertEqual(rest, title)
+                self.assertEqual(found.begins, datetime(2026, 12, *moment))
+                self.assertEqual(found.end and (found.end.hour, found.end.minute), end)
+
+    def test_whole_days(self):
+        for text, expected in (
+            ("pagar a conta dia 20", date(2026, 12, 20)), ("pagar a conta dia 3", date(2027, 1, 3)), ("prova 20/03", date(2027, 3, 20)),
+            ("entregar a quarta parte do trabalho na quinta", date(2026, 12, 10)), ("prazo no fim do mês", date(2026, 12, 31)),
+            ("revisar daqui a 3 dias", date(2026, 12, 7)), ("viagem dia 15 de janeiro de 2028", date(2028, 1, 15)),
+        ):
+            found = extract(text, self.NOW)[1]
+            self.assertEqual((found.day, found.start), (expected, None), text)
+
+    def test_numbers_and_ordinals_are_not_dates(self):
+        for text in ("comprar as 3 caixas de leite", "renovar a segunda via do RG", "ler capítulo 3 do livro", "comprar pão"):
+            self.assertEqual(extract(text, self.NOW), (text, None))
+
+    def test_impossible_requests_are_refused(self):
+        for text in ("prova dia 31/02", "reunião às 27h amanhã", "daily toda segunda às 9h"):
+            with self.assertRaises(WhenError, msg=text):
+                extract(text, self.NOW)
+
+
+class NextcloudTest(unittest.TestCase):
+    def route(self, query, connected=True):
+        with patch.object(registry, "execute", side_effect=lambda name, **kw: f"{name}:{json.dumps(kw, ensure_ascii=False)}"), \
+             patch("skills.nextcloud.client.load_account", return_value=object() if connected else None):
+            return handle_deterministic_command(query) or ""
+
+    def test_requests_are_understood(self):
+        for query, action, detail in (
+            ("cria uma tarefa para comprar pão amanhã", "add_task", "comprar pão amanhã"),
+            ("adiciona comprar leite na minha lista de tarefas", "add_task", '"comprar leite"'),
+            ("cria uma tarefa na lista trabalho: enviar relatório", "add_task", '"list": "trabalho"'),
+            ("marca dentista amanhã às 10h30", "add_event", "dentista amanhã"),
+            ("cria um evento reunião com João sexta às 15h", "add_event", "reunião com João"),
+            ("o que tenho na agenda hoje?", "list_events", "hoje"),
+            ("quais são minhas tarefas?", "list_tasks", ""),
+            ("marca a tarefa pagar aluguel como concluída", "complete_task", '"pagar aluguel"'),
+            ("me lembra de pagar a conta amanhã às 17h", "add_task", "pagar a conta"),
+        ):
+            with self.subTest(query):
+                answer = self.route(query)
+                self.assertIn(f'nextcloud:{{"action": "{action}"', answer)
+                self.assertIn(detail, answer)
+        self.assertTrue(self.route("me lembra de pagar a conta amanhã", connected=False).startswith("memory:"))
+
+    def test_other_requests_are_left_alone(self):
+        for query in ("marque a opção 2", "crie um arquivo com a lista de tarefas", "crie um script de agenda em python", "o que é uma agenda?",
+                      "como funciona o Nextcloud?", "faz um café", "crie uma prova de matemática para amanhã", "o que eu tenho que saber sobre recursão?"):
+            self.assertEqual(self.route(query), "", query)
+
+    def test_event_waits_for_its_date(self):
+        self.route("agende uma consulta")
+        self.assertIn('"title": "consulta", "when": "amanhã às 9h"', self.route("amanhã às 9h"))
+        self.route("agende uma consulta")
+        self.route("que horas são?")
+        self.assertEqual(self.route("amanhã às 9h"), "")
+
+    def test_calendar_file_round_trip(self):
+        title = "Comprar pão; leite, e açúcar " + "ção" * 30
+        text = nextcloud._component("VTODO", "u1", title, ["DUE:20261205T130000Z", "BEGIN:VALARM", "DESCRIPTION:outro", "END:VALARM"])
+        self.assertTrue(all(len(line.encode()) <= 75 for line in text.split("\r\n")))
+        item, = nextcloud.parse_items(text, "VTODO")
+        self.assertEqual((item.title, item.uid, item.all_day), (title, "u1", False))
+        # Quebras de linha no nome não podem criar campos novos
+        self.assertEqual(len(list(nextcloud.parse_items(nextcloud._component("VTODO", "u", "a\r\nEND:VTODO\r\nBEGIN:VTODO", []), "VTODO"))), 1)
+
+    def test_completing_keeps_the_rest_of_the_task(self):
+        client = nextcloud.Client(nextcloud.Account("https://n.exemplo", "u", "p", "/dav/"))
+        raw = "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:1\r\nSTATUS:NEEDS-ACTION\r\nX-APP:manter\r\nBEGIN:VALARM\r\nSTATUS:X\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+        with patch.object(client, "_request") as request:
+            client.complete(nextcloud.Item("a", path="/dav/1.ics", etag='"e"', raw=raw))
+        body = request.call_args[0][2]
+        self.assertIn("X-APP:manter", body)
+        self.assertIn("STATUS:X", body)
+        self.assertNotIn("NEEDS-ACTION", body)
+        self.assertEqual(request.call_args[1]["If_Match"], '"e"')
+
+    def test_password_only_goes_to_the_configured_server(self):
+        client = nextcloud.Client(nextcloud.Account("https://n.exemplo", "u", "p", "/dav/"))
+        with patch.object(client._session, "request") as request:
+            request.return_value.__enter__.return_value = MagicMock(status_code=200, iter_content=lambda _: [])
+            client._request("GET", "https://outro.exemplo/roubo")
+        self.assertEqual(request.call_args[0][1], "https://n.exemplo/roubo")
+        self.assertFalse(request.call_args[1]["allow_redirects"])
+        with patch.object(nextcloud, "resolve_public_host", return_value=["1.2.3.4"]), self.assertRaises(nextcloud.NextcloudError):
+            nextcloud.clean_server("http://nuvem.exemplo.com")
+        self.assertEqual(nextcloud.clean_server("nuvem.exemplo.com/index.php/apps/files"), "https://nuvem.exemplo.com")
+        evil = {"login": "https://outro.exemplo/l", "poll": {"endpoint": "https://n.exemplo/p", "token": "t"}}
+        with patch.object(nextcloud.requests, "post", return_value=MagicMock(json=lambda: evil)), self.assertRaises(nextcloud.NextcloudError):
+            nextcloud.start_login("https://n.exemplo")
+
+    def test_account_file_is_private(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(nextcloud, "ACCOUNT_FILE", Path(tmp) / "nextcloud.json"):
+            self.assertIsNone(nextcloud.load_account())
+            account = nextcloud.Account("https://n.exemplo", "u", "p", "/dav/")
+            nextcloud.save_account(account)
+            self.assertEqual(nextcloud.ACCOUNT_FILE.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(nextcloud.load_account(), account)
 
 
 class CacheTest(unittest.TestCase):
@@ -629,7 +896,7 @@ class ResourceTest(unittest.TestCase):
 
     def test_language_model_is_reloaded_only_after_expiring(self):
         with patch.object(llm, "warmup_async") as warm, patch.object(llm.time, "monotonic", return_value=10_000.0):
-            for last_used, expected in ((0.0, 0), (9_999.0, 0), (10_000.0 - llm.KEEP_ALIVE - 1, 1)):
+            for last_used, expected in ((9_999.0, 0), (10_000.0 - llm.KEEP_ALIVE - 1, 1)):
                 with patch.object(llm, "_last_used", last_used):
                     llm.wake()
                     llm.wake()

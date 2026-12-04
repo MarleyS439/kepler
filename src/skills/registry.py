@@ -9,7 +9,9 @@ a execução segura com respeito ao modo Offline.
 import copy
 from typing import Any, Dict, List, Optional
 
+from skills import policy
 from skills.base import Skill
+from skills.guardrails import audit_log, confirm_user_action
 from skills.browser.skill import BrowserSkill
 from skills.weather.skill import WeatherSkill
 from skills.application.skill import ApplicationsSkill
@@ -29,6 +31,7 @@ from skills.desktop.skill import DesktopSkill
 from skills.gemini.skill import GeminiSkill
 from skills.maps.skill import MapsSkill
 from skills.media.skill import MediaSkill
+from skills.nextcloud.skill import NextcloudSkill
 
 
 class SkillRegistry:
@@ -73,7 +76,7 @@ class SkillRegistry:
 
     def execute(self, skill_name: str, **kwargs: Any) -> Any:
         """
-        Executa uma skill com validação de isolamento offline e captura de exceções.
+        Executa uma skill, respeitando o modo offline e as permissões dadas pelo usuário, com captura de exceções.
 
         Args:
             skill_name: Nome da ferramenta a ser chamada.
@@ -92,10 +95,31 @@ class SkillRegistry:
         skill = self.get(skill_name)
         if not skill:
             return f"Erro: Skill '{skill_name}' não encontrada."
+        refusal = self._refusal(skill_name, kwargs)
+        if refusal:
+            return refusal
         try:
             return skill.execute(**kwargs)
         except Exception as e:
             return f"Erro ao executar {skill_name}: {e}"
+
+    @staticmethod
+    def _refusal(name: str, args: Dict[str, Any]) -> str:
+        """Aplica a permissão escolhida pelo usuário. Retorna vazio se a habilidade pode ser usada."""
+        action = str(args.get("action") or "")
+        level = policy.level(name, action)
+        if level == policy.FREE:
+            return ""
+        title = policy.info(name).title
+        label = f"{name}:{action}" if action else name
+        if level == policy.OFF:
+            audit_log(name, action, "", "BLOCKED_BY_POLICY")
+            return f"Aviso: você desligou isto em {title}. Para religar, use /skills {name} livre."
+        detail = " · ".join(f"{key}: {value}" for key, value in args.items() if key != "action" and value not in (None, ""))
+        if confirm_user_action(f"{title} ({label})", detail if len(detail) <= 2000 else detail[:2000] + "… [cortado]"):
+            return ""
+        audit_log(name, action, detail, "DENIED_BY_USER")
+        return f"Aviso: você não autorizou o uso de {title}."
 
     def to_ollama_tools(self, query: Optional[str] = None) -> List[Dict[str, Any]]:
         """
@@ -113,7 +137,7 @@ class SkillRegistry:
         from config import config
         from actions.intent_router import intent_router
 
-        available_names = list(self._skills.keys())
+        available_names = [name for name in self._skills if policy.own_level(name) != policy.OFF]
         if query:
             target_skills = intent_router.filter_skills(query, available_names, is_offline=config.OFFLINE_MODE)
         else:
@@ -142,6 +166,7 @@ class SkillRegistry:
         action = parameters.get("properties", {}).get("action")
         if brief and action and action.get("enum"):
             action.pop("description", None)
+            action["enum"] = policy.allowed_actions(skill.name, action["enum"]) or action["enum"]
         return {"name": skill.name, "description": brief or skill.description, "parameters": parameters}
 
     def system_prompt_tools(self) -> str:
@@ -174,6 +199,7 @@ class SkillRegistry:
         self.register(DesktopSkill())
         self.register(GeminiSkill())
         self.register(MediaSkill())
+        self.register(NextcloudSkill())
         self.register(MapsSkill())
 
 

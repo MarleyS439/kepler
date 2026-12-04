@@ -258,12 +258,12 @@ class FileRequest:
 
 
 # A transcrição costuma trocar o fim do verbo: "analis", "leio"
-_READ = r"(?:analis\w*|avali\w+|resum\w+|lei[ao]|ler|le|examin\w+|revis\w+)"
+_READ = r"(?:anal[iy][sz]\w*|avali\w+|resum\w+|lei[ao]?|ler|le|examin\w+|revis\w+)"
 _LOOK = r"(?:verifi\w+|interpret\w+|expli\w+|olh\w+|veja|ver|consult\w+)"
 _FIND = r"(?:procur\w+|ach\w+|encontr\w+|localiz\w+|busc\w+|cade|onde (?:esta|fica|ta|foi parar))"
 _OPENING = re.compile(
     r"^(?:(?:ok|oi|ei|entao|agora),?\s+)*(?:(?:eu )?(?:quero|queria|preciso|gostaria)(?: que| de)?(?: voce)?\s+)?"
-    rf"(?:(?P<read>{_READ})|(?P<look>{_LOOK})|(?P<find>{_FIND})),?\s+(?:(?:(?:pra|para) mim|ai|tambem)\s+)*"
+    rf"(?:(?P<read>{_READ})|(?P<look>{_LOOK})|(?P<find>{_FIND})),?\s+(?:(?:(?:pra|para) mim|ai|aqui|tambem),?\s+)*"
 )
 _NOUN = r"(?:arquivos?|documentos?|pdf|planilhas?|textos?|word|docx?|excel|relatorios?|contratos?|script)"
 # 'contrato' e 'relatório' também fazem parte do nome; os demais só dizem que é um arquivo
@@ -288,7 +288,7 @@ def _take_folder(text: str) -> Tuple[str, str, Optional[Path], bool]:
     known = re.search(rf"(?:^|{_PLACE_LINK})(?:(?:pasta|diretorio)\s+(?:de\s+|do\s+|da\s+)?)?(?P<folder>{aliases})\b(?!\s+(?:d[aeo]|para)\b)", text)
     if known and known.end() > known.start("folder"):
         # 'documento' no começo da frase é o tipo do arquivo, e não a pasta
-        if not (known.start() == 0 and not re.match(r"em |na |no |nos |nas ", text) and re.match(r"documento\b", text)):
+        if not (known.start() == 0 and not re.match(r"em |na |no |nos |nas ", text) and re.match(r"documentos?\b", text)):
             return text[:known.start()], text[known.end():], find_folder(known["folder"]), True
     named = re.search(rf"{_PLACE_LINK}(?:pasta|diretorio)\s+(?:(?:chamad[oa]|de|do|da)\s+)?(?P<folder>[\w][\w .-]*)", text)
     if named:

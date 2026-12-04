@@ -89,7 +89,7 @@ def listen() -> Optional[Union[str, np.ndarray]]:
             line_text = Text("  ● ", "error" if has_spoken else "dim2")
             line_text.append(bars(meter), "accent" if has_spoken else "dim2")
             line_text.append("  ouvindo" if has_spoken else "  pode falar, ou digite", "dim2")
-            status_line(line_text)
+            status_line(line_text, activity="listening", levels=list(meter), speaking=has_spoken)
     finally:
         stream.stop()
         stream.close()
@@ -109,7 +109,8 @@ def transcribe(audio: np.ndarray) -> str:
     names = finder.spoken_names()
     names = f"Downloads, Documentos, {names}. " if names else ""
     if config.whisper_needs_download() and not config.OFFLINE_MODE:
-        notice("Baixando o modelo de transcrição (cerca de 145 MB, só desta vez).", "warn", "·")
+        size = {"base": "cerca de 145 MB, ", "small": "cerca de 480 MB, "}.get(config.WHISPER_MODEL_SIZE, "")
+        notice(f"Baixando o modelo de transcrição ({size}só desta vez).", "warn", "·")
         activity.start("Baixando")
     else:
         activity.start("Entendendo")

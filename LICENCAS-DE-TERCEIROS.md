@@ -22,6 +22,8 @@ O `piper-worker` é um programa independente. O assistente o executa em outro pr
 | Apache-2.0 | openwakeword (código), requests |
 | MIT-CMU | Pillow |
 
+A janela do KDE Plasma usa os pacotes do próprio sistema, sem incluí-los nem modificá-los: PySide6 e Qt, Kirigami, Kirigami Addons, qqc2-desktop-style, LayerShellQt e PyGObject, sob a LGPL.
+
 As dependências delas usam licenças permissivas (MIT, BSD, Apache-2.0, PSF) ou MPL-2.0 (certifi e tqdm), que vale só para os arquivos dessas bibliotecas.
 
 ## Modelos e vozes
@@ -30,7 +32,7 @@ As dependências delas usam licenças permissivas (MIT, BSD, Apache-2.0, PSF) ou
 | :--- | :--- | :--- |
 | Qwen2.5 3B, o modelo de IA padrão | [Qwen Research License](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE) | **Não**, só com licença da Alibaba Cloud |
 | Qwen2.5 1.5B, usado com pouca RAM | Apache-2.0 | Sim |
-| Whisper `base`, transcrição | MIT | Sim |
+| Whisper `base` e `small`, transcrição | MIT | Sim |
 | Voz `pt_BR-cadu-medium` | Gravações em CC0. [O Piper não licencia as vozes](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md) | Confira a versão: cópias antigas partiram de uma voz com restrições |
 | Modelos de áudio que acompanham o openWakeWord | CC BY-NC-SA 4.0 | **Não** |
 | `kepler.onnx`, palavra de ativação, incluído neste repositório | A do projeto | Treinado com vozes `pt_BR` do Piper (cadu, faber e jeff) e com o openWakeWord |

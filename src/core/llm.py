@@ -168,7 +168,7 @@ def warmup() -> None:
 def wake() -> None:
     """Recarrega o modelo em segundo plano se ele já saiu da RAM por falta de uso."""
     global _last_used
-    if _last_used and time.monotonic() - _last_used > KEEP_ALIVE:
+    if time.monotonic() - _last_used > KEEP_ALIVE:
         _last_used = time.monotonic()
         warmup_async()
 
@@ -183,6 +183,8 @@ def unload() -> None:
 
 def warmup_async() -> None:
     """Aquece o modelo ativo em segundo plano, liberando antes a RAM dos demais."""
+    global _last_used
+    _last_used = time.monotonic()
 
     def _run() -> None:
         config.unload_inactive_models(keep_model=config.OLLAMA_MODEL)

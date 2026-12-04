@@ -17,11 +17,19 @@ DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 TARGET="${KEPLER_HOME:-$DATA_HOME/kepler}"
 VOICES="$HOME/.local/share/piper-voices"
 COMMAND="$HOME/.local/bin/kepler"
+SHORT_COMMAND="$HOME/.local/bin/kp"
 DESKTOP_FILE="$DATA_HOME/applications/kepler.desktop"
+ICON_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
+DBUS_NAME="io.github.marleys439.Kepler"
+DBUS_FILE="$DATA_HOME/dbus-1/services/$DBUS_NAME.service"
+KRUNNER_FILE="$DATA_HOME/krunner/dbusplugins/kepler.desktop"
+SYSTEM_PYTHON="${KEPLER_SYSTEM_PYTHON:-/usr/bin/python3}"
 
 MODEL="${OLLAMA_MODEL:-}"
 MODEL_EXPLICIT="$MODEL"
 WITH_MODEL=1 WITH_AUDIO=1 ASSUME_YES=0 DRY_RUN=0
+# A janela é feita para o Plasma; em outros ambientes, só se pedirem
+case "${XDG_CURRENT_DESKTOP:-}" in *KDE*) WITH_DESKTOP=1 ;; *) WITH_DESKTOP=0 ;; esac
 WARNINGS=()
 TMP=""
 
@@ -45,6 +53,8 @@ Uso: ./install.sh [opções]
   -t, --text        só texto: sem voz, microfone nem transcrição
   -m, --model NOME  modelo do Ollama (padrão: $DEFAULT_MODEL, ou $SMALL_MODEL com pouca RAM)
       --no-model    não instala o Ollama nem baixa o modelo
+      --desktop     instala a janela do KDE Plasma (padrão quando ele está em uso)
+      --no-desktop  só o terminal
       --dir PASTA   onde instalar (padrão: $TARGET)
   -y, --yes         não pede confirmação
       --dry-run     mostra o que seria feito e sai
@@ -58,6 +68,8 @@ parse_args() {
             -t|--text) WITH_AUDIO=0 ;;
             -m|--model) [ -n "${2:-}" ] || die "Informe o nome do modelo depois de $1."; MODEL="$2" MODEL_EXPLICIT="$2"; shift ;;
             --no-model) WITH_MODEL=0 ;;
+            --desktop) WITH_DESKTOP=1 ;;
+            --no-desktop) WITH_DESKTOP=0 ;;
             --dir) [ -n "${2:-}" ] || die "Informe a pasta depois de $1."; TARGET="$(realpath -m -- "$2")"; shift ;;
             -y|--yes) ASSUME_YES=1 ;;
             --dry-run) DRY_RUN=1 ;;
@@ -133,11 +145,27 @@ package() {
         zypper:ocr) echo tesseract-ocr tesseract-ocr-traineddata-por ;;
         pacman:ocr) echo tesseract tesseract-data-por ;;
         *:ocr) echo tesseract-ocr tesseract-ocr-por ;;
+        pacman:desktop) echo pyside6 kirigami kirigami-addons qqc2-desktop-style layer-shell-qt python-gobject ;;
+        dnf:desktop) echo python3-pyside6 kf6-kirigami kf6-kirigami-addons kf6-qqc2-desktop-style layer-shell-qt python3-gobject ;;
+        zypper:desktop) echo python3-pyside6 kf6-kirigami-imports kirigami-addons6 kf6-qqc2-desktop-style layer-shell-qt6-imports python3-gobject ;;
+        apt-get:desktop) echo python3-pyside6.qtquickcontrols2 python3-pyside6.qtwidgets python3-pyside6.qtnetwork python3-gi \
+            qml6-module-org-kde-kirigami qml6-module-org-kde-kirigamiaddons-formcard qml6-module-org-kde-desktop qml6-module-org-kde-layershell ;;
+        *:desktop) echo python3-pyside6 kirigami kirigami-addons qqc2-desktop-style layer-shell-qt python3-gobject ;;
         apt-get:notify) echo libnotify-bin ;;
         zypper:notify) echo libnotify-tools ;;
         *:notify) echo libnotify ;;
         *) echo "$1" ;;
     esac
+}
+
+# Indica se o sistema tem o que a janela usa
+desktop_ready() {
+    [ "$WITH_DESKTOP" = 1 ] || return 1
+    "$SYSTEM_PYTHON" -c 'import PySide6.QtQuickControls2, PySide6.QtWidgets, PySide6.QtNetwork, gi' 2>/dev/null || return 1
+    local module
+    for module in kirigami kirigamiaddons/formcard layershell; do
+        compgen -G "/usr/lib*/qt6/qml/org/kde/$module" >/dev/null || compgen -G "/usr/lib/*/qt6/qml/org/kde/$module" >/dev/null || return 1
+    done
 }
 
 # Só entra na lista o que ainda falta no sistema
@@ -155,6 +183,7 @@ missing_packages() {
     fi
     contains "$(tesseract --list-langs 2>/dev/null || true)" '^por$' || need ocr
     has notify-send || need notify
+    if [ "$WITH_DESKTOP" = 1 ] && ! desktop_ready; then need desktop; fi
     has xdg-open || need xdg-utils
     if [ "${XDG_SESSION_TYPE:-}" = x11 ]; then
         has xclip || need xclip
@@ -251,8 +280,8 @@ copy_code() {
     mkdir -p "$TARGET/scripts"
     # Marca a pasta como criada pelo instalador; sem isso o desinstalador não a apaga
     touch "$TARGET/.kepler-install"
-    rm -rf "$TARGET/src" "$TARGET/piper-worker"
-    cp -r "$source/src" "$source/piper-worker" "$TARGET/"
+    rm -rf "$TARGET/src" "$TARGET/piper-worker" "$TARGET/assets"
+    cp -r "$source/src" "$source/piper-worker" "$source/assets" "$TARGET/"
     find "$TARGET/src" -name __pycache__ -type d -prune -exec rm -rf {} +
     cp "$source"/{main.py,requirements.txt,README.md,LICENSE,LICENCAS-DE-TERCEIROS.md,run.sh,start_terminal.sh,install.sh,uninstall.sh} "$TARGET/"
     cp "$source/scripts/open-terminal.sh" "$TARGET/scripts/"
@@ -296,9 +325,17 @@ download_voice() {
             return
         fi
     done
-    info "Baixando o modelo de transcrição (145 MB)."
-    HF_HUB_DISABLE_XET=1 "$TARGET/.venv/bin/python" -c \
-        'import os; from faster_whisper.utils import download_model; download_model(os.getenv("WHISPER_MODEL_SIZE", "base"))' ||
+    info "Conferindo o modelo de transcrição (145 MB, se ainda não estiver no disco)."
+    # Com o modelo no disco nem consulta o servidor, que às vezes aceita a conexão e não responde
+    HF_HUB_DISABLE_XET=1 timeout 1800 "$TARGET/.venv/bin/python" - <<'PY' ||
+import os
+from faster_whisper.utils import download_model
+name = os.getenv("WHISPER_MODEL_SIZE", "base")
+try:
+    download_model(name, local_files_only=True)
+except Exception:
+    download_model(name)
+PY
         warn "O modelo de transcrição será baixado na primeira vez que você falar."
 }
 
@@ -316,31 +353,124 @@ PY
     )
 }
 
-create_launchers() {
-    mkdir -p "$(dirname "$COMMAND")" "$(dirname "$DESKTOP_FILE")"
-    if [ -e "$COMMAND" ] && ! grep -q "criado pelo instalador do Kepler" "$COMMAND" 2>/dev/null; then
-        warn "$COMMAND já existe e é de outro programa. Use $TARGET/run.sh"
-    else
-        {
-            echo '#!/usr/bin/env bash'
-            echo '# criado pelo instalador do Kepler'
-            [ "$WITH_AUDIO" = 1 ] || echo '[ $# -gt 0 ] || set -- --text'
-            printf 'exec %q "$@"\n' "$TARGET/run.sh"
-        } >"$COMMAND"
-        chmod +x "$COMMAND"
+write_command() {
+    local path="$1"
+    if [ -e "$path" ] && ! grep -q "criado pelo instalador do Kepler" "$path" 2>/dev/null; then
+        warn "$path já existe e é de outro programa; não mexi nele."
+        return
     fi
+    {
+        echo '#!/usr/bin/env bash'
+        echo '# criado pelo instalador do Kepler'
+        [ "$WITH_AUDIO" = 1 ] || echo '[ $# -gt 0 ] || set -- --text'
+        echo 'export KEPLER_COMMAND="${0##*/}"'
+        printf 'exec %q "$@"\n' "$TARGET/run.sh"
+    } >"$path"
+    chmod +x "$path"
+}
+
+create_launchers() {
+    mkdir -p "$(dirname "$COMMAND")" "$(dirname "$DESKTOP_FILE")" "$ICON_DIR"
+    write_command "$COMMAND"
+    # Um 'kp' de outro programa, em qualquer lugar do PATH, tem preferência
+    local other
+    other="$(command -v kp || true)"
+    if [ -z "$other" ] || [ "$other" = "$SHORT_COMMAND" ]; then
+        write_command "$SHORT_COMMAND"
+    else
+        warn "O comando 'kp' já é de outro programa ($other). Use 'kepler'."
+    fi
+    cp "$TARGET"/assets/icons/kepler*.svg "$ICON_DIR/"
+    # Os programas só percebem ícones novos quando a data da pasta do tema muda
+    touch "$(dirname "$(dirname "$ICON_DIR")")"
+
     local mode=""
     [ "$WITH_AUDIO" = 1 ] || mode=" --text"
-    cat >"$DESKTOP_FILE" <<TXT
+    if desktop_ready; then
+        cat >"$DESKTOP_FILE" <<TXT
+[Desktop Entry]
+Type=Application
+Name=Kepler
+GenericName=Assistente
+Comment=Assistente de voz e texto que roda no seu computador
+Keywords=assistente;voz;IA;chat;kp;
+Exec="$TARGET/run.sh" --desktop
+Icon=kepler
+Terminal=false
+Categories=Utility;Qt;KDE;
+StartupNotify=true
+SingleMainWindow=true
+Actions=listen;new;skills;terminal;
+
+[Desktop Action listen]
+Name=Falar agora
+Icon=audio-input-microphone
+Exec="$TARGET/run.sh" --desktop --listen
+
+[Desktop Action new]
+Name=Nova conversa
+Icon=document-new
+Exec="$TARGET/run.sh" --desktop --new
+
+[Desktop Action skills]
+Name=Habilidades
+Icon=preferences-plugin
+Exec="$TARGET/run.sh" --desktop --skills
+
+[Desktop Action terminal]
+Name=Abrir no terminal
+Icon=utilities-terminal
+Exec="$TARGET/start_terminal.sh"$mode
+TXT
+        create_krunner_plugin
+    else
+        [ "$WITH_DESKTOP" = 0 ] || warn "Faltam pacotes para a janela do Plasma; o item do menu abre o Kepler no terminal."
+        cat >"$DESKTOP_FILE" <<TXT
 [Desktop Entry]
 Type=Application
 Name=Kepler
 Comment=Assistente de voz e texto que roda no seu computador
 Exec="$TARGET/start_terminal.sh"$mode
-Icon=audio-input-microphone
+Icon=kepler
 Terminal=false
 Categories=Utility;
 TXT
+    fi
+}
+
+# Sem isto o menu do Plasma continua com o nome e o ícone antigos até a próxima sessão
+refresh_menu() {
+    if has kbuildsycoca6; then kbuildsycoca6 >/dev/null 2>&1 || true; fi
+    # Avisa os programas abertos, inclusive o painel, de que há ícones novos
+    if has dbus-send; then dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2>/dev/null || true; fi
+}
+
+# "kp: pergunta" no KRunner. Se o Kepler não estiver aberto, o D-Bus o inicia na bandeja
+create_krunner_plugin() {
+    mkdir -p "$(dirname "$KRUNNER_FILE")" "$(dirname "$DBUS_FILE")"
+    cat >"$KRUNNER_FILE" <<TXT
+[Desktop Entry]
+Type=Service
+Name=Kepler
+Comment=Pergunte ao Kepler com "kp:"
+Icon=kepler
+X-KDE-ServiceTypes=Plasma/Runner
+X-KDE-PluginInfo-Name=kepler
+X-KDE-PluginInfo-Version=1.0
+X-KDE-PluginInfo-EnabledByDefault=true
+X-Plasma-API=DBus
+X-Plasma-DBusRunner-Service=$DBUS_NAME
+X-Plasma-DBusRunner-Path=/runner
+X-Plasma-Request-Actions-Once=true
+X-Plasma-Runner-Match-Regex=^\\\\s*([kK][pP]|[kK][eE][pP][lL][eE][rR])\\\\s*:
+X-Plasma-Runner-Min-Letter-Count=3
+X-Plasma-Runner-Syntaxes=kp: :q:
+X-Plasma-Runner-Syntax-Descriptions=Pergunta ou pede algo ao Kepler
+TXT
+    printf '[D-BUS Service]\nName=%s\nExec="%s" --desktop --tray\n' "$DBUS_NAME" "$TARGET/run.sh" >"$DBUS_FILE"
+    # O KRunner lê os plugins ao iniciar; ele volta sozinho quando for chamado
+    if has kquitapp6; then kquitapp6 krunner >/dev/null 2>&1 || true; fi
+    if has busctl; then busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null 2>&1 || true; fi
 }
 
 verify() {
@@ -387,7 +517,10 @@ show_plan() {
         [ "$INSTALL_OLLAMA" = 0 ] || info "Ollama:    será instalado$([ "$PM" = pacman ] || echo " (cerca de 1,7 GB)")"
         info "Modelo:    $MODEL (1 a 2 GB)"
     fi
-    info "Atalhos:   comando 'kepler' e item no menu de aplicativos"
+    if [ "$WITH_DESKTOP" = 1 ]; then
+        info "Janela:    para o KDE Plasma, com ícone na bandeja e 'kp:' no KRunner"
+    fi
+    info "Atalhos:   comandos 'kepler' e 'kp', e item no menu de aplicativos"
     info "Licença:   gratuito para uso pessoal; ao continuar, você aceita os termos do arquivo LICENSE"
 }
 
@@ -456,6 +589,7 @@ main() {
     fi
     [ "$WITH_MODEL" = 0 ] || save_model
     create_launchers
+    refresh_menu
     step "Verificação"
     verify
 

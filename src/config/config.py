@@ -48,7 +48,13 @@ CPU_PROFILE: str = settings.load().get("cpu") if settings.load().get("cpu") in C
 NUM_THREAD: int = int(os.getenv("KEPLER_NUM_THREAD", "0")) or CPU_PROFILES[CPU_PROFILE][0]
 
 # Configurações do Faster-Whisper (Carregamento Lazy / sob demanda)
-WHISPER_MODEL_SIZE: str = os.getenv("WHISPER_MODEL_SIZE", "base")
+WHISPER_MODELS: Dict[str, str] = {
+    "base": "mais rápida e leve, erra mais nomes",
+    "small": "entende melhor, leva o triplo do tempo e usa cerca de 700 MB a mais de RAM",
+}
+WHISPER_MODEL_SIZE: str = os.getenv("WHISPER_MODEL_SIZE") or (
+    settings.load().get("whisper") if settings.load().get("whisper") in WHISPER_MODELS else "base"
+)
 WHISPER_LANG: str = os.getenv("WHISPER_LANG", "pt")
 # Tempo parado até os modelos de voz saírem da RAM. Voltam em 1 a 2 s, durante a própria fala.
 AUDIO_IDLE_SECONDS: float = float(os.getenv("KEPLER_AUDIO_IDLE", "180"))
@@ -124,7 +130,7 @@ AUDIO_PLAYER: str = (
 SPEAK_ENABLED: bool = True     # Se True, fala as respostas e mostra a onda da voz
 LISTEN_ENABLED: bool = True    # Se True, microfone escuta ativamente; se False, digitação no teclado
 # Ferramentas que dependem da internet e ficam desligadas no modo offline
-ONLINE_SKILLS = frozenset({"browser", "weather", "gemini", "maps"})
+ONLINE_SKILLS = frozenset({"browser", "weather", "gemini", "maps", "nextcloud"})
 OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e clima
 WAKEWORD_ENABLED: bool = False # Se True, aguarda a palavra de ativação antes de abrir o microfone
 
@@ -137,6 +143,15 @@ def set_cpu_profile(name: str) -> str:
     whisper.release()
     settings.save(cpu=name)
     return f"Desempenho {name}: {NUM_THREAD} de {_CORES} núcleos, {CPU_PROFILES[name][1]}."
+
+
+def set_whisper_model(name: str) -> str:
+    """Troca e salva o modelo de transcrição; ele é carregado na próxima fala."""
+    global WHISPER_MODEL_SIZE
+    WHISPER_MODEL_SIZE = name
+    whisper.release()
+    settings.save(whisper=name)
+    return f"Transcrição '{name}': {WHISPER_MODELS[name]}."
 
 
 def get_model_sizes() -> Dict[str, float]:
@@ -343,6 +358,7 @@ TOOL_BRIEFS: Dict[str, str] = {
     "terminal": "Estado do PC: 'status' CPU/RAM/disco/bateria, 'diagnose' completo, 'processes' quem mais consome, 'service' estado de um serviço systemd, 'volume' ajusta o som, 'exec' roda um comando de shell.",
     "vision": "Lê e descreve imagens (arquivo ou pasta inteira) com OCR e modelo visual.",
     "memory": "Lembretes e notas pessoais: 'add' salva, 'list' mostra, 'clear' apaga tudo. Não serve para criar arquivos.",
+    "nextcloud": "Tarefas e agenda do usuário no Nextcloud: 'add_task', 'add_event', 'list_tasks', 'list_events', 'complete_task'. Em when, copie a data como ele disse.",
     "media": "Música e vídeo em reprodução: 'play', 'pause', 'next', 'previous', 'stop' e 'status' (o que está tocando).",
 }
 
@@ -388,6 +404,6 @@ def build_system_prompt(is_offline: bool = False) -> str:
     )
     if is_offline:
         prompt += (
-            "\n- Você está OFFLINE: sem pesquisa, mapas, clima ou Gemini. Se pedirem isso, avise que /online reativa."
+            "\n- Você está OFFLINE: sem pesquisa, mapas, clima, Nextcloud ou Gemini. Se pedirem isso, avise que /online reativa."
         )
     return prompt

@@ -97,7 +97,7 @@ class WakeWordDetector:
         except Exception:
             pass
 
-        status_line(Text(f"  ◌ diga '{config.wake_word()[0]}', ou digite · Enter fala agora", "dim2"))
+        status_line(Text(f"  ◌ diga '{config.wake_word()[0]}', ou digite · Enter fala agora", "dim2"), activity="wake", label=config.wake_word()[0])
         try:
             with sd.InputStream(
                 samplerate=config.SAMPLE_RATE, channels=1, dtype="int16", blocksize=self.CHUNK_SIZE

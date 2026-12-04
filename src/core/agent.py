@@ -24,6 +24,7 @@ from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, fit_history, refresh_system_prompt
 from skills.document import finder
 from skills.guardrails import confirm_user_action, note_user_text
+from skills import policy
 from skills.registry import registry
 
 MAX_TURNS = 5
@@ -135,8 +136,9 @@ class Agent:
         try:
             choices, self._choices = self._choices, []
             document = finder.pick(query, choices)
-            if document or not self._answer_instantly(query, out, reply):
-                request = None if document else finder.parse_request(query)
+            attached = active_context.attached
+            if document or attached or not self._answer_instantly(query, out, reply):
+                request = None if document or attached else finder.parse_request(query)
                 if request and (request.only_find or len(request.files) != 1):
                     self._answer_files(request, out, reply)
                     reply.seconds = time.monotonic() - started
@@ -300,7 +302,7 @@ class Agent:
         sobre o computador ou sobre um documento ficam de fora, porque o Gemini não teria como responder.
         """
         if (
-            config.GEMINI_MODE == "off" or config.OFFLINE_MODE or not is_unsure(reply.text)
+            config.GEMINI_MODE == "off" or config.OFFLINE_MODE or policy.level("gemini", "ask") == policy.OFF or not is_unsure(reply.text)
             or not set(reply.tools) <= {"browser"} or active_context.is_query_related(query)
         ):
             return

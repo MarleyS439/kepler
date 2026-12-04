@@ -93,6 +93,20 @@ def _timer(req: _Request) -> str:
     return _run("timer", action="set", duration=req["duration"], label=req.raw("label") or "Timer")
 
 
+def _remind(req: _Request) -> str:
+    """Lembrete sem contagem de tempo: vira tarefa no Nextcloud, se ele estiver conectado, ou uma nota local."""
+    from config import config
+    from skills.nextcloud.client import load_account
+
+    note = req.raw("note")
+    if config.OFFLINE_MODE or not load_account():
+        return _run("memory", action="add", note=note)
+    answer = _run("nextcloud", action="add_task", title=note)
+    if answer.startswith("Erro"):
+        return f"{answer.removeprefix('Erro: ')} Guardei aqui no computador. {_run('memory', action='add', note=note)}"
+    return answer
+
+
 def _open_app(req: _Request) -> Optional[str]:
     from skills.application.desktop_entries import find_app
     from skills.application.skill import ApplicationsSkill
@@ -238,7 +252,8 @@ _RULES: List[_Rule] = _rules(
     (r"(?:cancel(?:a|ar|e)|par(?:a|ar|e)) (?:o |os |todos os )?(?:timers?|temporizador(?:es)?|alarmes?|pomodoro)", _skill("timer", action="cancel")),
     # Notas. Sem duração explícita ("às 17h", "amanhã") o lembrete é guardado como anotação.
     (rf"(?:me lembr[ae]|lembre-me|lembrar)(?: (?:de|que|do|da))? (?P<label>.{{2,80}}?) (?:em|daqui a?) (?P<duration>{_DURATION})", _timer),
-    (r"(?:anot[ae](?: ai)?|me lembr[ae]|lembre-me)(?: (?:que|de))?:? (?P<note>.{3,300})", lambda q: _run("memory", action="add", note=q.raw("note"))),
+    (r"(?:me lembr[ae]|lembre-me)(?: (?:que|de))?:? (?P<note>.{3,300})", _remind),
+    (r"(?:anot[ae](?: ai)?)(?: (?:que|de))?:? (?P<note>(?!.*\b(?:nextcloud|tarefas?|agenda|calendario)\b).{3,300})", lambda q: _run("memory", action="add", note=q.raw("note"))),
     (r"(?:quais (?:sao )?)?(?:list(?:a|ar|e) )?(?:os |as )?(?:meus|minhas) (?:lembretes|notas|anotacoes)", _skill("memory", action="list")),
     # Mapas
     (r"onde (?:e que )?(?:eu )?(?:estou|to)|(?:qual (?:e )?)?(?:a )?minha localizacao(?: atual)?|(?:descubra|veja|ache) onde (?:eu )?estou",
@@ -287,6 +302,12 @@ def handle_deterministic_command(query: str) -> Optional[str]:
     text = " ".join(unicodedata.normalize("NFC", query).split())
     text = _SUFFIX_RE.sub("", _PREFIX_RE.sub("", text))
     folded = fold(text)
+
+    from skills.nextcloud import requests as agenda
+
+    answer = agenda.answer_pending(text, _run)
+    if answer:
+        return answer
     for pattern, handler in _RULES:
         match = pattern.fullmatch(folded)
         if not match:
@@ -298,4 +319,4 @@ def handle_deterministic_command(query: str) -> Optional[str]:
         response = handler(_Request(match, text))
         if response:
             return response
-    return None
+    return agenda.handle(text, _run)

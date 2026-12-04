@@ -15,7 +15,7 @@ import signal
 import sys
 import threading
 from contextlib import contextmanager
-from typing import Callable, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from prompt_toolkit.application import Application
 from prompt_toolkit.application.current import get_app
@@ -43,7 +43,7 @@ from config import config
 from config.paths import BASE_DIR
 from core import llm
 from memory.memory import get_history_token_estimate
-from ui import theme
+from ui import events, theme
 from ui.completion import AssistantCompleter
 from ui.live import screen
 from ui.render import activity, mode_name
@@ -51,6 +51,8 @@ from ui.theme import console
 
 HISTORY_FILE = BASE_DIR / "input_history"
 EXIT = "/sair"
+# Pedido de ouvir uma fala, do botão de microfone das interfaces gráficas
+LISTEN = "\0ouvir"
 
 # Cliques, arraste e roda do mouse. O movimento sem botão fica de fora: acordaria o processo à toa
 _MOUSE_ON, _MOUSE_OFF = "\x1b[?1000h\x1b[?1002h\x1b[?1006h", "\x1b[?1006l\x1b[?1002l\x1b[?1000l"
@@ -455,7 +457,7 @@ class InputBar:
         return keys
 
 
-_bar: Optional[InputBar] = None
+_bar: Any = None
 
 
 def clean(text: str) -> str:
@@ -469,6 +471,12 @@ def start() -> None:
     if sys.stdin.isatty() and sys.stdout.isatty():
         _bar = InputBar()
         _bar.start()
+
+
+def use(bar: Any) -> None:
+    """Troca a barra do terminal por outra origem de mensagens, com os mesmos métodos (ver ui/bridge.py)."""
+    global _bar
+    _bar = bar
 
 
 def is_active() -> bool:
@@ -522,6 +530,8 @@ def skip_requested() -> bool:
 def confirm(label: str, detail: str) -> bool:
     """Pergunta se uma ação está autorizada. Só uma resposta afirmativa digitada autoriza."""
     activity.stop()
+    if events.active():
+        return _bar.confirm(label, detail)
     console.print()
     console.print(f"  [warn]⚠ Autorização necessária[/]  [dim2]{label}[/]")
     console.print(f"    {detail}", markup=False)

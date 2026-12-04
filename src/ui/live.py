@@ -20,6 +20,8 @@ from prompt_toolkit.formatted_text import ANSI, to_formatted_text
 from prompt_toolkit.layout.controls import UIContent, UIControl
 from prompt_toolkit.utils import get_cwidth
 
+from ui import events
+
 # Só cores passam: outras sequências, vindas de páginas ou arquivos, não podem comandar o terminal
 _CONTROL_RE = re.compile(
     r"\x1b\[[0-9;?]*[@-ln-~]|\x1b\].*?(?:\x07|\x1b\\)|\x1b(?!\[[0-9;]*m)|[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f-\x9f]"
@@ -164,6 +166,8 @@ class LiveScreen(io.TextIOBase, UIControl):
 
     def clear(self) -> None:
         """Apaga a conversa da tela; a barra fica."""
+        if events.emit("clear"):
+            return
         if not self.active:
             if sys.stdout.isatty():
                 sys.stdout.write("\x1b[H\x1b[2J")
