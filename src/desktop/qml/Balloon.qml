@@ -17,8 +17,8 @@ Window {
 
     visible: backend.balloon
     width: Kirigami.Units.gridUnit * (typed ? 32 : 22) + halo * 2
-    // Só o cabeçalho enquanto não há texto, como ao começar a ouvir
-    height: header.height + (content.implicitHeight > 0 ? content.implicitHeight + margin * 2 : 2) + halo * 2
+    // Só o cabeçalho e a onda enquanto não há texto, como ao começar a ouvir
+    height: header.height + wave.height + (content.implicitHeight > 0 ? content.implicitHeight + content.anchors.topMargin + margin : 2) + halo * 2
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     title: "Kepler"
@@ -76,7 +76,7 @@ Window {
         Kirigami.Theme.inherit: false
 
         Kirigami.Separator {
-            visible: content.implicitHeight > 0
+            visible: content.implicitHeight > 0 || wave.visible
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         }
 
@@ -91,19 +91,13 @@ Window {
                 source: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
                 sourceSize: Qt.size(Kirigami.Units.iconSizes.smallMedium, Kirigami.Units.iconSizes.smallMedium)
             }
-            Wave {
-                height: Kirigami.Units.gridUnit
-                visible: backend.activity.kind === "listening" || backend.activity.kind === "speaking"
-                levels: backend.levels
-                color: backend.activity.kind === "listening" && !backend.activity.speaking ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.highlightColor
-            }
             QQC2.Label {
                 Layout.fillWidth: true
                 text: {
                     switch (backend.activity.kind) {
                     case "listening": return backend.activity.speaking ? "Ouvindo" : "Pode falar";
                     case "working": return backend.activity.label + "…" + (backend.activity.reason ? ` ${backend.activity.reason}` : "");
-                    case "speaking": return "";
+                    case "speaking": return "Falando";
                     }
                     return balloon.typed ? backend.heard : backend.state.name;
                 }
@@ -133,10 +127,21 @@ Window {
         }
     }
 
+    Wave {
+        id: wave
+
+        anchors { left: frame.left; right: frame.right; top: header.bottom; leftMargin: 1; rightMargin: 1 }
+        height: visible ? Kirigami.Units.gridUnit * 3.5 : 0
+        // Na conversa por voz fica do começo ao fim, para o balão não mudar de tamanho entre ouvir, pensar e falar
+        visible: backend.activity.kind === "speaking" || backend.activity.kind === "listening" || (backend.busy && !balloon.typed)
+        levels: backend.activity.kind === "speaking" || backend.activity.kind === "listening" ? backend.levels : []
+        strong: backend.activity.kind === "speaking" || backend.activity.speaking === true
+    }
+
     ColumnLayout {
         id: content
 
-        anchors { left: frame.left; right: frame.right; top: header.bottom; margins: balloon.margin }
+        anchors { left: frame.left; right: frame.right; top: wave.bottom; margins: balloon.margin; topMargin: wave.visible ? 0 : balloon.margin }
         spacing: Kirigami.Units.largeSpacing
 
         QQC2.Label {

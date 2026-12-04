@@ -136,7 +136,7 @@ QQC2.Pane {
             Wave {
                 visible: composer.activity === "listening" || composer.activity === "speaking"
                 levels: backend.levels
-                color: composer.activity === "listening" && !backend.activity.speaking ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.highlightColor
+                strong: composer.activity === "speaking" || backend.activity.speaking
             }
             QQC2.Label {
                 Layout.fillWidth: true
