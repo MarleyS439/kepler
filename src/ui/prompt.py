@@ -1,6 +1,6 @@
 """
-Barra de digitação fixa na parte de baixo do terminal, com autocompletar, histórico persistente,
-sugestão em cinza e estado da sessão.
+Interface em tela inteira: a conversa, com rolagem própria, e abaixo dela a barra de digitação fixa, com
+autocompletar, histórico persistente, sugestão em cinza e estado da sessão.
 
 A barra roda em uma thread própria e continua utilizável enquanto o assistente responde: mensagens
 enviadas nesse meio-tempo entram em uma fila. Sem terminal interativo, a leitura é feita da entrada padrão.
@@ -15,7 +15,7 @@ import signal
 import sys
 import threading
 from contextlib import contextmanager
-from typing import Iterator, Optional
+from typing import Callable, Iterator, Optional
 
 from prompt_toolkit.application import Application
 from prompt_toolkit.application.current import get_app
@@ -24,10 +24,11 @@ from prompt_toolkit.buffer import Buffer, CompletionState
 from prompt_toolkit.completion import CompleteEvent, ThreadedCompleter, get_common_complete_suffix
 from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition, has_completions, is_done
-from prompt_toolkit.formatted_text import ANSI, StyleAndTextTuples, to_formatted_text
+from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.history import FileHistory
 from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent, merge_key_bindings
 from prompt_toolkit.key_binding.bindings.auto_suggest import load_auto_suggest_bindings
+from prompt_toolkit.keys import Keys
 from prompt_toolkit.layout import (
     BufferControl, ConditionalContainer, Dimension, FormattedTextControl, HSplit, Layout, ScrollbarMargin, VSplit, Window,
 )
@@ -51,6 +52,11 @@ from ui.theme import console
 HISTORY_FILE = BASE_DIR / "input_history"
 EXIT = "/sair"
 
+# Cliques, arraste e roda do mouse. O movimento sem botão fica de fora: acordaria o processo à toa
+_MOUSE_ON, _MOUSE_OFF = "\x1b[?1000h\x1b[?1002h\x1b[?1006h", "\x1b[?1006l\x1b[?1002l\x1b[?1000l"
+_MOUSE_RE = re.compile(r"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
+_WHEEL_ROWS = 3
+
 _completer = JarvisCompleter()
 
 
@@ -66,6 +72,7 @@ class InputBar:
         self._asking = False
         self._draft = Document()
         self._busy = False
+        self._copied = False
         self.buffer = self._build_buffer()
         self.app = self._build_app()
 
@@ -76,13 +83,23 @@ class InputBar:
         self._thread = threading.Thread(target=self._run, daemon=True, name="barra")
         self._thread.start()
         self._ready.wait(5)
+        # Fora da thread principal o prompt_toolkit só percebe o novo tamanho ao conferir de tempos em tempos
+        signal.signal(signal.SIGWINCH, lambda *_: self._call(self.app._on_resize))
 
     def stop(self) -> None:
         """Remove a barra e devolve o terminal."""
+        signal.signal(signal.SIGWINCH, signal.SIG_DFL)
         if self._thread and self._thread.is_alive() and self.app.is_running:
-            screen._loop.call_soon_threadsafe(lambda: self.app.is_done or self.app.exit())
+            self._call(lambda: self.app.is_done or self.app.exit())
             self._thread.join(3)
         screen.detach_screen()
+
+    def _call(self, action: Callable[[], object]) -> None:
+        """Executa na thread da barra, se ela ainda estiver de pé."""
+        try:
+            screen._loop.call_soon_threadsafe(lambda: self.app.is_running and action())
+        except RuntimeError:
+            pass
 
     def get(self, timeout: Optional[float]) -> Optional[str]:
         """Próxima mensagem (vazia se só apertaram Enter), ou None se o prazo acabar."""
@@ -116,6 +133,8 @@ class InputBar:
             self._draft = self.buffer.document
             self.buffer.reset()
             self._asking = True
+            # O que está sendo autorizado precisa estar à vista
+            screen.follow()
             self.app.invalidate()
 
         def end() -> None:
@@ -136,7 +155,17 @@ class InputBar:
     def _run(self) -> None:
         async def main() -> None:
             screen.attach(self.app, asyncio.get_running_loop())
-            await self.app.run_async(pre_run=self._ready.set, handle_sigint=False)
+            output = self.app.output
+
+            def ready() -> None:
+                output.write_raw(_MOUSE_ON)
+                self._ready.set()
+
+            try:
+                await self.app.run_async(pre_run=ready, handle_sigint=False)
+            finally:
+                output.write_raw(_MOUSE_OFF)
+                output.flush()
 
         try:
             asyncio.run(main())
@@ -148,6 +177,7 @@ class InputBar:
 
     def _submit(self, buffer: Buffer) -> bool:
         text = buffer.text
+        screen.follow()
         if self._asking:
             # Esvaziar antes evita que o "s" entre no histórico
             buffer.reset()
@@ -190,24 +220,26 @@ class InputBar:
             CompletionsMenuControl(), height=Dimension(min=1, max=10), dont_extend_height=True, dont_extend_width=True,
             right_margins=[ScrollbarMargin(display_arrows=False)], style="class:completion-menu",
         )
-        live = Window(FormattedTextControl(self._live_text), dont_extend_height=True, wrap_lines=True)
         border = "class:frame"
 
         def edge(char: str) -> Window:
             return Window(char=char, width=1, style=border)
 
+        def if_rows(minimum: int, window: Window) -> ConditionalContainer:
+            """Em janelas muito baixas some primeiro o que é acessório; o campo de digitação fica."""
+            return ConditionalContainer(window, Condition(lambda: get_app().output.get_size().rows >= minimum))
+
         body = HSplit([
-            ConditionalContainer(live, Condition(lambda: bool(screen.partial or screen.status))),
-            # Ocupa a sobra, para a barra ficar sempre na mesma posição
-            Window(height=Dimension(min=1, preferred=1)),
+            Window(screen, always_hide_cursor=True),
+            if_rows(12, Window(height=1)),
             ConditionalContainer(VSplit([Window(width=2), menu, Window()]), has_completions & ~is_done),
             Window(FormattedTextControl(self._top_border), height=1, style=border),
             VSplit([edge("│"), Window(width=1), field, Window(width=1), edge("│")]),
             Window(FormattedTextControl(lambda: "╰" + "─" * (self._columns() - 2) + "╯"), height=1, style=border),
             search,
-            Window(FormattedTextControl(self._toolbar), height=1, style="class:toolbar"),
+            if_rows(8, Window(FormattedTextControl(self._toolbar), height=1, style="class:toolbar")),
             # Respiro até a borda do terminal
-            Window(height=1),
+            if_rows(12, Window(height=1)),
         ])
         truecolor = os.environ.get("COLORTERM", "") in ("truecolor", "24bit")
         return Application(
@@ -215,8 +247,34 @@ class InputBar:
             key_bindings=merge_key_bindings([load_auto_suggest_bindings(), self._bindings()]),
             style=DynamicStyle(self._style),
             color_depth=ColorDepth.DEPTH_24_BIT if truecolor else None,
+            full_screen=True,
             erase_when_done=True,
         )
+
+    def _copy_selection(self) -> None:
+        """Copia o trecho selecionado com o mouse."""
+        text = screen.selected_text()
+        if not text:
+            screen.select_clear()
+            return
+
+        def copy() -> None:
+            from skills.registry import registry
+
+            result = str(registry.get("clipboard").execute(action="write", content=text))
+            self._call(lambda: done(not result.startswith("Erro")))
+
+        def done(copied: bool) -> None:
+            self._copied = copied
+            screen.select_clear()
+            self.app.invalidate()
+            screen._loop.call_later(2, clear_note)
+
+        def clear_note() -> None:
+            self._copied = False
+            self.app.invalidate()
+
+        threading.Thread(target=copy, daemon=True).start()
 
     # ---- aparência
 
@@ -229,10 +287,6 @@ class InputBar:
         preview = re.fullmatch(r"/(?:tema|theme)\s+(\w+)\s*", self.buffer.text)
         return theme.prompt_style(preview[1] if preview and preview[1] in theme.PALETTES else theme.current_name)
 
-    @staticmethod
-    def _live_text() -> StyleAndTextTuples:
-        return to_formatted_text(ANSI("\n".join(part for part in (screen.partial, screen.status) if part)))
-
     def _line_prefix(self, line: int, wrap: int) -> StyleAndTextTuples:
         if line or wrap:
             return [("", "  ")]
@@ -240,7 +294,11 @@ class InputBar:
 
     def _top_border(self) -> StyleAndTextTuples:
         name = f" {config.ASSISTANT_NAME} "
-        return [("", "╭─"), ("class:frame.title", name), ("", "─" * max(0, self._columns() - 3 - get_cwidth(name)) + "╮")]
+        note = " ✓ copiado " if self._copied else f" ↓ {screen.below} abaixo · PgDn " if screen.below else ""
+        room = self._columns() - 4 - get_cwidth(name) - get_cwidth(note)
+        if room < 0:
+            note, room = "", self._columns() - 4 - get_cwidth(name)
+        return [("", "╭─"), ("class:frame.title", name), ("", "─" * max(0, room)), ("class:toolbar.key", note), ("", "─╮")]
 
     def _toolbar(self) -> StyleAndTextTuples:
         used = min(100, round(get_history_token_estimate() * 100 / config.NUM_CTX))
@@ -319,6 +377,43 @@ class InputBar:
         def _(event: KeyPressEvent) -> None:
             """Shift+Tab alterna a modalidade sem perder o que foi digitado."""
             config.set_mode("hibrido" if not config.SPEAK_ENABLED else "texto")
+
+        @keys.add("pageup")
+        def _(event: KeyPressEvent) -> None:
+            """Volta na conversa; a barra não sai do lugar."""
+            screen.scroll_page(-1)
+
+        @keys.add("pagedown")
+        def _(event: KeyPressEvent) -> None:
+            """Avança na conversa."""
+            screen.scroll_page(1)
+
+        @keys.add("c-home")
+        def _(event: KeyPressEvent) -> None:
+            """Começo da conversa."""
+            screen.scroll_to_start()
+
+        @keys.add("c-end")
+        def _(event: KeyPressEvent) -> None:
+            """Fim da conversa."""
+            screen.follow()
+
+        @keys.add(Keys.Vt100MouseEvent)
+        def _(event: KeyPressEvent) -> None:
+            """Roda: rola a conversa. Arrastar: seleciona e copia."""
+            match = _MOUSE_RE.fullmatch(event.data)
+            if not match:
+                return
+            # Os bits 4, 8 e 16 são Shift, Alt e Ctrl
+            button, x, y = int(match[1]) & ~28, int(match[2]) - 1, int(match[3]) - 1
+            if button in (64, 65):
+                screen.scroll(_WHEEL_ROWS if button == 65 else -_WHEEL_ROWS)
+            elif button == 32:
+                screen.select_to(x, y)
+            elif button == 0 and match[4] == "M":
+                screen.select_start(x, y)
+            elif button == 0:
+                self._copy_selection()
 
         @keys.add("c-t", filter=idle)
         def _(event: KeyPressEvent) -> None:

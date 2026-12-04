@@ -8,7 +8,6 @@ Regra de ouro: os padrões precisam casar com a frase INTEIRA. "Que horas são?"
 mas "que horas são em Tóquio?" segue para o modelo em vez de receber uma resposta errada.
 """
 
-import os
 import re
 import unicodedata
 from datetime import datetime
@@ -68,8 +67,10 @@ def _date(_: _Request) -> str:
 
 
 def _clear(_: _Request) -> str:
-    os.system("clear")
-    return "Tela do terminal limpa com sucesso."
+    from ui.live import screen
+
+    screen.clear()
+    return "Tela limpa."
 
 
 def _battery(_: _Request) -> str:

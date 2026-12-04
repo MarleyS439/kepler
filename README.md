@@ -83,10 +83,14 @@ Digite `/` para abrir o menu de comandos. `/ajuda` mostra a lista completa.
 | `Ctrl+O` | Abre a lista de modelos na barra, com o tamanho de cada um |
 | `Ctrl+T` | Passa para o próximo tema. Com `/tema ` + `Tab`, cada tema é mostrado antes de escolher |
 | `Alt+Enter` | Quebra de linha |
+| `PgUp` `PgDn` ou roda do mouse | Rola a conversa; `Ctrl+Home` e `Ctrl+End` vão ao começo e ao fim |
+| Arrastar o mouse | Seleciona e copia. Com `Shift`, usa a seleção do próprio terminal |
 | `Ctrl+C` | Cancela só a resposta em andamento; na linha vazia, encerra |
 | `Enter` | Durante a fala, interrompe a voz |
 
-A barra de digitação fica sempre visível, em todos os modos. O que você enviar durante uma resposta entra em uma fila.
+A barra de digitação fica sempre visível, em todos os modos, inclusive enquanto você rola a conversa. O que você enviar durante uma resposta entra em uma fila.
+
+A conversa ocupa a tela inteira e guarda as últimas 4.000 linhas. Ao sair, ela volta para o histórico do terminal.
 
 A palavra de ativação por voz é sempre "Jarvis", mesmo com outro nome: o detector foi treinado só para ela.
 

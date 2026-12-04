@@ -494,6 +494,76 @@ class InterfaceTest(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
 
 
+class ScreenTest(unittest.TestCase):
+    """A conversa rola sozinha, em uma área própria: a barra de digitação nunca se move."""
+
+    def setUp(self):
+        from ui.live import LiveScreen
+        self.screen = LiveScreen()
+
+    def show(self, width=40, height=5):
+        self.screen._store()
+        content = self.screen.create_content(width, height)
+        return ["".join(text for _, text in content.get_line(i)) for i in range(content.line_count)]
+
+    def test_follows_the_end_until_the_user_scrolls(self):
+        self.screen.write("".join(f"linha {i}\n" for i in range(20)) + "chegando")
+        self.assertEqual(self.show(), ["linha 16", "linha 17", "linha 18", "linha 19", "chegando"])
+        self.screen.scroll(-3)
+        reading = self.show()
+        self.assertEqual(reading[0], "linha 13")
+        self.screen.write("\nmais texto\n")
+        self.assertEqual(self.show(), reading)
+        self.assertEqual(self.screen.below, 4)
+        self.screen.scroll_page(1)
+        self.screen.scroll_page(1)
+        self.assertEqual((self.show()[-1], self.screen.below), ("mais texto", 0))
+
+    def test_never_exceeds_the_available_space(self):
+        self.screen.write("x" * 5000)
+        self.screen.set_status("pensando")
+        for width, height in ((40, 5), (13, 1), (80, 30)):
+            rows = self.show(width, height)
+            self.assertEqual((len(rows), rows[-1]), (height, "pensando"))
+            self.assertLessEqual(max(map(len, rows)), width)
+
+    def test_old_rows_are_discarded_without_moving_the_reading_position(self):
+        from ui import live
+        with patch.object(live, "_MAX_ROWS", 100):
+            self.screen.write("".join(f"linha {i}\n" for i in range(105)))
+            self.show()
+            self.screen.scroll(-20)
+            reading = self.show()
+            self.screen.write("nova\n" * 10)
+            self.assertEqual(self.show(), reading)
+            self.assertEqual(len(self.screen._rows), 100)
+
+    def test_only_colors_reach_the_terminal(self):
+        self.screen.write("\x1b[31mok\x1b[0m\x1b[2J\x1b]0;título\x07\x1b\x07!\n10%\r100%\n")
+        self.assertEqual(self.show(), ["ok!", "100%"])
+        self.assertEqual(self.screen._lines[0], "\x1b[31mok\x1b[0m!")
+
+    def test_clear_keeps_what_comes_next(self):
+        self.screen.write("antiga\n")
+        self.show()
+        with patch.object(type(self.screen), "active", True), patch.object(self.screen, "refresh"):
+            self.screen.clear()
+        self.screen.write("nova\n")
+        self.assertEqual(self.show(), ["nova"])
+
+    def test_mouse_selection_copies_text_without_decoration(self):
+        self.screen.write("  texto\n  │ if x:\n  │     y()\n" + "a" * 50 + "\n")
+        self.show()
+        self.screen.select_start(0, 1)
+        self.screen.select_to(39, 2)
+        self.assertEqual(self.screen.selected_text(), "if x:\n    y()")
+        # Uma linha que só quebrou por falta de largura volta inteira
+        self.screen.select_start(0, 3)
+        self.screen.select_to(39, 4)
+        self.assertEqual(self.screen.selected_text(), "a" * 50)
+        self.assertIn("reverse", self.screen.create_content(40, 5).get_line(3)[0][0])
+
+
 class MicrophoneTest(unittest.TestCase):
     def listen(self, levels, typed=None):
         """Simula o microfone: um bloco por volta do laço, depois da calibração em silêncio."""

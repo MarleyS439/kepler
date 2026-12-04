@@ -319,6 +319,8 @@ def _help(_: str) -> None:
         ("Shift+Tab", "alterna entre texto e híbrido"),
         ("Ctrl+T", "passa para o próximo tema"),
         ("Ctrl+O", "escolhe o modelo de IA"),
+        ("PgUp PgDn", "rola a conversa, como a roda do mouse"),
+        ("Arrastar", "seleciona com o mouse e copia"),
         ("Alt+Enter", "quebra de linha"),
         ("Ctrl+C", "cancela a resposta em andamento, limpa a linha ou sai"),
     ):

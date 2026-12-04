@@ -123,11 +123,11 @@ def main() -> None:
         if args.pergunta:
             Interaction.ask(" ".join(args.pergunta))
             return
-        banner()
         llm.warmup_async()
         warm_audio()
         prompt.start()
         try:
+            banner()
             conversation_loop()
         finally:
             prompt.stop()
