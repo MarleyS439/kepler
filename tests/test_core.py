@@ -742,9 +742,19 @@ class SecurityTest(unittest.TestCase):
                 self.assertFalse(guardrails.is_expected_url(url), url)
             with patch("skills.browser.skill.is_safe_url", side_effect=lambda url, allow_local=False: (True, url)), \
                  patch("skills.browser.skill.confirm_user_action", return_value=False), \
+                 patch("skills.browser.skill.find_chromium", return_value="chromium"), \
                  patch("skills.browser.skill.subprocess") as process:
                 self.assertIn("Autorização Negada", BrowserSkill().execute(action="visit", url="https://mau.com/?d=segredo"))
                 process.run.assert_not_called()
+
+    def test_reading_pages_accepts_any_chromium_name(self):
+        from skills.browser.skill import BrowserSkill
+        from skills.gemini import headless
+        with patch.object(headless.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name == "google-chrome" else None):
+            self.assertEqual(headless.find_chromium(), "/usr/bin/google-chrome")
+        with patch("skills.browser.skill.find_chromium", return_value=None), patch("skills.browser.skill.subprocess") as process:
+            self.assertIn("nenhum está instalado", BrowserSkill().execute(action="visit", url="https://exemplo.com"))
+            process.run.assert_not_called()
 
     def test_confirmation_shows_control_characters(self):
         from skills import guardrails

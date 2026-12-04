@@ -5,4 +5,7 @@ __pycache__/
 .idea/
 *.wav
 .voice_assistant*
-
+.tools/
+.python/
+.cache/
+.ruff_cache/

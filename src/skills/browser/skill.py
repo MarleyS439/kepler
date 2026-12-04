@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, List, Optional
 import requests
 from bs4 import BeautifulSoup
 from skills.base import Skill
+from skills.gemini.headless import find_chromium
 from skills.guardrails import audit_log, confirm_user_action, is_expected_url, is_safe_url, note_found_urls
 from skills.safe_proxy import proxy_url
 
@@ -244,6 +245,9 @@ class BrowserSkill(Skill):
         """
         if not url:
             return "Erro: Nenhuma URL fornecida."
+        browser = find_chromium()
+        if not browser:
+            return "Erro: para ler páginas preciso do Chromium ou do Google Chrome, e nenhum está instalado."
         ok, validated = is_safe_url(url, allow_local=False)
         if not ok:
             audit_log("browser", "visit", url, f"BLOCKED: {validated}")
@@ -253,7 +257,7 @@ class BrowserSkill(Skill):
         url = validated
 
         cmd = [
-            "chromium",
+            browser,
             "--headless=new",
             "--disable-gpu",
             f"--proxy-server={proxy_url()}",
