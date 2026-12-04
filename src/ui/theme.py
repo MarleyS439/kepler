@@ -3,6 +3,7 @@ Temas visuais do terminal, compartilhados entre as saídas (Rich) e o prompt (pr
 """
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Dict
 
 from prompt_toolkit.styles import Style as PromptStyle
@@ -66,15 +67,19 @@ def set_theme(name: str) -> bool:
     return True
 
 
-def prompt_style() -> PromptStyle:
-    """Estilo do prompt e do menu de autocompletar, derivado do tema ativo."""
-    p = palette()
+@lru_cache(maxsize=None)
+def prompt_style(name: str) -> PromptStyle:
+    """Estilo da barra de digitação e do menu de autocompletar para um tema."""
+    p = PALETTES[name]
     return PromptStyle.from_dict({
         "prompt": f"bold {p.accent}",
         "auto-suggestion": p.dim,
-        "bottom-toolbar": f"noreverse {p.dim}",
-        "bottom-toolbar.mode": f"bold {p.accent}",
-        "bottom-toolbar.key": p.second,
+        "question": f"bold {p.warn}",
+        "frame": p.dim,
+        "frame.title": f"bold {p.accent}",
+        "toolbar": p.dim,
+        "toolbar.mode": f"bold {p.accent}",
+        "toolbar.key": p.second,
         "completion-menu": f"bg:{p.surface}",
         "completion-menu.completion": f"bg:{p.surface} {p.accent}",
         "completion-menu.completion.current": f"noreverse bg:{p.accent} {p.surface} bold",

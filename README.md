@@ -61,8 +61,10 @@ Digite `/` para abrir o menu de comandos. `/ajuda` mostra a lista completa.
 | `/texto` `/hibrido` `/voz` | Muda a modalidade |
 | `/wake on\|off` | Espera a palavra "Jarvis" antes de ouvir |
 | `/online` `/offline` | Libera ou bloqueia ferramentas de internet (a conversa é mantida) |
+| `/gemini auto\|perguntar\|off` | O que fazer quando o modelo local não souber responder (padrão: `off`) |
 | `/modelo [nome]` | Lista ou troca o modelo. A escolha fica salva |
 | `/tema [nome]` | `jarvis`, `ambar`, `matrix`, `dracula`, `nord` ou `claro`. A escolha fica salva |
+| `/nome [novo nome]` | Troca o nome do assistente. Também por voz: *"mude seu nome para Íris"* |
 | `/copiar` | Copia a última resposta |
 | `/salvar [arquivo]` | Salva a conversa em Markdown (padrão: `~/.voice_assistant/conversas/`) |
 | `/doc [limpar]` | Mostra ou fecha o documento ativo |
@@ -76,11 +78,21 @@ Digite `/` para abrir o menu de comandos. `/ajuda` mostra a lista completa.
 | `→` | Aceita a sugestão em cinza, tirada do seu histórico |
 | `↑` `↓` `Ctrl+R` | Navega e busca no histórico, que persiste entre sessões |
 | `Shift+Tab` | Alterna entre texto e híbrido |
+| `Ctrl+T` | Passa para o próximo tema. Com `/tema ` + `Tab`, cada tema é mostrado antes de escolher |
 | `Alt+Enter` | Quebra de linha |
 | `Ctrl+C` | Cancela só a resposta em andamento; na linha vazia, encerra |
 | `Enter` | Durante a fala, interrompe a voz |
 
-No modo voz, `/` + `Enter` abre o mesmo menu.
+A barra de digitação fica sempre visível, em todos os modos. O que você enviar durante uma resposta entra em uma fila.
+
+A palavra de ativação por voz é sempre "Jarvis", mesmo com outro nome: o detector foi treinado só para ela.
+
+### Quando ele não sabe: Gemini
+Com `/gemini auto` ou `/gemini perguntar`, uma resposta do tipo "não sei" encaminha a pergunta ao Gemini. Sem chave de API, a consulta usa a página do Gemini em um Chromium headless, com perfil próprio e sem a sua conta. *"Pergunte ao Gemini ..."* funciona em qualquer modo online.
+
+- Só o texto da pergunta é enviado ao Google. Conversa, documentos e resultados de ferramentas ficam no computador.
+- A página pode mudar, pedir verificação ou limitar o uso automatizado. Para uso frequente, prefira uma chave do Google AI Studio em `~/.voice_assistant/gemini.key`.
+- O encaminhamento depende de o modelo admitir que não sabe. Uma resposta errada dada com confiança não é detectada.
 
 ---
 
@@ -176,7 +188,10 @@ O campo `tools` da API não é usado. O template do `qwen2.5` no Ollama escreve 
 
 ## 🛡️ Segurança
 
-- Comandos de shell só rodam sem perguntar se forem de leitura (`ls`, `ps`, `git status`...). Qualquer outro pede autorização, e os destrutivos são bloqueados.
-- Fechar apps, parar containers, sobrescrever arquivos e apagar notas também pedem autorização.
-- O conteúdo de páginas é entregue ao modelo como dado, e endereços da rede local são bloqueados na leitura de páginas.
-- No modo offline, pesquisa, clima, Gemini e consulta de IP público ficam desligados. Só o teste de ping, se você pedir, sai da máquina.
+- **Shell:** só comandos de leitura rodam sem perguntar. Variáveis, curingas, encadeamento e arquivos ocultos ou sensíveis pedem autorização. Os destrutivos são bloqueados.
+- **Arquivos:** chaves e `.env` são bloqueados. Ler ou criar outros arquivos ocultos (`~/.config`, histórico do shell) pede autorização, assim como sobrescrever.
+- **Páginas:** toda leitura passa por um proxy local (`skills/safe_proxy.py`) que recusa endereços da rede interna, inclusive em redirecionamentos e recursos da página.
+- **Vazamento por URL:** endereços que você não escreveu e que não vieram de uma busca pedem autorização.
+- **Autorização:** é sempre digitada, nunca por voz, e vale "não" por padrão. Fechar apps, parar containers e apagar notas também pedem.
+- **Offline:** pesquisa, clima, Gemini e consulta de IP público ficam desligados. Só o teste de ping, se você pedir, sai da máquina.
+- **Auditoria:** `~/.voice_assistant/audit.log`.

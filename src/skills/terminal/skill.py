@@ -11,10 +11,11 @@ import re
 import shlex
 import subprocess
 from datetime import datetime
-from typing import Any, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, List, Tuple
 import psutil
 from skills.base import Skill
-from skills.guardrails import audit_log, confirm_user_action
+from skills.guardrails import SENSITIVE_RE, audit_log, confirm_user_action, is_private_path
 
 
 class TerminalSkill(Skill):
@@ -48,7 +49,7 @@ class TerminalSkill(Skill):
     READ_ONLY_COMMANDS = frozenset({
         "ls", "pwd", "whoami", "id", "groups", "uname", "uptime", "date", "cal", "df", "du", "free", "ps",
         "lsblk", "lscpu", "lsusb", "lspci", "lsmod", "sensors", "which", "whereis", "wc", "head", "tail",
-        "cat", "grep", "cut", "stat", "file", "echo", "printenv", "nproc", "ss", "fastfetch", "neofetch",
+        "cat", "grep", "cut", "stat", "file", "echo", "nproc", "ss", "fastfetch",
     })
     READ_ONLY_SUBCOMMANDS = {
         "systemctl": {"status", "is-active", "is-enabled", "list-units", "list-timers"},
@@ -57,10 +58,16 @@ class TerminalSkill(Skill):
         "pacman": {"-Q", "-Qe", "-Qi", "-Qs", "-Qu", "-Qdt", "-Ss", "-Si"},
         "ip": {"a", "addr", "route", "-br"},
     }
-    SENSITIVE_RE = re.compile(
-        r"\.(ssh|gnupg|env|aws|kube|netrc|pgpass|key|pem)\b|shadow|credential|secret|senha|password|token|keyring|kwallet|id_(rsa|ed25519|ecdsa)",
-        re.IGNORECASE,
-    )
+    # Opções que tiram um comando da categoria "só leitura": gravam, executam configuração,
+    # varrem pastas ocultas ou mostram variáveis de ambiente de outros processos.
+    UNSAFE_OPTIONS = {
+        "fastfetch": re.compile(r".*"),
+        "file": re.compile(r"-\w*[Cf]|--(?:compile|files-from)"),
+        "grep": re.compile(r"-\w*[rRdf]|--(?:rec|deref|dir|file)"),
+        "ps": re.compile(r"\w*e\w*$|.*environ"),
+        "ss": re.compile(r"-\w*K|--kill"),
+        "git": re.compile(r"--(?:output|ext-diff|textconv)"),
+    }
 
     # Padrões potencialmente destrutivos que exigem autorização explícita do usuário [s/N]
     CONFIRM_PATTERNS: List[str] = [
@@ -272,7 +279,7 @@ class TerminalSkill(Skill):
 
             if self._requires_confirmation(cmd) and not self._confirm_destructive_command(cmd):
                 audit_log("terminal", "exec", cmd, "DENIED_BY_USER")
-                return f"🛡️ Autorização Negada: O comando destrutivo '{cmd}' exige confirmação explícita do usuário e foi cancelado."
+                return f"🛡️ Autorização Negada: O comando '{cmd}' exige confirmação explícita do usuário e foi cancelado."
 
             audit_log("terminal", "exec", cmd, "ALLOWED")
 
@@ -320,8 +327,12 @@ class TerminalSkill(Skill):
         return not self._is_read_only(cmd)
 
     def _is_read_only(self, cmd: str) -> bool:
-        """Aceita apenas comandos de leitura (ou pipes entre eles), sem redirecionar nem encadear."""
-        if re.search(r"[;&<>`\n]|\$\(|\|\|", cmd) or self.SENSITIVE_RE.search(cmd):
+        """
+        Aceita apenas comandos de leitura (ou pipes entre eles) sobre arquivos que não sejam privados.
+        Redirecionar, encadear, usar variáveis ou curingas exige autorização, pois o shell os
+        transforma em algo diferente do texto analisado aqui.
+        """
+        if re.search(r"[;&<>`$*?\[\]{}()\\\n]|\|\|", cmd) or SENSITIVE_RE.search(cmd):
             return False
         for segment in cmd.split("|"):
             try:
@@ -330,13 +341,24 @@ class TerminalSkill(Skill):
                 return False
             if not parts:
                 return False
-            if parts[0] in self.READ_ONLY_COMMANDS:
-                continue
-            if len(parts) < 2 or parts[1] not in self.READ_ONLY_SUBCOMMANDS.get(parts[0], ()):
+            name, args = parts[0], parts[1:]
+            if name not in self.READ_ONLY_COMMANDS and (
+                not args or args[0] not in self.READ_ONLY_SUBCOMMANDS.get(name, ())
+            ):
                 return False
-            if any(arg.startswith("--output") for arg in parts):
+            unsafe = self.UNSAFE_OPTIONS.get(name)
+            if unsafe and any(unsafe.match(arg) for arg in args):
+                return False
+            if any(self._touches_private_path(arg) for arg in args):
                 return False
         return True
+
+    @staticmethod
+    def _touches_private_path(arg: str) -> bool:
+        """Avalia um argumento como caminho, inclusive em '--opção=caminho' e 'revisão:caminho'."""
+        if arg.startswith("-"):
+            return "." in arg or "/" in arg or "~" in arg
+        return any(is_private_path(Path(piece)) for piece in {arg, *re.split(r"[=:]", arg)} if piece)
 
     def _volume(self, param: str) -> str:
         """Ajusta ou consulta o volume pelo WirePlumber: '+10%', '-10%', '50%', 'mute', 'unmute' ou 'toggle'."""

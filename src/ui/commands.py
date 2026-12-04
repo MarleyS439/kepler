@@ -40,6 +40,8 @@ class Command(NamedTuple):
     arguments: Optional[Callable[[], Iterable[Tuple[str, str]]]] = None
     # Frases que acionam o mesmo comando por voz
     phrases: Tuple[str, ...] = ()
+    # Frase com argumento, ex.: "mude seu nome para Sexta-feira"
+    pattern: str = ""
 
 
 def _set_mode(mode: str) -> Callable[[str], None]:
@@ -95,6 +97,31 @@ def _model(arg: str) -> None:
     notice(f"{message} (carregando em segundo plano)")
 
 
+def _gemini(arg: str) -> None:
+    mode = {"on": "auto", "ligar": "auto", "desligar": "off", "ask": "perguntar"}.get(normalize_input(arg), normalize_input(arg))
+    if mode in config.GEMINI_MODES:
+        notice(config.set_gemini_mode(mode))
+    elif arg:
+        notice("Use /gemini auto, perguntar ou off. Para uma pergunta: \"pergunte ao Gemini ...\".", "warn", "·")
+    else:
+        for name, text in config.GEMINI_MODES.items():
+            active = name == config.GEMINI_MODE
+            console.print(Text(f"  {'●' if active else '○'} {name:<10}", "accent" if active else "") + Text(text, "dim2"))
+
+
+def _name(arg: str) -> None:
+    if not arg:
+        notice(f"Eu me chamo {config.ASSISTANT_NAME}. Troque com /nome <novo nome>.", "dim2", "·")
+        return
+    try:
+        notice(config.set_assistant_name(arg))
+    except ValueError as exc:
+        notice(str(exc), "error", "✗")
+        return
+    if config.ASSISTANT_NAME != config.DEFAULT_NAME:
+        notice("A palavra de ativação por voz (/wake) continua sendo 'Jarvis'.", "dim2", "·")
+
+
 def _theme(arg: str) -> None:
     if arg and theme.set_theme(normalize_input(arg)):
         notice(f"Tema '{theme.current_name}' ativado.")
@@ -107,6 +134,7 @@ def _theme(arg: str) -> None:
             line.append("██", color)
         line.append(f"  {p.label}", "dim2")
         console.print(line)
+    console.print(Text("  Ctrl+T passa para o próximo. /tema + Tab mostra cada um antes de escolher.", "dim2"))
 
 
 def _meter(percent: float, width: int = 20) -> Text:
@@ -186,7 +214,7 @@ def _export(arg: str) -> None:
     if path.exists():
         notice(f"{path} já existe; escolha outro nome.", "error", "✗")
         return
-    body = "\n\n".join(f"**{'Você' if m['role'] == 'user' else 'Jarvis'}:** {m['content']}" for m in turns)
+    body = "\n\n".join(f"**{'Você' if m['role'] == 'user' else config.ASSISTANT_NAME}:** {m['content']}" for m in turns)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"# Conversa de {now:%d/%m/%Y %H:%M}\n\n{body}\n", encoding="utf-8")
@@ -235,6 +263,7 @@ def _help(_: str) -> None:
         ("→", "aceita a sugestão em cinza, tirada do seu histórico"),
         ("↑ ↓  Ctrl+R", "navega e busca no histórico"),
         ("Shift+Tab", "alterna entre texto e híbrido"),
+        ("Ctrl+T", "passa para o próximo tema"),
         ("Alt+Enter", "quebra de linha"),
         ("Ctrl+C", "cancela a resposta em andamento, limpa a linha ou sai"),
     ):
@@ -251,17 +280,24 @@ COMMANDS: Tuple[Command, ...] = (
             lambda: (("on", "ativar"), ("off", "desativar"))),
     Command(("/offline",), "bloquear ferramentas que usam internet", _offline(True), "Modo", phrases=("modo offline", "ativar modo offline")),
     Command(("/online",), "liberar pesquisa, clima e Gemini", _offline(False), "Modo", phrases=("modo online", "desativar modo offline")),
+    Command(("/gemini",), "o que fazer quando eu não souber responder", _gemini, "Modo", "auto|perguntar|off",
+            lambda: list(config.GEMINI_MODES.items())),
     Command(("/modelo", "/model"), "ver ou trocar o modelo de IA", _model, "Aparência e modelo", "[nome]",
             _model_names),
     Command(("/tema", "/theme"), "ver ou trocar as cores", _theme, "Aparência e modelo", "[nome]",
-            lambda: [(name, p.label) for name, p in theme.PALETTES.items()]),
+            lambda: [(name, p.label) for name, p in theme.PALETTES.items()],
+            pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar|que) (?:o )?tema para (?:o )?(.+)"),
+    Command(("/nome", "/name"), "ver ou trocar o nome do assistente", _name, "Aparência e modelo", "[nome]",
+            pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar|que) (?:o )?(?:seu nome|nome do assistente) para (.+)"),
     Command(("/copiar", "/copy"), "copiar a última resposta", _copy, "Conversa", phrases=("copie a resposta", "copia a resposta", "copiar a resposta")),
     Command(("/salvar", "/export"), "salvar a conversa em Markdown", _export, "Conversa", "[arquivo]"),
     Command(("/doc", "/documento"), "ver ou fechar o documento ativo", _document, "Conversa", "[limpar]", lambda: (("limpar", "fechar documento"),)),
     Command(("/compact", "/compactar"), "resumir o que já foi conversado", _compact, "Conversa", phrases=("compactar contexto",)),
     Command(("/limpar", "/clear", "/reset"), "começar uma conversa nova", _reset, "Conversa", phrases=("limpar conversa", "nova conversa")),
     Command(("/status",), "computador, modelo e uso do contexto", _status, "Informações"),
-    Command(("/skills",), "o que o Jarvis sabe fazer", _skills, "Informações"),
+    Command(("/skills",), "listar o que o assistente sabe fazer", _skills, "Informações",
+            phrases=("liste suas skills", "lista suas skills", "listar skills", "quais sao suas skills", "quais skills voce tem",
+                     "o que voce pode fazer", "o que voce sabe fazer")),
     Command(("/ajuda", "/help"), "esta lista", _help, "Informações"),
     Command(("/sair", "/exit", "/quit"), "encerrar", lambda _: None, "Informações"),
 )
@@ -292,6 +328,12 @@ def handle_command(text: str) -> bool:
     if by_phrase:
         by_phrase.run("")
         return True
+
+    for command in COMMANDS:
+        asked = command.pattern and re.fullmatch(command.pattern, text.strip(" .!"), re.IGNORECASE)
+        if asked:
+            command.run(asked[1])
+            return True
 
     # '/home/...' é um caminho, não um comando
     match = re.fullmatch(r"(/[^\s/]+)(?:\s+(.*))?", text.strip(), re.DOTALL)

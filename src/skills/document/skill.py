@@ -8,12 +8,12 @@ linhas em planilhas existentes (.xlsx).
 
 import csv
 import json
-import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 from skills.base import Skill
+from skills.guardrails import audit_log, confirm_user_action, is_private_path
 
 
 class DocumentSkill(Skill):
@@ -119,6 +119,9 @@ class DocumentSkill(Skill):
             return "Erro: Nenhum caminho de arquivo fornecido."
 
         p = Path(raw_path).expanduser().resolve()
+        if is_private_path(p) and not confirm_user_action(f"document:{action}", f"Acessar arquivo privado: {p}"):
+            audit_log("document", action, str(p), "DENIED_BY_USER")
+            return f"🛡️ Autorização Negada: O acesso a '{p.name}' foi cancelado."
 
         if action == "read_pdf":
             page = kwargs.get("page")

@@ -3,7 +3,6 @@ Componentes visuais do terminal: indicador de atividade, resposta em streaming, 
 """
 
 import re
-import sys
 import threading
 import time
 from typing import Any, Dict, Iterable, List, Optional
@@ -14,6 +13,7 @@ from rich.text import Text
 
 from config import config
 from ui import theme
+from ui.live import screen
 from ui.theme import console
 
 _FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -29,8 +29,12 @@ def bars(levels: Iterable[int]) -> str:
 
 def status_line(text: Text) -> None:
     """Redesenha uma linha de estado no lugar, sem rolar a tela."""
-    if console.is_terminal:
-        text.truncate(max(10, console.width - 1), overflow="ellipsis")
+    text.truncate(max(10, console.width - 1), overflow="ellipsis")
+    if screen.active:
+        with console.capture() as capture:
+            console.print(text, end="")
+        screen.set_status(capture.get())
+    elif console.is_terminal:
         console.file.write("\r\033[2K")
         console.print(text, end="")
         console.file.flush()
@@ -38,7 +42,9 @@ def status_line(text: Text) -> None:
 
 def clear_line() -> None:
     """Apaga a linha de estado."""
-    if console.is_terminal:
+    if screen.active:
+        screen.set_status("")
+    elif console.is_terminal:
         console.file.write("\r\033[2K")
         console.file.flush()
 
@@ -112,6 +118,9 @@ class StreamRenderer:
     def feed(self, delta: str) -> None:
         """Recebe um fragmento; palavras são escritas quando se completam."""
         for char in delta:
+            if char < " " and char not in "\n\t" or "\x7f" <= char <= "\x9f":
+                # Sequências de controle vindas de páginas ou arquivos não podem comandar o terminal
+                continue
             if self._fence or (self._line_start and self._word.startswith("```")):
                 # Dentro de código (ou na linha que o abre) a unidade é a linha inteira
                 if char == "\n":
@@ -211,7 +220,7 @@ class StreamRenderer:
 def assistant_header(note: str = "") -> None:
     """Cabeçalho da resposta."""
     line = Text("\n")
-    line.append("✦ Jarvis", "heading")
+    line.append(f"✦ {config.ASSISTANT_NAME}", "heading")
     if note:
         line.append(f"  ⚡ {note}", "second")
     console.print(line)
@@ -226,6 +235,7 @@ def footer(parts: List[str]) -> None:
 def describe_args(args: Dict[str, Any], limit: int = 70) -> str:
     """Resume os argumentos de uma ferramenta em uma linha."""
     text = " · ".join(" ".join(str(v).split()) for v in args.values() if v not in (None, ""))
+    text = "".join(c for c in text if c.isprintable())
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
@@ -275,7 +285,7 @@ def banner() -> None:
     hints = {
         "texto": "Digite sua mensagem. Tab completa comandos, caminhos e sugestões.",
         "híbrido": "Digite e ouça a resposta. Enter interrompe a fala.",
-        "voz": "Pode falar. Enter conclui a fala; / + Enter abre os comandos.",
+        "voz": "Pode falar ou digitar. Enter conclui a fala; / mostra os comandos.",
     }
     state = [
         mode_name(),
@@ -284,10 +294,9 @@ def banner() -> None:
         *(["wake word 'Jarvis'"] if config.WAKEWORD_ENABLED else []),
     ]
     grid = Table.grid(padding=(0, 3))
-    grid.add_row(Text(art[0], p.accent), Text("J A R V I S", f"bold {p.accent}"))
+    grid.add_row(Text(art[0], p.accent), Text(" ".join(config.ASSISTANT_NAME.upper()), f"bold {p.accent}"))
     grid.add_row(Text(art[1], p.accent), Text(" · ".join(state), p.dim))
     grid.add_row(Text(art[2], p.accent), Text(hints[mode_name()]))
     console.print()
     console.print(grid)
-    if not sys.stdin.isatty():
-        console.print()
+    console.print()

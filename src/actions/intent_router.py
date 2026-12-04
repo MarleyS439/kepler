@@ -11,7 +11,22 @@ de ferramenta seguem sem nenhuma, e as demais recebem apenas as mais prováveis.
 
 import re
 import unicodedata
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List
+
+from config import config
+
+
+def fold(text: str) -> str:
+    """Remove acentos e maiúsculas sem alterar o comprimento, preservando as posições."""
+    return "".join((unicodedata.normalize("NFKD", c)[0].lower() or c)[0] for c in text)
+
+
+def canonical_name(text: str) -> str:
+    """Troca o nome escolhido pelo usuário por 'Jarvis' quando ele abre a frase, para as regras reconhecerem."""
+    text = unicodedata.normalize("NFC", text)
+    greeting = r"\s*(?:(?:hey|ei|oi|ola|e ai|fala|opa|ok|bom dia|boa tarde|boa noite),?\s+)?"
+    match = re.match(rf"({greeting}){re.escape(fold(config.ASSISTANT_NAME))}\b", fold(text))
+    return text[:match.end(1)] + config.DEFAULT_NAME + text[match.end():] if match else text
 
 
 def normalize_input(text: str) -> str:
@@ -74,6 +89,7 @@ class RobustIntentRouter:
                 "ollama"
             },
             "patterns": [
+                re.compile(r"\b(?:rod|execut)(?:e|a|ar)\b.*\b(?:comando|shell|terminal)\b|^(?:rod|execut)(?:e|a|ar) (?:o )?(?:ls|df|du|ps|cat|git|grep|pip|python|npm|docker|systemctl|pacman|mkdir|touch|mv|cp)\b"),
                 re.compile(r"\b(qual\s+o\s+uso|consumo\s+de|quanto\s+de\s+(ram|cpu|memoria))\b"),
                 re.compile(r"\b(como\s+(ta|esta)|status\s+da?|saude\s+da?)\s+(a\s+)?(maquina|pc|computador)\b"),
                 re.compile(r"\b(aument(e|ar)|abaix(e|ar)|mut(e|ar)|ajust(e|ar))\s+(o\s+)?volume\b"),
@@ -366,7 +382,7 @@ class RobustIntentRouter:
         Combina correspondência léxica/regex de alta precisão com desempate BM25 leve
         sobre o catálogo de skills.
         """
-        norm_q = normalize_input(query)
+        norm_q = normalize_input(canonical_name(query))
         # Avalia as duas formas: "pesquisa" e "busca" também são substantivos nas regras
         norm_q = f"{norm_q} {_COLLOQUIAL_RE.sub(lambda m: _COLLOQUIAL[m[1]], norm_q)}" if _COLLOQUIAL_RE.search(norm_q) else norm_q
         words = set(re.findall(r"\b[a-z0-9_\-]{2,}\b", norm_q))

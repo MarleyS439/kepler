@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any, Callable, List, NamedTuple, Optional, Tuple
 
 from actions.calculator import calculate
-from actions.intent_router import normalize_input
+from actions.intent_router import canonical_name, fold, normalize_input
 
 _MONTHS = (
     "janeiro", "fevereiro", "março", "abril", "maio", "junho",
@@ -50,11 +50,6 @@ class _Request(NamedTuple):
         if group not in self.match.re.groupindex or self.match[group] is None:
             return ""
         return self.text[self.match.start(group):self.match.end(group)].strip(" .!?")
-
-
-def _fold(text: str) -> str:
-    """Remove acentos e maiúsculas sem alterar o comprimento, preservando as posições."""
-    return "".join((unicodedata.normalize("NFKD", c)[0].lower() or c)[0] for c in text)
 
 
 def _run(skill: str, **kwargs: Any) -> str:
@@ -229,12 +224,13 @@ def handle_deterministic_command(query: str) -> Optional[str]:
     Returns:
         Optional[str]: Resposta pronta, ou None para seguir ao fluxo de IA.
     """
+    query = canonical_name(query)
     if _GREETING_RE.fullmatch(normalize_input(query)):
         return "Sim! Estou aqui. Como posso te ajudar?"
 
     text = " ".join(unicodedata.normalize("NFC", query).split())
     text = _SUFFIX_RE.sub("", _PREFIX_RE.sub("", text))
-    folded = _fold(text)
+    folded = fold(text)
     for pattern, handler in _RULES:
         match = pattern.fullmatch(folded)
         if not match:

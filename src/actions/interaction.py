@@ -4,8 +4,6 @@ apresenta a resposta na tela e, se habilitado, em voz alta.
 """
 
 import re
-import select
-import sys
 import time
 from typing import Any, Dict, List, Optional
 
@@ -24,15 +22,7 @@ from ui.theme import console
 def sanitize_typed(text: str) -> str:
     """Remove sequências ANSI e caracteres de controle de uma linha digitada fora do prompt."""
     text = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z~]", "", text)
-    return re.sub(r"[\x00-\x1f\x7f]", "", text).strip()
-
-
-def _enter_pressed() -> bool:
-    """Verifica, sem bloquear, se o usuário apertou Enter."""
-    if not sys.stdin.isatty() or not select.select([sys.stdin], [], [], 0)[0]:
-        return False
-    sys.stdin.readline()
-    return True
+    return re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", "", text).strip()
 
 
 class TerminalOutput(AgentOutput):
@@ -62,7 +52,7 @@ class TerminalOutput(AgentOutput):
             if self.speech is None:
                 self.speech = SpeechSession()
             self.speech.feed(delta)
-            if _enter_pressed():
+            if prompt.skip_requested():
                 self.speech.stop()
 
     def tool_start(self, name: str, args: Dict[str, Any]) -> None:
@@ -111,7 +101,7 @@ class TerminalOutput(AgentOutput):
         spectrum = Spectrum() if console.is_terminal else None
         try:
             while speech.active:
-                if _enter_pressed():
+                if prompt.skip_requested():
                     speech.stop()
                     break
                 if spectrum:
@@ -135,14 +125,14 @@ class Interaction:
     def read() -> str:
         """Obtém a próxima mensagem do usuário na modalidade ativa; vazia se não houve entrada."""
         if not config.LISTEN_ENABLED:
-            return prompt.read_line()
+            return Interaction._typed(prompt.poll(None) or "")
 
         if config.WAKEWORD_ENABLED:
             from actions.wakeword import wakeword_detector
 
-            _, typed = wakeword_detector.wait_for_wake()
+            typed = wakeword_detector.wait_for_wake()
             if typed:
-                return Interaction._typed(typed.removeprefix("__TEXT__:"))
+                return Interaction._typed(typed)
 
         from audio import microphone
 
@@ -151,7 +141,7 @@ class Interaction:
         except OSError as exc:
             notice(f"{exc}. Mudando para o teclado.".capitalize(), "warn", "·")
             config.set_mode("hibrido")
-            return prompt.read_line()
+            return ""
         if heard is None:
             return ""
         if isinstance(heard, str):
@@ -163,9 +153,11 @@ class Interaction:
 
     @staticmethod
     def _typed(line: str) -> str:
-        """No modo voz, '/' sozinho abre o prompt com o menu de comandos."""
-        line = sanitize_typed(line)
-        return prompt.read_line(default="/") if line == "/" else line
+        """Registra na conversa o que foi digitado: a barra se esvazia ao enviar."""
+        text = sanitize_typed(line)
+        if text:
+            user_line(text)
+        return text
 
     @staticmethod
     def ask(text: str) -> str:

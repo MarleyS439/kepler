@@ -91,17 +91,24 @@ def warm_audio() -> None:
 def conversation_loop() -> None:
     """Lê mensagens e responde até o usuário encerrar."""
     from actions.interaction import Interaction
+    from ui import prompt
     from ui.commands import handle_command, is_exit
 
     while True:
-        text = Interaction.read()
-        if not text:
-            continue
-        if is_exit(text):
-            Interaction.talk("Até logo!")
-            return
-        if not handle_command(text):
-            Interaction.ask(text)
+        try:
+            text = Interaction.read()
+            if not text:
+                continue
+            with prompt.working():
+                if is_exit(text):
+                    Interaction.talk("Até logo!")
+                    return
+                if not handle_command(text):
+                    Interaction.ask(text)
+        except KeyboardInterrupt:
+            # Com a barra, Ctrl+C só chega aqui para cancelar o pedido atual; sair é com a linha vazia
+            if not prompt.is_active():
+                raise
 
 
 def main() -> None:
@@ -111,6 +118,7 @@ def main() -> None:
 
     from actions.interaction import Interaction
     from core import llm
+    from ui import prompt
     from ui.render import banner
 
     try:
@@ -120,7 +128,11 @@ def main() -> None:
         banner()
         llm.warmup_async()
         warm_audio()
-        conversation_loop()
+        prompt.start()
+        try:
+            conversation_loop()
+        finally:
+            prompt.stop()
     except KeyboardInterrupt:
         print()
 

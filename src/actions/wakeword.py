@@ -7,14 +7,13 @@ em tempo real ou parada do modo sentinela através de comandos ou teclas.
 """
 
 import os
-import select
-import sys
-import time
-from typing import Any, Optional, Tuple, Union
-import numpy as np
-from colorama import Fore, Style
+from typing import Any, Optional
+
+from rich.text import Text
 
 from config import config
+from ui import prompt
+from ui.render import clear_line, notice, status_line
 
 
 class WakeWordDetector:
@@ -73,91 +72,53 @@ class WakeWordDetector:
             elif os.path.exists(fallback_jarvis):
                 self._model_path = fallback_jarvis
             else:
-                print(f"{Fore.YELLOW}Aviso: Modelo de wake word Jarvis não encontrado.{Style.RESET_ALL}")
+                notice("Modelo de wake word Jarvis não encontrado.", "warn", "·")
                 return False
 
             # Carrega o modelo ONNX para CPU
             self._model = Model(wakeword_model_paths=[self._model_path])
             return True
         except Exception as e:
-            print(f"{Fore.RED}Erro ao carregar openWakeWord: {e}{Style.RESET_ALL}")
+            notice(f"Erro ao carregar openWakeWord: {e}", "error", "✗")
             return False
 
-    def wait_for_wake(self) -> Tuple[bool, Optional[str]]:
+    def wait_for_wake(self) -> Optional[str]:
         """
-        Bloqueia em modo sentinela ultraleve aguardando 'Jarvis' ou entrada por teclado.
+        Aguarda 'Jarvis', Enter ou uma mensagem digitada.
 
         Returns:
-            Tuple[bool, Optional[str]]:
-                - (True, None): 'Jarvis' detectado com sucesso.
-                - (False, None): Usuário pressionou [Enter] para falar manualmente.
-                - (False, "__TEXT__:<texto>"): Usuário digitou comando ou texto no teclado.
+            A mensagem digitada, ou None quando é hora de ouvir o microfone.
         """
-        if not self._is_enabled or not config.LISTEN_ENABLED:
-            return False, None
-
-        if not self._ensure_model():
-            return False, None
+        if not self._is_enabled or not config.LISTEN_ENABLED or not self._ensure_model():
+            return None
 
         import sounddevice as sd
 
-        # Reset dos estados internos do modelo
         try:
             self._model.reset()
         except Exception:
             pass
 
-        print(
-            f"\n{Fore.LIGHTBLACK_EX}👂 [Sentinela Wake Word] Aguardando {Style.BRIGHT}'Jarvis'{Style.NORMAL}... "
-            f"([Enter] p/ falar agora | digite '/wake off' p/ desativar){Style.RESET_ALL}"
-        )
-
+        status_line(Text("  ◌ diga 'Jarvis', ou digite · Enter fala agora", "dim2"))
         try:
             with sd.InputStream(
-                samplerate=config.SAMPLE_RATE,
-                channels=1,
-                dtype="int16",
-                blocksize=self.CHUNK_SIZE,
+                samplerate=config.SAMPLE_RATE, channels=1, dtype="int16", blocksize=self.CHUNK_SIZE
             ) as stream:
                 while self._is_enabled:
-                    # 1. Verifica se o usuário digitou algo ou pressionou Enter no teclado
-                    r, _, _ = select.select([sys.stdin], [], [], 0.01)
-                    if r:
-                        raw_line = sys.stdin.readline()
-                        if raw_line == "":  # EOF (Ctrl+D)
-                            return False, "__TEXT__:sair"
-                        line = raw_line.strip()
-                        if not line:
-                            # [Enter] sem texto: acorda para falar manualmente
-                            print(f"{Fore.GREEN}✔ Ativação manual via [Enter].{Style.RESET_ALL}")
-                            return False, None
-                        else:
-                            # Comando ou texto digitado
-                            return False, f"__TEXT__:{line}"
-
-                    # 2. Lê 1280 amostras do microfone (80ms)
+                    typed = prompt.poll()
+                    if typed is not None:
+                        return typed or None
                     chunk, overflow = stream.read(self.CHUNK_SIZE)
                     if overflow:
                         continue
-
-                    flat_chunk = chunk.flatten()
-                    predictions = self._model.predict(flat_chunk)
-
-                    # Verifica pontuação de 'jarvis'
-                    for model_key, score in predictions.items():
-                        if "jarvis" in model_key.lower() and score >= self.THRESHOLD:
-                            print(
-                                f"\n{Fore.GREEN}⚡ Palavra de ativação detectada! "
-                                f"{Fore.LIGHTGREEN_EX}('Jarvis' - Confiança: {int(score * 100)}%){Style.RESET_ALL}"
-                            )
-                            # Feedback visual de ativação
-                            return True, None
-
-        except Exception as e:
-            print(f"{Fore.YELLOW}Aviso no detector Wake Word: {e}{Style.RESET_ALL}")
-            return False, None
-
-        return False, None
+                    scores = self._model.predict(chunk.flatten())
+                    if any("jarvis" in key.lower() and score >= self.THRESHOLD for key, score in scores.items()):
+                        return None
+        except Exception as exc:
+            notice(f"Detector da palavra de ativação: {exc}", "warn", "·")
+        finally:
+            clear_line()
+        return None
 
 
 # Instância singleton global do detector

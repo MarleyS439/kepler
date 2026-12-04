@@ -7,6 +7,7 @@ players de áudio e visualizadores CAVA, além dos system prompts (Online e Offl
 """
 
 import os
+import re
 import shutil
 import threading
 from datetime import date
@@ -25,6 +26,9 @@ OLLAMA_URL: str = os.getenv("OLLAMA_URL", "http://localhost:11434/api/chat")
 OLLAMA_BASE: str = OLLAMA_URL.split("/api/")[0].rstrip("/")
 DEFAULT_MODEL: str = "qwen2.5:3b-instruct"
 OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL") or settings.load().get("model") or DEFAULT_MODEL
+
+DEFAULT_NAME: str = "Jarvis"
+ASSISTANT_NAME: str = str(settings.load().get("name") or DEFAULT_NAME)
 
 # Parâmetros de carregamento do modelo. Precisam ser constantes durante a sessão: qualquer
 # variação entre chamadas faz o Ollama recarregar o modelo do disco.
@@ -199,6 +203,43 @@ def set_model(model_name: str) -> str:
     return f"Modelo ativo: {OLLAMA_MODEL}"
 
 
+def set_assistant_name(name: str) -> str:
+    """
+    Troca e salva o nome do assistente.
+
+    Args:
+        name: Novo nome, com 2 a 24 caracteres. Ele entra no prompt do modelo, por isso só letras,
+            números, espaço, hífen e apóstrofo são aceitos.
+
+    Raises:
+        ValueError: Nome inválido.
+    """
+    global ASSISTANT_NAME
+    name = " ".join(name.split())
+    if not re.fullmatch(r"[^\W\d_][\w '-]{1,23}", name):
+        raise ValueError("Use de 2 a 24 letras, números, espaços ou hífens, começando por uma letra.")
+    ASSISTANT_NAME = name
+    settings.save(name=name)
+    return f"Agora eu me chamo {name}."
+
+
+GEMINI_MODES: Dict[str, str] = {
+    "off": "Quando eu não souber, só aviso. Nada é enviado ao Gemini sem você pedir.",
+    "perguntar": "Quando eu não souber, pergunto antes de enviar a questão ao Gemini.",
+    "auto": "Quando eu não souber, envio a sua pergunta ao Gemini (Google) sem perguntar.",
+}
+# O que fazer quando o modelo local não sabe responder
+GEMINI_MODE: str = settings.load().get("gemini") if settings.load().get("gemini") in GEMINI_MODES else "off"
+
+
+def set_gemini_mode(mode: str) -> str:
+    """Define e salva se perguntas sem resposta são encaminhadas ao Gemini ('off', 'perguntar' ou 'auto')."""
+    global GEMINI_MODE
+    GEMINI_MODE = mode
+    settings.save(gemini=mode)
+    return GEMINI_MODES[mode]
+
+
 def set_wakeword(enabled: bool = True) -> str:
     """
     Ativa ou desativa a escuta sentinela da palavra de ativação ('Jarvis').
@@ -302,14 +343,18 @@ def build_system_prompt(is_offline: bool = False) -> str:
     """
     today = date.today()
     prompt = (
-        "Você é Jarvis, assistente pessoal no Linux (CachyOS/Arch) do usuário. "
+        f"Você é {ASSISTANT_NAME}, assistente pessoal no Linux (CachyOS/Arch) do usuário. "
         "Responda em português do Brasil, como um colega técnico sênior: direto, natural e conciso.\n"
         f"Hoje é {_WEEKDAYS[today.weekday()]}, {today.strftime('%d/%m/%Y')}.\n\n"
         "REGRAS:\n"
         "- Comece pela resposta, sem frases de abertura e sem repetir a pergunta.\n"
         "- Seja breve: 1 a 4 frases para perguntas simples. Só se alongue quando pedirem detalhes.\n"
         "- Use a conversa anterior para entender pedidos curtos como 'e o outro?' ou 'continua'.\n"
-        "- Se não souber ou o dado puder estar desatualizado, diga isso. Nunca invente fatos, números ou links.\n"
+        + (
+            "- Se não tiver certeza de um fato, data, número ou nome, responda somente: Não sei responder isso. Nunca invente.\n"
+            if GEMINI_MODE != "off" and not is_offline else
+            "- Se não souber ou o dado puder estar desatualizado, diga isso. Nunca invente fatos, números ou links.\n"
+        ) +
         "- Quando houver ferramentas e o pedido depender delas, chame a ferramenta em vez de explicar como fazer.\n"
         "- Depois de usar uma ferramenta, responda à pergunta com os dados recebidos, sem colar a saída bruta.\n"
         "- Só diga que executou uma ação se a ferramenta confirmou.\n"

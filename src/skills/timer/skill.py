@@ -11,7 +11,8 @@ import shutil
 import subprocess
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
+from config import config
 from skills.base import Skill
 
 
@@ -235,7 +236,7 @@ class TimerSkill(Skill):
                 subprocess.Popen(
                     [
                         "notify-send",
-                        "⏰ Jarvis - Temporizador Concluído!",
+                        f"⏰ {config.ASSISTANT_NAME}: temporizador concluído",
                         f"O tempo de {duration} para '{label}' chegou ao fim!",
                         "-u", "critical",
                         "-i", "alarm",

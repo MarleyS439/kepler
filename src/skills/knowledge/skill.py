@@ -12,8 +12,9 @@ import os
 import re
 import unicodedata
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 from skills.base import Skill
+from skills.guardrails import is_private_path
 from config.paths import KNOWLEDGE_FILE
 
 
@@ -276,6 +277,9 @@ class KnowledgeSkill(Skill):
             return f"Erro: O caminho informado não existe: {p}"
         if not p.is_dir():
             return f"Erro: O caminho {p} não é uma pasta/diretório."
+
+        if is_private_path(p):
+            return f"🛡️ Bloqueio de Segurança: '{p}' é uma pasta oculta ou sensível e não pode ser indexada."
 
         if str(p) in self.BLOCKED_ROOT_DIRS:
             return (

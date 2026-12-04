@@ -1,7 +1,7 @@
 """
 Preferências persistentes do usuário (~/.voice_assistant/settings.json).
 
-Guarda apenas escolhas explícitas (tema e modelo), para que sobrevivam entre sessões.
+Guarda apenas escolhas explícitas (tema, modelo e nome do assistente), para que sobrevivam entre sessões.
 """
 
 import json

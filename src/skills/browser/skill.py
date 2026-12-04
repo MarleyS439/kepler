@@ -8,7 +8,6 @@ para extração de texto limpo e leitura de conteúdos completos.
 
 import base64
 import concurrent.futures
-import json
 import re
 import subprocess
 import time
@@ -17,7 +16,8 @@ from typing import Any, Callable, Dict, List, Optional
 import requests
 from bs4 import BeautifulSoup
 from skills.base import Skill
-from skills.guardrails import audit_log, is_safe_url
+from skills.guardrails import audit_log, confirm_user_action, is_expected_url, is_safe_url, note_found_urls
+from skills.safe_proxy import proxy_url
 
 
 def _run_parallel(tasks: List[Callable[[], Any]], deadline: float, grace: float) -> List[Any]:
@@ -217,6 +217,8 @@ class BrowserSkill(Skill):
         if not ok:
             audit_log("browser", "open", target_url, f"BLOCKED: {validated}")
             return f"🛡️ Bloqueio de Segurança: URL bloqueada ({validated})."
+        if not self._authorized("open", validated):
+            return "🛡️ Autorização Negada: a página não foi aberta."
         target_url = validated
 
         try:
@@ -246,13 +248,18 @@ class BrowserSkill(Skill):
         if not ok:
             audit_log("browser", "visit", url, f"BLOCKED: {validated}")
             return f"🛡️ Bloqueio de Segurança: Acesso bloqueado à URL '{url}' ({validated})."
+        if not self._authorized("visit", validated):
+            return "🛡️ Autorização Negada: a página não foi lida."
         url = validated
 
         cmd = [
             "chromium",
             "--headless=new",
             "--disable-gpu",
-            "--no-sandbox",
+            f"--proxy-server={proxy_url()}",
+            # Sem isto o Chromium acessa localhost direto, fora do proxy
+            "--proxy-bypass-list=<-loopback>",
+            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
             "--disable-dev-shm-usage",
             "--disable-software-rasterizer",
             "--disable-extensions",
@@ -291,6 +298,14 @@ class BrowserSkill(Skill):
             return f"Tempo limite esgotado ao acessar {url} via Chromium headless."
         except Exception as e:
             return f"Erro ao acessar {url}: {e}"
+
+    @staticmethod
+    def _authorized(action: str, url: str) -> bool:
+        """Pede autorização para endereços que o usuário não escreveu e que não vieram de uma busca."""
+        if is_expected_url(url) or confirm_user_action(f"browser:{action}", url):
+            return True
+        audit_log("browser", action, url, "DENIED_BY_USER")
+        return False
 
     @staticmethod
     def _norm_url_key(url: str) -> str:
@@ -390,6 +405,7 @@ class BrowserSkill(Skill):
             return f"Não foram encontrados resultados relevantes na internet para '{query}'."
 
         self._last_search_results = results
+        note_found_urls(item.get("url", "") for item in results)
 
         formatted = [f"Busca '{query}' ({engine_used}):"]
         for idx, r in enumerate(results[:4], 1):
@@ -414,15 +430,11 @@ class BrowserSkill(Skill):
         """Baixa a página sem abrir o Chromium e devolve só os trechos que falam da consulta."""
         headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"}
         try:
-            # Cada redirecionamento é validado para não alcançar endereços da rede local
-            for _ in range(4):
-                ok, url = is_safe_url(url, allow_local=False)
-                if not ok:
-                    return ""
-                r = requests.get(url, headers=headers, timeout=4, allow_redirects=False, stream=True)
-                if not r.is_redirect:
-                    break
-                url = urllib.parse.urljoin(url, r.headers.get("location", ""))
+            if not url.startswith(("http://", "https://")):
+                return ""
+            # O proxy confere o destino de cada redirecionamento
+            proxy = proxy_url()
+            r = requests.get(url, headers=headers, timeout=4, stream=True, proxies={"http": proxy, "https": proxy})
             if r.status_code != 200 or "html" not in r.headers.get("content-type", ""):
                 return ""
             soup = BeautifulSoup(r.raw.read(1_500_000, decode_content=True), "html.parser")

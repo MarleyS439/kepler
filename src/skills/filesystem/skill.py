@@ -6,11 +6,10 @@ de forma transparente para a DocumentSkill), buscar arquivos via glob e gravar
 novos arquivos no disco dentro dos limites estritos do diretório do usuário (~ ou /tmp).
 """
 
-import os
 from pathlib import Path
 from typing import Any, Set, Tuple
 from skills.base import Skill
-from skills.guardrails import audit_log, confirm_user_action
+from skills.guardrails import audit_log, confirm_user_action, is_private_path
 from config.paths import SCRATCH_DIR
 
 
@@ -217,7 +216,7 @@ class FileSystemSkill(Skill):
                     from skills.document.skill import DocumentSkill
                     return DocumentSkill().execute(action="read_excel", path=str(excels[0]))
                 if len(items) == 1:
-                    p = items[0]
+                    return self.execute(action="read", path=str(items[0]))
                 else:
                     preview_files = ", ".join([f.name for f in items[:8]])
                     return f"'{raw_path}' é uma pasta com {len(items)} arquivos: {preview_files}. Especifique qual arquivo deseja ler."
@@ -233,6 +232,10 @@ class FileSystemSkill(Skill):
             elif ext in [".xlsx", ".xls"]:
                 from skills.document.skill import DocumentSkill
                 return DocumentSkill().execute(action="read_excel", path=str(p))
+
+            if is_private_path(p) and not confirm_user_action("filesystem:read", f"Ler arquivo privado: {p}"):
+                audit_log("filesystem", "read", str(p), "DENIED_BY_USER")
+                return f"🛡️ Autorização Negada: A leitura de '{p.name}' foi cancelada."
 
             try:
                 text = p.read_text(encoding="utf-8", errors="ignore")
@@ -273,6 +276,11 @@ class FileSystemSkill(Skill):
                 audit_log("filesystem", "write", str(p), "DENIED_OVERWRITE")
                 return f"🛡️ Autorização Negada: A sobrescrita de '{p.name}' foi cancelada."
 
+            # Um arquivo novo em ~/.config ou ~/.local pode passar a ser executado no próximo login
+            if not p.exists() and is_private_path(p) and not confirm_user_action("filesystem:write", f"Criar arquivo oculto: {p}"):
+                audit_log("filesystem", "write", str(p), "DENIED_BY_USER")
+                return f"🛡️ Autorização Negada: A criação de '{p.name}' foi cancelada."
+
             audit_log("filesystem", "write", str(p), "ALLOWED")
 
             try:
@@ -295,12 +303,11 @@ class FileSystemSkill(Skill):
         Returns:
             Tuple[bool, str]: (Permissão concedida?, Justificativa caso bloqueado).
         """
-        p_str = str(p.resolve())
-        home_str = str(Path.home().resolve())
-        tmp_str = "/tmp"
+        resolved = p.resolve()
+        p_str = str(resolved)
 
         # 1. Impede gravação fora do diretório do usuário ou /tmp
-        if not (p_str.startswith(home_str) or p_str.startswith(tmp_str)):
+        if not (resolved.is_relative_to(Path.home().resolve()) or resolved.is_relative_to("/tmp")):
             return False, f"Tentativa de gravação fora da pasta do usuário ou /tmp ({p})"
 
         # 2. Impede gravação em diretórios de sistema

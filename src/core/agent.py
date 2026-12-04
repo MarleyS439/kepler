@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from actions.deterministic_router import handle_deterministic_command
 from actions.intent_router import normalize_input
+from config import config
 from core import llm
 from core.tool_calls import (
     ToolCall, ToolTextFilter, extract_text_tool_calls, render_tools, resolve_call, strip_tool_calls, to_model_messages,
@@ -20,6 +21,7 @@ from core.tool_calls import (
 from memory.active_context import active_context
 from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, fit_history, refresh_system_prompt
+from skills.guardrails import confirm_user_action, note_user_text
 from skills.registry import registry
 
 MAX_TURNS = 5
@@ -52,6 +54,23 @@ def planned_search(query: str, offered: Set[str]) -> Optional[str]:
     text = query.strip().rstrip("?!. ")
     match = next((m for m in (pattern.fullmatch(text) for pattern in _SEARCH_RES) if m), None)
     return match["query"].strip() if match else None
+
+
+_GEMINI_RE = re.compile(
+    r"(?:pergunt|consult|question)\w* (?:isso |isto )?(?:ao|no|pro|para o|o|com o) gemini\b[\s,:]*(?:sobre |se )?(?P<query>.*)",
+    re.IGNORECASE | re.DOTALL,
+)
+# O modelo local admite que não tem a resposta
+_UNSURE_RE = re.compile(
+    r"\bnao (?:sei|tenho (?:certeza|conhecimento|(?:acesso a )?(?:informac|dados))|possuo informac|encontrei|"
+    r"(?:consigo|posso) (?:responder|confirmar|determinar|fornecer|afirmar|verificar)|consegui (?:concluir|encontrar|determinar))|"
+    r"\bdesconheco\b"
+)
+
+
+def is_unsure(answer: str) -> bool:
+    """Indica se a resposta é, na prática, um "não sei"."""
+    return bool(_UNSURE_RE.search(normalize_input(answer[:250])))
 
 
 class AgentOutput:
@@ -102,11 +121,13 @@ class Agent:
         reply = Reply()
         started = time.monotonic()
         refresh_system_prompt()
+        note_user_text(query)
         HISTORY.append({"role": "user", "content": query})
         try:
             if not self._answer_instantly(query, out, reply):
                 fit_history()
                 self._converse(query, out, reply, started)
+                self._escalate(query, out, reply)
                 fast_cache.store_if_safe(query, reply.text, reply.tools)
         except llm.LLMError as exc:
             reply.error = True
@@ -158,6 +179,17 @@ class Agent:
         offered = {t["function"]["name"] for t in tools}
         writes = bool(offered & {"filesystem", "clipboard", "document"})
         executed: Set[Tuple[str, str]] = set()
+
+        gemini = _GEMINI_RE.fullmatch(query.strip())
+        if gemini and not config.OFFLINE_MODE:
+            # "pergunte ao Gemini", sem mais nada, repete a pergunta anterior
+            earlier = [m["content"] for m in HISTORY[:turn_start] if m["role"] == "user"]
+            prompt = gemini["query"].strip() or (earlier[-1] if earlier else "")
+            if prompt:
+                reply.text = self._ask_gemini(prompt, out, reply)
+                out.text(reply.text)
+                HISTORY.append({"role": "assistant", "content": reply.text})
+                return
 
         search = planned_search(query, offered)
         if search:
@@ -213,6 +245,36 @@ class Agent:
             reply.text = "Não consegui concluir esse pedido. Pode reformular?"
             out.text(reply.text)
         HISTORY.append({"role": "assistant", "content": reply.text})
+
+    def _escalate(self, query: str, out: AgentOutput, reply: Reply) -> None:
+        """
+        Encaminha ao Gemini uma pergunta que o modelo local não soube responder, se o usuário ativou isso.
+        Só a pergunta é enviada: nem a conversa, nem documentos, nem resultados de ferramentas. Pedidos
+        sobre o computador ou sobre um documento ficam de fora, porque o Gemini não teria como responder.
+        """
+        if (
+            config.GEMINI_MODE == "off" or config.OFFLINE_MODE or not is_unsure(reply.text)
+            or not set(reply.tools) <= {"browser"} or active_context.is_query_related(query)
+        ):
+            return
+        # Conclui a linha do texto já transmitido antes de uma pergunta ou de outra ferramenta
+        out.thinking("Consultando o Gemini")
+        if config.GEMINI_MODE == "perguntar" and not confirm_user_action("enviar ao Gemini", query):
+            return
+        answer = self._ask_gemini(query, out, reply)
+        reply.text += "\n\n" + answer
+        out.text("\n\n" + answer)
+        HISTORY[-1]["content"] = answer
+
+    @staticmethod
+    def _ask_gemini(prompt: str, out: AgentOutput, reply: Reply) -> str:
+        args = {"action": "ask", "prompt": prompt}
+        out.tool_start("gemini", args)
+        started = time.monotonic()
+        answer = str(registry.execute("gemini", **args))
+        out.tool_end("gemini", answer, time.monotonic() - started)
+        reply.tools.append("gemini")
+        return answer
 
     @staticmethod
     def _generate(

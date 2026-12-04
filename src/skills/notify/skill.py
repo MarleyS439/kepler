@@ -8,6 +8,7 @@ Envia alertas visuais na bandeja do sistema operacional utilizando o utilitário
 import shutil
 import subprocess
 from typing import Any
+from config import config
 from skills.base import Skill
 
 
@@ -82,7 +83,7 @@ class NotifySkill(Skill):
         if not shutil.which("notify-send"):
             return "Erro: O utilitário 'notify-send' não está disponível no sistema."
 
-        title = kwargs.get("title") or "Jarvis"
+        title = kwargs.get("title") or config.ASSISTANT_NAME
         message = kwargs.get("message") or ""
         urgency = kwargs.get("urgency", "normal").lower()
 
@@ -95,7 +96,7 @@ class NotifySkill(Skill):
             message,
             "-u", urgency,
             "-i", "dialog-information",
-            "-a", "Jarvis Assistant",
+            "-a", config.ASSISTANT_NAME,
         ]
 
         try:

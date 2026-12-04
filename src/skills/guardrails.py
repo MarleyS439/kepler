@@ -1,15 +1,19 @@
 """
 Utilitários Compartilhados de Guardrails, Confirmação Interativa e Auditoria.
 
-Centraliza a solicitação de autorização humana [s/N] para ações de impacto,
-validação de URLs contra esquemas perigosos/SSRF e registro de auditoria local.
+Centraliza a solicitação de autorização humana [s/N] para ações de impacto, a definição do que é
+um arquivo privado, a validação de URLs contra SSRF e vazamento, e o registro de auditoria local.
 """
 
-from datetime import datetime
 import ipaddress
+import re
+import socket
 import sys
 import urllib.parse
-from typing import Tuple
+from collections import deque
+from datetime import datetime
+from pathlib import Path
+from typing import Deque, Iterable, List, Tuple
 
 from config.paths import BASE_DIR
 
@@ -30,23 +34,11 @@ def confirm_user_action(action_label: str, detail: str) -> bool:
     """
     if not sys.stdin or not sys.stdin.isatty():
         return False
-    # A animação de atividade escreve na mesma linha da pergunta
-    from ui.render import activity
+    from ui import prompt
 
-    activity.stop()
-    try:
-        ans = (
-            input(
-                f"\n⚠️  Autorização necessária ({action_label}):\n"
-                f"   {detail}\n"
-                f"   Deseja autorizar a execução? [s/N]: "
-            )
-            .strip()
-            .lower()
-        )
-        return ans in ("s", "sim", "y", "yes")
-    except (EOFError, KeyboardInterrupt):
-        return False
+    # Caracteres de controle poderiam esconder na tela parte do que será executado
+    visible = "".join(c if c.isprintable() else repr(c)[1:-1] for c in detail)
+    return prompt.confirm(action_label, visible)
 
 
 def audit_log(skill: str, action: str, detail: str, status: str) -> None:
@@ -62,6 +54,87 @@ def audit_log(skill: str, action: str, detail: str, status: str) -> None:
             f.write(line)
     except Exception:
         pass
+
+
+SENSITIVE_RE = re.compile(
+    r"\.(?:ssh|gnupg|env|aws|kube|netrc|pgpass|key|pem)\b|shadow|credential|secret|senha|password|passwd|token|keyring|"
+    r"kwallet|id_(?:rsa|ed25519|ecdsa)",
+    re.IGNORECASE,
+)
+
+
+def is_private_path(path: Path) -> bool:
+    """
+    Indica se o caminho pode guardar segredos ou configuração: itens ocultos (~/.config, ~/.bash_history...),
+    nomes sensíveis e dados de processos em /proc. Links simbólicos são seguidos antes da análise.
+    """
+    absolute = Path.home() / path.expanduser()
+    for candidate in (absolute, absolute.resolve()):
+        parts = candidate.parts
+        # As capturas, rascunhos e conversas do próprio assistente ficam em uma pasta oculta
+        for folder in ("scratch", "screenshots", "conversas"):
+            if candidate.is_relative_to(BASE_DIR / folder):
+                parts = candidate.relative_to(BASE_DIR / folder).parts
+        if any(p.startswith(".") and p != ".." for p in parts) or SENSITIVE_RE.search("/".join(parts)):
+            return True
+        if len(parts) > 2 and parts[1] == "proc" and (parts[2].isdigit() or parts[2].endswith("self")):
+            return True
+    return False
+
+
+# Últimas mensagens do usuário: uma URL só é aberta sem perguntar se ele a escreveu ou se veio de uma busca
+_user_texts: Deque[str] = deque(maxlen=20)
+_found_urls: Deque[str] = deque(maxlen=200)
+
+
+def note_user_text(text: str) -> None:
+    """Registra o que o usuário escreveu ou falou."""
+    _user_texts.append(text.lower())
+
+
+def note_found_urls(urls: Iterable[str]) -> None:
+    """Registra endereços devolvidos por um buscador."""
+    _found_urls.extend(_url_key(url) for url in urls)
+
+
+def _url_key(url: str) -> str:
+    return re.sub(r"^https?://", "", url.strip()).rstrip("/")
+
+
+def is_expected_url(url: str) -> bool:
+    """
+    Indica se a URL tem origem conhecida. As demais foram montadas pelo modelo, talvez induzido por uma
+    página, e poderiam levar dados do usuário no endereço.
+    """
+    key = _url_key(url)
+    if key in _found_urls:
+        return True
+    typed = {_url_key(word.strip("\"'<>(),;!?.")) for text in _user_texts for word in text.split()}
+    if key.lower() in typed or key.lower().removeprefix("www.") in typed:
+        return True
+    # "abra o youtube": só a página inicial, de um domínio cujo nome o usuário disse
+    site = re.fullmatch(r"(?:www\.)?([a-z0-9-]{2,})\.(?:com|org|net|gov|edu|io|dev)(?:\.br)?", key.lower())
+    return bool(site) and any(site[1] in re.findall(r"[\w-]+", text) for text in _user_texts)
+
+
+def resolve_public_host(host: str) -> List[str]:
+    """
+    Resolve um nome e devolve os seus IPs, todos públicos.
+
+    Raises:
+        ValueError: Nome inexistente, ou que aponta (ainda que em parte) para a rede local.
+    """
+    try:
+        found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        raise ValueError(f"domínio não encontrado ({host})") from None
+    addresses = [item[4][0].split("%")[0] for item in found]
+    for address in addresses:
+        ip = ipaddress.ip_address(address)
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if not ip.is_global or ip.is_multicast:
+            raise ValueError(f"acesso a IP privado/local bloqueado ({host})")
+    return addresses
 
 
 def is_safe_url(url: str, allow_local: bool = False) -> Tuple[bool, str]:
@@ -89,13 +162,9 @@ def is_safe_url(url: str, allow_local: bool = False) -> Tuple[bool, str]:
         return False, f"acesso a endpoint de metadados bloqueado ({host})"
 
     if not allow_local:
-        if host in ("localhost", "0.0.0.0"):
-            return False, f"acesso a host local bloqueado ({host})"
         try:
-            ip = ipaddress.ip_address(host)
-            if ip.is_loopback or ip.is_link_local or ip.is_private or ip.is_unspecified:
-                return False, f"acesso a IP privado/local bloqueado ({host})"
-        except ValueError:
-            pass
+            resolve_public_host(host)
+        except ValueError as exc:
+            return False, str(exc)
 
     return True, candidate

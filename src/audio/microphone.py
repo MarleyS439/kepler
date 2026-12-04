@@ -4,8 +4,6 @@ Captura de voz com detecção automática do fim da fala, e transcrição com Fa
 
 import os
 import re
-import select
-import sys
 import time
 from collections import deque
 from typing import Any, Deque, List, Optional, Union
@@ -14,6 +12,7 @@ import numpy as np
 from rich.text import Text
 
 from config import config
+from ui import prompt
 from ui.render import activity, bars, clear_line, notice, status_line
 
 MAX_SECONDS = 30.0
@@ -55,7 +54,6 @@ def listen() -> Optional[Union[str, np.ndarray]]:
     has_spoken = False
     silence_start: Optional[float] = None
     started = time.monotonic()
-    print()
     try:
         # Mede o ruído ambiente para ajustar o limiar de fala
         time.sleep(0.2)
@@ -63,12 +61,10 @@ def listen() -> Optional[Union[str, np.ndarray]]:
         threshold = max(500.0, baseline * 1.35)
 
         while time.monotonic() - started < MAX_SECONDS:
-            if select.select([sys.stdin], [], [], 0.04)[0]:
-                line = sys.stdin.readline()
-                if line == "":
-                    return "/sair"
-                if line.strip():
-                    return line.strip()
+            typed = prompt.poll(0.04)
+            if typed:
+                return typed
+            if typed is not None:
                 break  # Enter conclui a fala
             if not frames:
                 continue
@@ -86,7 +82,7 @@ def listen() -> Optional[Union[str, np.ndarray]]:
 
             line_text = Text("  ● ", "error" if has_spoken else "dim2")
             line_text.append(bars(meter), "accent" if has_spoken else "dim2")
-            line_text.append("  ouvindo" if has_spoken else "  pode falar, ou digite · / comandos", "dim2")
+            line_text.append("  ouvindo" if has_spoken else "  pode falar, ou digite", "dim2")
             status_line(line_text)
     finally:
         stream.stop()
@@ -120,7 +116,7 @@ def transcribe(audio: np.ndarray) -> str:
             without_timestamps=True,
             condition_on_previous_text=False,
             initial_prompt=(
-                "Jarvis, CachyOS, Arch Linux, Ollama, Python, PDF, Excel, terminal, script, Konsole, "
+                f"{config.ASSISTANT_NAME}, Jarvis, CachyOS, Arch Linux, Ollama, Python, PDF, Excel, terminal, script, Konsole, "
                 "Piper, CAVA, RA, Markdown, bash, zsh, Linux, RAM, CPU."
             ),
         )

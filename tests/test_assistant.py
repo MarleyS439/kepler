@@ -249,6 +249,7 @@ class TestOptimizations(unittest.TestCase):
             self.assertEqual(target.read_text(encoding="utf-8"), "original")
 
     def test_browser_url_guardrails(self):
+        from unittest.mock import patch
         from skills.guardrails import is_safe_url
         from skills.browser.skill import BrowserSkill
 
@@ -256,7 +257,8 @@ class TestOptimizations(unittest.TestCase):
         self.assertFalse(is_safe_url("javascript:alert(1)", allow_local=True)[0])
         self.assertFalse(is_safe_url("http://169.254.169.254/latest/meta-data", allow_local=False)[0])
         self.assertFalse(is_safe_url("http://127.0.0.1:11434", allow_local=False)[0])
-        self.assertTrue(is_safe_url("https://example.com", allow_local=False)[0])
+        with patch("skills.guardrails.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.215.14", 0))]):
+            self.assertTrue(is_safe_url("https://example.com", allow_local=False)[0])
 
         b = BrowserSkill()
         self.assertIn("Bloqueio de Segurança", b.execute(action="visit", url="file:///etc/passwd"))

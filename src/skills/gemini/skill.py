@@ -1,28 +1,25 @@
 """
-Skill de Consulta ao Google Gemini (API de Alta Velocidade + Integração com Chromium).
+Skill de Consulta ao Google Gemini.
 
-Permite ao assistente consultar o modelo Google Gemini diretamente na nuvem
-para obter respostas objetivas, avançadas e de alta precisão quando o modelo local
-não puder determinar uma resposta ou quando o usuário solicitar expressamente.
-
-Suporta:
-1. Consulta direta via API REST do Gemini (gemini-2.0-flash / gemini-1.5-flash)
-   quando houver GEMINI_API_KEY configurada (no ambiente, .env ou ~/.voice_assistant/gemini.key).
-2. Lançamento rápido no navegador Chromium em 'https://gemini.google.com/app'
-   com o prompt objetivo copiado automaticamente para a área de transferência (clipboard).
+Três caminhos:
+1. API REST, se houver GEMINI_API_KEY (ambiente, .env ou ~/.voice_assistant/gemini.key). É o mais rápido.
+2. Sem chave, a página do Gemini em um Chromium headless (ver headless.py).
+3. 'open' abre a página na tela, com a pergunta copiada para a área de transferência.
 """
 
 import os
 import re
 import shutil
 import subprocess
-import urllib.parse
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 import requests
 
-from skills.base import Skill
+from config import config
 from config.paths import BASE_DIR
+from skills.base import Skill
+from skills.gemini import headless
+from skills.guardrails import audit_log
 
 
 class GeminiSkill(Skill):
@@ -30,7 +27,10 @@ class GeminiSkill(Skill):
     Consultor sênior via Google Gemini (API de alta velocidade ou interface web via Chromium).
     """
 
+    direct_actions = frozenset({"*"})
+
     KEY_FILE: Path = BASE_DIR / "gemini.key"
+    MAX_PROMPT = 4000
     API_MODELS = ["gemini-2.0-flash", "gemini-1.5-flash"]
 
     @property
@@ -106,13 +106,24 @@ class GeminiSkill(Skill):
         if action == "open":
             return self._open_in_chromium(prompt)
 
-        # Ação 'ask'
+        prompt = prompt[:self.MAX_PROMPT]
+        audit_log("gemini", "ask", prompt, "SENT")
         api_key = self._get_api_key()
         if api_key:
             return self._query_gemini_api(prompt, api_key, style=style)
+        return self._query_page(prompt, style)
 
-        # Sem API key: executa o fallback elegante via Chromium
-        return self._fallback_chromium_flow(prompt)
+    def _query_page(self, prompt: str, style: str) -> str:
+        """Consulta a página do Gemini em segundo plano."""
+        size = "em no máximo 3 frases" if style == "direto" else "com os detalhes necessários"
+        try:
+            answer = headless.ask(f"Responda em português do Brasil, {size}, sem introdução:\n{prompt}")
+        except headless.GeminiPageError as exc:
+            return (
+                f"Erro ao consultar o Gemini: {exc} Você pode pedir \"abra o Gemini\" para usá-lo na tela, ou salvar "
+                f"uma chave gratuita do Google AI Studio em {self.KEY_FILE}."
+            )
+        return f"✨ Gemini:\n{answer}"
 
     def _get_api_key(self) -> Optional[str]:
         """Recupera a chave da API do Gemini do ambiente, .env ou ~/.voice_assistant/gemini.key."""
@@ -147,7 +158,7 @@ class GeminiSkill(Skill):
         Envia a consulta via REST para a API oficial do Google Gemini com prompt estrito de objetividade.
         """
         system_instruction = (
-            "Você é um consultor técnico sênior para o assistente local Jarvis no Linux. "
+            "Você é um consultor técnico sênior para um assistente local no Linux. "
             "Responda estritamente de forma direta, concisa, objetiva e factual. "
             "PROIBIDO usar introduções vazias, saudações repetitivas ou rodeios. "
             "Vá direto ao ponto central na primeira frase. "
@@ -159,7 +170,7 @@ class GeminiSkill(Skill):
         user_content = f"{prompt}"
 
         for model_name in self.API_MODELS:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
             payload = {
                 "contents": [
                     {
@@ -174,7 +185,7 @@ class GeminiSkill(Skill):
             }
 
             try:
-                resp = requests.post(url, json=payload, timeout=20)
+                resp = requests.post(url, json=payload, headers={"x-goog-api-key": api_key}, timeout=20)
                 if resp.status_code == 200:
                     data = resp.json()
                     candidates = data.get("candidates", [])
@@ -188,10 +199,10 @@ class GeminiSkill(Skill):
                     # Erro de chave inválida
                     err_msg = resp.json().get("error", {}).get("message", "Chave inválida.")
                     return f"Erro na API do Gemini: {err_msg}. Verifique a GEMINI_API_KEY."
-            except Exception as e:
+            except Exception:
                 continue
 
-        return "Não foi possível obter resposta da API do Gemini no momento. Verifique sua conexão com a internet."
+        return "Erro: não foi possível obter resposta da API do Gemini no momento. Verifique sua conexão com a internet."
 
     def _open_in_chromium(self, prompt: str) -> str:
         """
@@ -212,7 +223,7 @@ class GeminiSkill(Skill):
             # Notificação no desktop
             if shutil.which("notify-send"):
                 subprocess.run(
-                    ["notify-send", "-a", "Jarvis", "-i", "chromium", "Gemini Aberto no Chromium", "O prompt já foi copiado para a sua área de transferência (Ctrl+V)!"],
+                    ["notify-send", "-a", config.ASSISTANT_NAME, "-i", "chromium", "Gemini Aberto no Chromium", "O prompt já foi copiado para a sua área de transferência (Ctrl+V)!"],
                     timeout=3
                 )
 
@@ -224,19 +235,6 @@ class GeminiSkill(Skill):
             )
         except Exception as e:
             return f"Erro ao abrir Chromium com Gemini: {e}"
-
-    def _fallback_chromium_flow(self, prompt: str) -> str:
-        """
-        Fluxo quando não há API Key: abre no Chromium e explica como ativar a API direta.
-        """
-        open_msg = self._open_in_chromium(prompt)
-        tip = (
-            f"\n\n💡 Dica de Autonomia Direta:\n"
-            f"Para que eu consulte o Gemini e fale a resposta diretamente no terminal sem abrir o navegador, "
-            f"adicione sua chave gratuita do Google AI Studio em:\n"
-            f"  echo 'SUA_CHAVE_AQUI' > ~/.voice_assistant/gemini.key"
-        )
-        return open_msg + tip
 
     def _copy_to_clipboard(self, text: str) -> None:
         """Copia texto para a área de transferência do Linux (wl-copy ou xclip)."""
