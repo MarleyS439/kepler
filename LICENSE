@@ -1,0 +1,83 @@
+LICENÇA DE USO PROPRIETÁRIA
+Jarvis: assistente de voz e texto para Linux
+
+Copyright (c) 2026 MarleyS439. Todos os direitos reservados.
+
+Este software não é de código aberto. O código está disponível para consulta, e o
+uso é permitido somente nas condições abaixo. Baixar, instalar ou usar o software
+significa aceitar esta licença.
+
+1. DEFINIÇÕES
+
+   "Software": o código-fonte, os scripts, a documentação e os demais arquivos deste
+   repositório, exceto os Componentes de Terceiros.
+   "Titular": MarleyS439, titular dos direitos autorais do Software.
+   "Componentes de Terceiros": programas, bibliotecas, modelos e vozes de outros
+   autores, inclusive a pasta "piper-worker", que tem licença própria.
+
+2. O QUE É PERMITIDO
+
+   O Titular concede a você, pessoa física, uma licença gratuita, não exclusiva,
+   intransferível e revogável em caso de descumprimento, para:
+
+   a) instalar e usar o Software em seus próprios computadores, para fins pessoais
+      e não comerciais;
+   b) ler o código-fonte para estudo e para avaliar a segurança do Software;
+   c) modificar o Software para o seu próprio uso pessoal ou para propor
+      contribuições ao repositório oficial;
+   d) fazer cópias de segurança.
+
+3. O QUE NÃO É PERMITIDO SEM AUTORIZAÇÃO PRÉVIA E POR ESCRITO DO TITULAR
+
+   a) usar o Software para fins comerciais, em empresas ou na prestação de serviços;
+   b) vender, alugar, sublicenciar, distribuir ou publicar o Software, no todo ou em
+      parte, modificado ou não;
+   c) oferecer o Software a terceiros como serviço;
+   d) incorporar o código do Software em outros produtos;
+   e) remover ou alterar avisos de autoria e de licença.
+
+   O armazenamento e a cópia (fork) feitos dentro do GitHub, na medida permitida pelos
+   Termos de Serviço do GitHub, não são violação desta licença, e não concedem outros
+   direitos além dos previstos aqui.
+
+4. COMPONENTES DE TERCEIROS
+
+   Esta licença não se aplica aos Componentes de Terceiros nem restringe os direitos
+   que as licenças deles dão a você. Veja LICENCAS-DE-TERCEIROS.md.
+
+5. CONTRIBUIÇÕES
+
+   Ao enviar uma contribuição ao repositório oficial, você declara que é o autor dela
+   ou que tem o direito de enviá-la, e autoriza o Titular, de forma gratuita, perpétua,
+   irrevogável e mundial, a usar, modificar, distribuir e licenciar essa contribuição
+   como parte do Software, sob esta ou outra licença.
+
+6. PROPRIEDADE
+
+   O Software é licenciado, não vendido. Todos os direitos que não foram concedidos de
+   forma expressa permanecem com o Titular, nos termos das Leis nº 9.609/1998 e
+   nº 9.610/1998 e dos tratados internacionais aplicáveis.
+
+7. AUSÊNCIA DE GARANTIA
+
+   O Software é fornecido "no estado em que se encontra", sem garantias de qualquer
+   tipo, expressas ou implícitas. Ele usa modelos de inteligência artificial, que podem
+   errar, e executa ações no computador: confira as respostas e o que você autoriza.
+
+8. LIMITAÇÃO DE RESPONSABILIDADE
+
+   Na extensão permitida pela lei, o Titular não responde por danos decorrentes do uso
+   ou da impossibilidade de uso do Software, inclusive perda de dados. Nada nesta
+   licença afasta direitos que a lei não permite afastar.
+
+9. ENCERRAMENTO
+
+   Esta licença termina automaticamente se você descumprir qualquer condição. Nesse
+   caso, você deve parar de usar o Software e apagar as cópias que possui.
+
+10. LEI APLICÁVEL
+
+   Esta licença é regida pelas leis da República Federativa do Brasil.
+
+Para autorizações e licenças comerciais, fale com o Titular:
+https://github.com/MarleyS439

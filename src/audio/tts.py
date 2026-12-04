@@ -212,17 +212,17 @@ def _remove(path: str) -> None:
 
 
 def synthesize(text: str, out_path: str) -> None:
-    """Gera um WAV com o Piper carregado em memória, ou pelo binário se a biblioteca falhar."""
-    voice = config.piper.get()
-    if voice is not None:
-        from piper.config import SynthesisConfig
+    """
+    Gera um WAV com a fala.
 
-        with wave.open(out_path, "wb") as wav:
-            voice.synthesize_wav(
-                text, wav, syn_config=SynthesisConfig(length_scale=0.95, noise_scale=0.667, noise_w_scale=0.8)
-            )
-        return
-    subprocess.run(
-        [config.PIPER_BIN, "--model", config.PIPER_VOICE, "--output_file", out_path, "--length-scale", "0.95"],
-        input=text.encode("utf-8"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
-    )
+    Raises:
+        RuntimeError: A voz não está disponível.
+    """
+    voice = config.piper.get()
+    if voice is not None and not voice.alive:
+        # O sistema pode ter encerrado o programa por falta de memória: inicia outro
+        config.piper.release()
+        voice = config.piper.get()
+    if voice is None:
+        raise RuntimeError("voz não instalada")
+    voice.synthesize(text, out_path)

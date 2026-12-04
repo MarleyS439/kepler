@@ -18,7 +18,7 @@ O modelo de IA ([Ollama](https://ollama.com)), a transcrição ([Faster-Whisper]
   híbrido · qwen2.5:3b-instruct · online · contexto 3%   / comandos  Tab completa
 ```
 
-**Conteúdo:** [Instalação](#instalação) · [Como usar](#como-usar) · [O que ele faz](#o-que-ele-faz) · [Comandos e teclas](#comandos-e-teclas) · [Privacidade e segurança](#privacidade-e-segurança) · [Desempenho](#desempenho) · [Configuração](#configuração) · [Desenvolvimento](#desenvolvimento)
+**Conteúdo:** [Instalação](#instalação) · [Como usar](#como-usar) · [O que ele faz](#o-que-ele-faz) · [Comandos e teclas](#comandos-e-teclas) · [Privacidade e segurança](#privacidade-e-segurança) · [Desempenho](#desempenho) · [Configuração](#configuração) · [Desenvolvimento](#desenvolvimento) · [Licença](#licença)
 
 ## Instalação
 
@@ -259,6 +259,7 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 ```
 main.py                   # Argumentos e ciclo da conversa
 install.sh  uninstall.sh  # Instalador e desinstalador
+piper-worker/             # Programa de voz separado, sob a GPL
 src/
 ├── core/                 # Agente, contato com o Ollama, protocolo de ferramentas e preferências
 ├── actions/              # Respostas instantâneas, escolha de ferramentas e palavra de ativação
@@ -281,3 +282,11 @@ Dois cuidados ao mexer no contato com o modelo:
 - **Ferramentas em texto:** o campo `tools` da API não é usado, porque o modelo padrão erra as chamadas e o servidor as descarta em silêncio. `core/tool_calls.py` envia o formato em texto, interpreta a resposta e corrige erros comuns.
 
 Para criar uma habilidade, herde de `skills/base.py`, registre em `skills/registry.py`, descreva em `TOOL_BRIEFS` (`config/config.py`) e ensine quando usá-la em `SKILL_RULES` (`actions/intent_router.py`). Se ela usar a internet, inclua em `ONLINE_SKILLS` (`config/config.py`).
+
+## Licença
+
+Software proprietário, © 2026 MarleyS439. Todos os direitos reservados.
+
+Você pode instalar, usar, estudar e modificar para uso pessoal e não comercial. Vender, redistribuir, usar em empresas ou incorporar em outros produtos depende de autorização por escrito. Os termos completos estão em [LICENSE](LICENSE).
+
+A pasta `piper-worker/` é uma exceção: está sob a GPL-3.0-or-later. Bibliotecas, modelos e vozes têm as próprias licenças, listadas em [LICENCAS-DE-TERCEIROS.md](LICENCAS-DE-TERCEIROS.md). O modelo de IA padrão, por exemplo, não permite uso comercial.

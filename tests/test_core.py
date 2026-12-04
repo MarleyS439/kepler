@@ -424,6 +424,43 @@ class SpeechTest(unittest.TestCase):
         self.assertNotIn("segredo", " ".join(spoken))
         self.assertEqual(spoken[-1], "Pronto.")
 
+    def test_voice_program_protocol(self):
+        import sys
+        from audio import speech_process
+        fake = (
+            "import json, sys\nprint('pronto', flush=True)\n"
+            "for line in sys.stdin:\n"
+            "    r = json.loads(line)\n"
+            "    if r['text'] == 'cai': sys.exit(1)\n"
+            "    print('ok' if r['text'] == 'olá\\nmundo' else 'erro: texto', flush=True)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            worker = Path(tmp) / "worker.py"
+            worker.write_text(fake, encoding="utf-8")
+            with patch.object(speech_process, "WORKER", worker):
+                voice = speech_process.SpeechProcess("voz.onnx")
+                voice.synthesize("olá\nmundo", "a.wav")
+                for text in ("outro", "cai", "depois"):
+                    with self.assertRaises(RuntimeError):
+                        voice.synthesize(text, "a.wav")
+                self.assertFalse(voice.alive)
+                voice = speech_process.SpeechProcess("voz.onnx")
+                process = voice._process
+                del voice
+                self.assertIsNotNone(process.poll())
+            worker.write_text("raise SystemExit(1)")
+            with patch.object(speech_process, "WORKER", worker), self.assertRaises(RuntimeError):
+                speech_process.SpeechProcess("voz.onnx")
+        self.assertNotIn("piper", sys.modules)
+
+    def test_piper_stays_out_of_the_proprietary_code(self):
+        """O Piper é GPL: só o programa separado, em piper-worker/, pode importá-lo."""
+        import re
+        root = Path(__file__).resolve().parent.parent
+        files = [root / "main.py", *(root / "src").rglob("*.py"), *(root / "scripts").rglob("*.py")]
+        pattern = re.compile(r"^\s*(?:import|from)\s+piper\b", re.M)
+        self.assertEqual([str(f) for f in files if pattern.search(f.read_text(encoding="utf-8"))], [])
+
     def test_numbers_are_spoken_naturally(self):
         from actions.speech_normalizer import normalize_for_speech
         spoken = normalize_for_speech("IP 192.168.0.10, total 1.520 e 18.7 GB")

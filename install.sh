@@ -251,10 +251,10 @@ copy_code() {
     mkdir -p "$TARGET/scripts"
     # Marca a pasta como criada pelo instalador; sem isso o desinstalador não a apaga
     touch "$TARGET/.jarvis-install"
-    rm -rf "$TARGET/src"
-    cp -r "$source/src" "$TARGET/src"
+    rm -rf "$TARGET/src" "$TARGET/piper-worker"
+    cp -r "$source/src" "$source/piper-worker" "$TARGET/"
     find "$TARGET/src" -name __pycache__ -type d -prune -exec rm -rf {} +
-    cp "$source"/{main.py,requirements.txt,README.md,run.sh,start_terminal.sh,install.sh,uninstall.sh} "$TARGET/"
+    cp "$source"/{main.py,requirements.txt,README.md,LICENSE,LICENCAS-DE-TERCEIROS.md,run.sh,start_terminal.sh,install.sh,uninstall.sh} "$TARGET/"
     cp "$source/scripts/open-terminal.sh" "$TARGET/scripts/"
     chmod +x "$TARGET"/*.sh "$TARGET/scripts/open-terminal.sh"
     info "Código em $TARGET"
@@ -352,7 +352,7 @@ verify() {
         *) printf '%s\n' "$output" | tail -n 15; die "O assistente não iniciou. A mensagem acima mostra o motivo." ;;
     esac
     [ "$WITH_AUDIO" = 1 ] || return 0
-    if "$python" -c 'import faster_whisper, piper, sounddevice' 2>/dev/null; then
+    if "$python" -c 'import faster_whisper, sounddevice' 2>/dev/null; then
         info "Voz e microfone disponíveis."
     else
         warn "O microfone não vai funcionar: falta a biblioteca PortAudio. O modo texto funciona."
@@ -388,6 +388,7 @@ show_plan() {
         info "Modelo:    $MODEL (1 a 2 GB)"
     fi
     info "Atalhos:   comando 'jarvis' e item no menu de aplicativos"
+    info "Licença:   gratuito para uso pessoal; ao continuar, você aceita os termos do arquivo LICENSE"
 }
 
 check_space() {

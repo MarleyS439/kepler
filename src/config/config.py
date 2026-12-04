@@ -6,7 +6,6 @@ ciclo de vida de inferência com Faster-Whisper, vozes neurais com Piper TTS,
 player de áudio, além dos system prompts (Online e Offline).
 """
 
-import json
 import os
 import platform
 import re
@@ -95,37 +94,20 @@ _default_voice = _cadu_voice if os.path.exists(_cadu_voice) else _faber_voice
 
 PIPER_VOICE: str = os.path.expanduser(os.getenv("PIPER_VOICE", _default_voice))
 
-# Localização do binário do Piper (fallback caso API Python não esteja disponível)
-_venv_piper = BASE_DIR / ".venv" / "bin" / "piper"
-if _venv_piper.exists():
-    PIPER_BIN: str = str(_venv_piper)
-else:
-    PIPER_BIN: str = shutil.which("piper") or "piper"
-
-
 
 def _load_piper() -> Any:
-    """Carrega a voz com poucas threads e sem reserva de memória, para não disputar a CPU com o modelo de linguagem."""
+    """Inicia o programa de voz com poucas threads, para não disputar a CPU com o modelo de linguagem."""
     if not os.path.exists(PIPER_VOICE):
         return None
-    try:
-        import onnxruntime
-        from piper import PiperVoice
-        from piper.config import PiperConfig
+    from audio.speech_process import SpeechProcess
 
-        options = onnxruntime.SessionOptions()
-        options.intra_op_num_threads = 2
-        options.enable_cpu_mem_arena = False
-        # Sem isto as threads ficam girando em espera e gastam CPU sem produzir nada
-        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-        session = onnxruntime.InferenceSession(PIPER_VOICE, sess_options=options, providers=["CPUExecutionProvider"])
-        with open(f"{PIPER_VOICE}.json", encoding="utf-8") as file:
-            return PiperVoice(config=PiperConfig.from_dict(json.load(file)), session=session)
-    except Exception:
+    try:
+        return SpeechProcess(PIPER_VOICE, threads=2)
+    except (OSError, RuntimeError):
         return None
 
 
-# Voz do Piper; None se a biblioteca ou o arquivo da voz não estiverem disponíveis
+# Programa de voz; None se ele ou o arquivo da voz não estiverem disponíveis
 piper = LazyModel(_load_piper, AUDIO_IDLE_SECONDS)
 
 

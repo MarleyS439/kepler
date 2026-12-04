@@ -1,0 +1,44 @@
+# Licenças de terceiros
+
+O assistente usa programas, bibliotecas, modelos e vozes de outros autores. Cada um continua sob a própria licença, que prevalece sobre a do projeto no que diz respeito a ele.
+
+Só a pasta `piper-worker/` e o modelo `jarvis.onnx` vêm neste repositório. O restante é baixado das fontes originais durante a instalação ou o uso.
+
+## Programa de voz (GPL)
+
+| Componente | Licença |
+| :--- | :--- |
+| `piper-worker/`, incluído neste repositório | GPL-3.0-or-later, em [`piper-worker/LICENSE`](piper-worker/LICENSE) |
+| [piper-tts](https://github.com/OHF-Voice/piper1-gpl), com o espeak-ng | GPL-3.0-or-later |
+
+O `piper-worker` é um programa independente. O assistente o executa em outro processo e troca com ele apenas texto e arquivos de áudio. Nenhum outro código do projeto importa o Piper, e um teste automático confere isso.
+
+## Bibliotecas usadas diretamente
+
+| Licença | Bibliotecas |
+| :--- | :--- |
+| MIT | beautifulsoup4, ddgs, faster-whisper, onnxruntime, openpyxl, rich, sounddevice |
+| BSD | numpy, prompt_toolkit, psutil, pypdf |
+| Apache-2.0 | openwakeword (código), requests |
+| MIT-CMU | Pillow |
+
+As dependências delas usam licenças permissivas (MIT, BSD, Apache-2.0, PSF) ou MPL-2.0 (certifi e tqdm), que vale só para os arquivos dessas bibliotecas.
+
+## Modelos e vozes
+
+| Componente | Licença | Uso comercial |
+| :--- | :--- | :--- |
+| Qwen2.5 3B, o modelo de IA padrão | [Qwen Research License](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE) | **Não**, só com licença da Alibaba Cloud |
+| Qwen2.5 1.5B, usado com pouca RAM | Apache-2.0 | Sim |
+| Whisper `base`, transcrição | MIT | Sim |
+| Voz `pt_BR-cadu-medium` | Gravações em CC0. [O Piper não licencia as vozes](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md) | Confira a versão: cópias antigas partiram de uma voz com restrições |
+| Modelos de áudio que acompanham o openWakeWord | CC BY-NC-SA 4.0 | **Não** |
+| `jarvis.onnx`, palavra de ativação, incluído neste repositório | A do projeto | Treinado com vozes do Piper, uma delas com licença própria (`en_US-lessac`), e com o openWakeWord |
+
+Outros modelos que você baixar no Ollama têm as próprias licenças.
+
+## Serviços
+
+Pesquisa, mapas, clima, localização e Gemini usam serviços externos, com os próprios termos. Os dados de mapa são © colaboradores do [OpenStreetMap](https://www.openstreetmap.org/copyright), sob a ODbL.
+
+*Levantamento feito em dezembro de 2026 a partir das informações publicadas por cada projeto. Não é aconselhamento jurídico.*
