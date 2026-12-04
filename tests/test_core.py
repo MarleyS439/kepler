@@ -358,6 +358,7 @@ class SpeechTest(unittest.TestCase):
 
         spoken = []
         with patch("audio.tts.synthesize", side_effect=lambda text, path: spoken.append(text)), \
+             patch("audio.tts.envelope", return_value=[]), \
              patch("audio.tts.subprocess.Popen", return_value=MagicMock(poll=lambda: 0)):
             session = SpeechSession()
             for char in "Veja o exemplo. ```python\nprint('segredo')\n``` Pronto.":
