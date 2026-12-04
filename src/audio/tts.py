@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 import wave
 from typing import List, Optional, Tuple
 
@@ -43,6 +44,27 @@ def split_complete_sentences(buffer: str, first: bool = False) -> Tuple[List[str
     return sentences, buffer[last_end:]
 
 
+# Cada coluna da onda representa este intervalo de áudio
+WAVE_STEP = 0.04
+# Tempo típico entre iniciar o player e o som sair
+_PLAYER_DELAY = 0.12
+
+
+def envelope(path: str) -> List[int]:
+    """Volume do áudio, de 0 a 7, em passos de WAVE_STEP."""
+    import numpy as np
+
+    with wave.open(path, "rb") as wav:
+        samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype=np.int16)
+        step = int(wav.getframerate() * WAVE_STEP)
+    blocks = samples[: len(samples) // step * step].reshape(-1, step).astype(np.float32)
+    if not len(blocks):
+        return []
+    volume = np.sqrt((blocks ** 2).mean(axis=1))
+    # A raiz aproxima a percepção: sem ela só os picos apareceriam
+    return np.rint(np.sqrt(volume / max(float(volume.max()), 1.0)) * 7).astype(int).tolist()
+
+
 class SpeechSession:
     """
     Fala uma resposta: uma thread sintetiza as frases e outra as reproduz em ordem.
@@ -57,6 +79,8 @@ class SpeechSession:
         self._buffer = ""
         self._in_code = False
         self._spoke = False
+        self._wave: List[int] = []
+        self._wave_start = 0.0
         self._threads = [
             threading.Thread(target=self._synthesize_loop, daemon=True),
             threading.Thread(target=self._play_loop, daemon=True),
@@ -122,6 +146,13 @@ class SpeechSession:
         """Indica se algo foi enviado para a fala."""
         return self._spoke
 
+    def levels(self, width: int) -> List[int]:
+        """Trecho mais recente da onda do que está sendo falado agora, do mais antigo ao atual."""
+        position = int((time.monotonic() - self._wave_start - _PLAYER_DELAY) / WAVE_STEP)
+        position = max(0, min(position, len(self._wave)))
+        recent = self._wave[max(0, position - width):position]
+        return [0] * (width - len(recent)) + recent
+
     def wait(self, timeout: Optional[float] = None) -> None:
         """Aguarda o fim da reprodução."""
         for thread in self._threads:
@@ -159,13 +190,15 @@ class SpeechSession:
                 return
             try:
                 if not self._stopped.is_set():
+                    wave_levels = envelope(path)
                     self._player = subprocess.Popen(
                         [config.AUDIO_PLAYER, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
                     )
+                    self._wave, self._wave_start = wave_levels, time.monotonic()
                     if self._stopped.is_set():
                         self._player.terminate()
                     self._player.wait()
-            except OSError:
+            except (OSError, EOFError, wave.Error):
                 self._stopped.set()
             finally:
                 _remove(path)
@@ -180,7 +213,7 @@ def _remove(path: str) -> None:
 
 def synthesize(text: str, out_path: str) -> None:
     """Gera um WAV com o Piper carregado em memória, ou pelo binário se a biblioteca falhar."""
-    voice = config.get_piper_voice()
+    voice = config.piper.get()
     if voice is not None:
         from piper.config import SynthesisConfig
 
@@ -193,35 +226,3 @@ def synthesize(text: str, out_path: str) -> None:
         [config.PIPER_BIN, "--model", config.PIPER_VOICE, "--output_file", out_path, "--length-scale", "0.95"],
         input=text.encode("utf-8"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
     )
-
-
-class Spectrum:
-    """Lê os níveis de áudio do CAVA em modo raw para desenhar a onda da voz."""
-
-    def __init__(self) -> None:
-        self.levels: List[int] = []
-        self._proc: Optional[subprocess.Popen] = None
-        try:
-            self._proc = subprocess.Popen(
-                [config.CAVA_BIN, "-p", str(config.BASE_DIR / "cava_voice.conf")],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True,
-            )
-        except OSError:
-            return
-        threading.Thread(target=self._read, daemon=True).start()
-
-    def _read(self) -> None:
-        assert self._proc and self._proc.stdout
-        for line in self._proc.stdout:
-            levels = [int(v) for v in line.strip().split(";") if v.isdigit()]
-            if levels:
-                self.levels = levels
-
-    def close(self) -> None:
-        """Encerra o processo do CAVA."""
-        if self._proc and self._proc.poll() is None:
-            self._proc.terminate()
-            try:
-                self._proc.wait(timeout=0.5)
-            except subprocess.TimeoutExpired:
-                self._proc.kill()

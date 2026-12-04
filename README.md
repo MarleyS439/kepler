@@ -1,13 +1,13 @@
-# 🎙️ Assistente Local Inteligente (IA + CAVA + Piper + Ollama)
+# 🎙️ Assistente Local Inteligente (Ollama + Whisper + Piper)
 
-Assistente de inteligência artificial executado 100% localmente no terminal Linux (CachyOS/Arch/Wayland) com visualização de ondas sonoras em tempo real via **CAVA**, síntese de voz natural neural via **Piper TTS**, transcrição via **Faster-Whisper**, suporte a múltiplos monitores via **KDE Spectacle**, visão computacional e OCR efêmero via **Tesseract / Moondream**, isolamento de rede (**Modo Offline**) e gerenciamento de contexto ativo de documentos.
+Assistente de inteligência artificial executado 100% localmente no terminal Linux (CachyOS/Arch/Wayland) com onda da voz em uma linha, síntese de voz natural neural via **Piper TTS**, transcrição via **Faster-Whisper**, suporte a múltiplos monitores via **KDE Spectacle**, visão computacional e OCR efêmero via **Tesseract / Moondream**, isolamento de rede (**Modo Offline**) e gerenciamento de contexto ativo de documentos.
 
 ---
 
 ## 🚀 Como Executar
 
 ### 1. No terminal atual:
-* **Modo padrão (Voz direta + CAVA):**
+* **Modo padrão (falar e ouvir):**
   ```bash
   cd ~/Projetos/voice-assistant
   ./run.sh
@@ -20,7 +20,7 @@ Assistente de inteligência artificial executado 100% localmente no terminal Lin
   ```bash
   ./run.sh --text
   ```
-* **Modo Híbrido (Digitação no teclado, respostas faladas com CAVA):**
+* **Modo Híbrido (Digitação no teclado, respostas faladas):**
   ```bash
   ./run.sh --hybrid
   ```
@@ -30,9 +30,9 @@ Assistente de inteligência artificial executado 100% localmente no terminal Lin
   ./run.sh --offline-mode
 
   # Ou especificando a modalidade diretamente:
-  ./run.sh --offline-mode voz       # Microfone ativo + fala com CAVA
+  ./run.sh --offline-mode voz       # Microfone ativo + respostas faladas
   ./run.sh --offline-mode texto     # Digitação e respostas silenciosas
-  ./run.sh --offline-mode hibrido   # Teclado + fala com CAVA
+  ./run.sh --offline-mode hibrido   # Teclado + respostas faladas
   ```
 
 ### 2. Em uma janela dedicada no Konsole:
@@ -63,6 +63,7 @@ Digite `/` para abrir o menu de comandos. `/ajuda` mostra a lista completa.
 | `/online` `/offline` | Libera ou bloqueia ferramentas de internet (a conversa é mantida) |
 | `/gemini auto\|perguntar\|off` | O que fazer quando o modelo local não souber responder (padrão: `off`) |
 | `/modelo [nome]` | Lista ou troca o modelo. A escolha fica salva |
+| `/desempenho [perfil]` | Quanto da CPU o modelo usa: `economico` (padrão), `equilibrado` ou `maximo`. A escolha fica salva |
 | `/tema [nome]` | `jarvis`, `ambar`, `matrix`, `dracula`, `nord` ou `claro`. A escolha fica salva |
 | `/nome [novo nome]` | Troca o nome do assistente. Também por voz: *"mude seu nome para Íris"* |
 | `/copiar` | Copia a última resposta |
@@ -78,6 +79,7 @@ Digite `/` para abrir o menu de comandos. `/ajuda` mostra a lista completa.
 | `→` | Aceita a sugestão em cinza, tirada do seu histórico |
 | `↑` `↓` `Ctrl+R` | Navega e busca no histórico, que persiste entre sessões |
 | `Shift+Tab` | Alterna entre texto e híbrido |
+| `Ctrl+O` | Abre a lista de modelos na barra, com o tamanho de cada um |
 | `Ctrl+T` | Passa para o próximo tema. Com `/tema ` + `Tab`, cada tema é mostrado antes de escolher |
 | `Alt+Enter` | Quebra de linha |
 | `Ctrl+C` | Cancela só a resposta em andamento; na linha vazia, encerra |
@@ -170,6 +172,21 @@ Testes: `.venv/bin/python -m unittest discover -s tests`
 4. **Cache de prefixo.** O system prompt não muda entre turnos, e as ferramentas entram logo antes da pergunta, então o Ollama reaproveita a conversa já processada.
 5. **Streaming de ponta a ponta.** O texto aparece e a voz começa enquanto a resposta ainda é gerada.
 
+### Uso da CPU
+Medido em um i5-1035G1 (4 núcleos) com `qwen2.5:3b-instruct`:
+
+| Perfil | Núcleos | CPU da máquina | Leitura do pedido | Escrita |
+| :--- | :--- | :--- | :--- | :--- |
+| `economico` | 2 | 25% | 54 tokens/s | 9,8 tokens/s |
+| `equilibrado` | 3 | 37% | 76 tokens/s | 10,6 tokens/s |
+| `maximo` | 4 | 49% | 97 tokens/s | 11,6 tokens/s |
+
+### Memória
+- **Onda da voz:** calculada do próprio áudio gerado, sem captura de som nem programa externo.
+- **Whisper e Piper:** só ficam na RAM enquanto são usados. Saem após 3 minutos parados e voltam enquanto você fala ou o modelo pensa. Trocar para o modo texto os libera na hora.
+- **Modelo de linguagem:** sai da RAM após 10 minutos parado e ao encerrar. Começar a digitar ou falar já o traz de volta.
+- **Cache de contexto menor (opcional):** no serviço do Ollama, `OLLAMA_FLASH_ATTENTION=1` e `OLLAMA_KV_CACHE_TYPE=q8_0` reduzem a memória do contexto sem diminuir a janela.
+
 ### Ferramentas em texto
 O campo `tools` da API não é usado. O template do `qwen2.5` no Ollama escreve a ferramenta sem rótulos, o modelo confunde nome com descrição e o servidor descarta a chamada em silêncio. `core/tool_calls.py` envia o schema em JSON, interpreta a resposta e corrige erros comuns.
 
@@ -180,7 +197,9 @@ O campo `tools` da API não é usado. O template do `qwen2.5` no Ollama escreve 
 | `OLLAMA_URL` | `http://localhost:11434/api/chat` | Servidor Ollama |
 | `OLLAMA_MODEL` | última escolha ou `qwen2.5:3b-instruct` | Modelo |
 | `JARVIS_NUM_CTX` | `8192` | Janela de contexto. Reduza para `4096` se faltar RAM |
-| `JARVIS_NUM_THREAD` | núcleos físicos | Threads de inferência |
+| `JARVIS_NUM_THREAD` | conforme `/desempenho` | Threads de inferência |
+| `JARVIS_KEEP_ALIVE` | `600` | Segundos até o modelo de linguagem sair da RAM |
+| `JARVIS_AUDIO_IDLE` | `180` | Segundos até Whisper e Piper saírem da RAM |
 | `WHISPER_MODEL_SIZE` | `base` | Modelo de transcrição |
 | `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
 

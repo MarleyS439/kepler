@@ -40,6 +40,7 @@ from prompt_toolkit.widgets import SearchToolbar
 
 from config import config
 from config.paths import BASE_DIR
+from core import llm
 from memory.memory import get_history_token_estimate
 from ui import theme
 from ui.completion import JarvisCompleter
@@ -172,6 +173,7 @@ class InputBar:
             ),
             accept_handler=self._submit,
             multiline=False,
+            on_text_changed=lambda _: llm.wake(),
         )
 
     def _build_app(self) -> Application:
@@ -257,12 +259,16 @@ class InputBar:
         elif self._busy:
             hints = [("Ctrl+C", "cancela"), *([("Enter", "para a fala")] if config.SPEAK_ENABLED else [])]
         else:
-            hints = [("/", "comandos"), ("Tab", "completa"), ("Shift+Tab", "modo"), ("Ctrl+T", "tema")]
+            hints = [("/", "comandos"), ("Tab", "completa"), ("Ctrl+O", "modelo"), ("Shift+Tab", "modo"), ("Ctrl+T", "tema")]
+        # Em terminais estreitos entram só as dicas que couberem
+        room = self._columns() - sum(get_cwidth(text) for _, text, *_ in left) - 2
         right: StyleAndTextTuples = []
         for name, action in hints:
+            room -= get_cwidth(f"{name} {action}  ")
+            if room < 0:
+                break
             right += [(key, name), ("", f" {action}  ")]
-        gap = self._columns() - sum(get_cwidth(text) for _, text, *_ in left + right)
-        return left + [("", " " * gap)] + right if gap >= 2 else left
+        return left + [("", " " * (2 + max(0, room)))] + right if room >= 0 else left + [("", "  ")] + right
 
     # ---- teclado
 
@@ -319,6 +325,12 @@ class InputBar:
             """Ctrl+T passa para o próximo tema."""
             names = list(theme.PALETTES)
             theme.set_theme(names[(names.index(theme.current_name) + 1) % len(names)])
+
+        @keys.add("c-o", filter=idle & editing)
+        def _(event: KeyPressEvent) -> None:
+            """Ctrl+O abre a lista de modelos na própria barra."""
+            self.buffer.document = Document("/modelo ")
+            self.buffer.start_completion()
 
         @keys.add("c-c", filter=editing)
         def _(event: KeyPressEvent) -> None:

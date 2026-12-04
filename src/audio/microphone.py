@@ -12,6 +12,7 @@ import numpy as np
 from rich.text import Text
 
 from config import config
+from core import llm
 from ui import prompt
 from ui.render import activity, bars, clear_line, notice, status_line
 
@@ -73,6 +74,10 @@ def listen() -> Optional[Union[str, np.ndarray]]:
             meter.append(int(min(7, level / threshold * 2.5)))
             now = time.monotonic()
             if level > threshold:
+                if not has_spoken:
+                    # Enquanto a pessoa fala há tempo de trazer os modelos de volta à RAM
+                    config.whisper.preload()
+                    llm.wake()
                 has_spoken, silence_start = True, None
             elif has_spoken:
                 silence_start = silence_start or now
@@ -106,7 +111,7 @@ def transcribe(audio: np.ndarray) -> str:
     else:
         activity.start("Entendendo")
     try:
-        segments, _ = config.get_whisper().transcribe(
+        segments, _ = config.whisper.get().transcribe(
             audio.flatten(),
             language=config.WHISPER_LANG,
             beam_size=1,
@@ -117,7 +122,7 @@ def transcribe(audio: np.ndarray) -> str:
             condition_on_previous_text=False,
             initial_prompt=(
                 f"{config.ASSISTANT_NAME}, Jarvis, CachyOS, Arch Linux, Ollama, Python, PDF, Excel, terminal, script, Konsole, "
-                "Piper, CAVA, RA, Markdown, bash, zsh, Linux, RAM, CPU."
+                "Piper, RA, Markdown, bash, zsh, Linux, RAM, CPU."
             ),
         )
         text = " ".join(segment.text.strip() for segment in segments).strip()

@@ -376,6 +376,65 @@ class SpeechTest(unittest.TestCase):
         self.assertIn("18 vírgula 7 gigabytes", spoken)
 
 
+class ResourceTest(unittest.TestCase):
+    def test_wave_follows_the_audio_being_played(self):
+        import time
+        import wave
+
+        import numpy as np
+
+        from audio import tts
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "a.wav")
+            tone = np.concatenate([np.zeros(22050), 12000 * np.sin(np.arange(22050) * 0.1)]).astype(np.int16)
+            with wave.open(path, "wb") as wav:
+                wav.setnchannels(1)
+                wav.setsampwidth(2)
+                wav.setframerate(22050)
+                wav.writeframes(tone.tobytes())
+            levels = tts.envelope(path)
+        self.assertEqual((levels[0], levels[-1], len(levels)), (0, 7, 50))
+        session = tts.SpeechSession()
+        session.stop()
+        session._wave, session._wave_start = levels, time.monotonic() - 1.5
+        shown = session.levels(20)
+        self.assertEqual((len(shown), shown[0], shown[-1]), (20, 0, 7))
+
+    def test_idle_model_leaves_memory_and_comes_back(self):
+        import time
+
+        from core.lazy_model import LazyModel
+        loads = []
+        model = LazyModel(lambda: loads.append(1) or object(), 0.05)
+        first = model.get()
+        self.assertIs(first, model.get())
+        limit = time.monotonic() + 3
+        while model.loaded and time.monotonic() < limit:
+            time.sleep(0.01)
+        self.assertFalse(model.loaded)
+        self.assertIsNot(first, model.get())
+        model.release()
+        self.assertEqual(len(loads), 2)
+
+    def test_cpu_profile_limits_every_request(self):
+        from ui import commands
+        with patch.object(config, "NUM_THREAD", 99), patch.object(config, "CPU_PROFILE", "maximo"), \
+             patch.object(config.settings, "save") as save, patch.object(commands.llm, "warmup_async") as warm, \
+             patch.object(commands, "notice"):
+            commands.handle_command("/desempenho econômico")
+            self.assertEqual(llm.options()["num_thread"], config.CPU_PROFILES["economico"][0])
+            save.assert_called_once_with(cpu="economico")
+            warm.assert_called_once()
+
+    def test_language_model_is_reloaded_only_after_expiring(self):
+        with patch.object(llm, "warmup_async") as warm, patch.object(llm.time, "monotonic", return_value=10_000.0):
+            for last_used, expected in ((0.0, 0), (9_999.0, 0), (10_000.0 - llm.KEEP_ALIVE - 1, 1)):
+                with patch.object(llm, "_last_used", last_used):
+                    llm.wake()
+                    llm.wake()
+                self.assertEqual(warm.call_count, expected)
+
+
 class InterfaceTest(unittest.TestCase):
     def render(self, text, size, width=40):
         from rich.console import Console
@@ -410,8 +469,8 @@ class InterfaceTest(unittest.TestCase):
         self.assertIn("/ajuda", self.complete(""))
         self.assertIn("quais portas estão abertas?", self.complete("quais"))
         self.assertEqual(self.complete("quais", tab=False), [])
-        with patch("ui.commands.config.get_available_models", return_value=["qwen3:1.7b", "llama3.2:latest"]), \
-             patch("ui.commands._models_cache", (0.0, [])):
+        with patch("ui.commands.config.get_model_sizes", return_value={"qwen3:1.7b": 1.4, "llama3.2:latest": 2.0}), \
+             patch("ui.commands._models_cache", (0.0, {})):
             self.assertEqual(self.complete("/modelo qw"), ["qwen3:1.7b"])
 
     def test_path_completion(self):

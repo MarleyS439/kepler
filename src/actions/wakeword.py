@@ -7,11 +7,14 @@ em tempo real ou parada do modo sentinela através de comandos ou teclas.
 """
 
 import os
+import sys
+from types import SimpleNamespace
 from typing import Any, Optional
 
 from rich.text import Text
 
 from config import config
+from core.lazy_model import free_memory
 from ui import prompt
 from ui.render import clear_line, notice, status_line
 
@@ -45,6 +48,8 @@ class WakeWordDetector:
         """Desativa a escuta de Wake Word, voltando para escuta direta ou texto."""
         self._is_enabled = False
         config.WAKEWORD_ENABLED = False
+        self._model = None
+        free_memory()
         return "Modo Wake Word desativado! O assistente não ouvirá mais 'Jarvis'."
 
     def toggle(self) -> str:
@@ -59,6 +64,8 @@ class WakeWordDetector:
             return True
 
         try:
+            # O pacote importa scipy e scikit-learn (mais de 100 MB) só para treinar verificadores, o que não é usado
+            sys.modules.setdefault("openwakeword.custom_verifier_model", SimpleNamespace(train_custom_verifier=None))
             import openwakeword
             from openwakeword.model import Model
 

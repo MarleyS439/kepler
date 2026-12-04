@@ -8,7 +8,9 @@ segundos em máquinas sem GPU.
 """
 
 import json
+import os
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List
 
@@ -16,11 +18,13 @@ import requests
 
 from config import config
 
-KEEP_ALIVE = "30m"
+# Tempo parado até o modelo (cerca de 2 GB) sair da RAM. Ele volta quando o usuário começa a digitar ou falar.
+KEEP_ALIVE = int(os.getenv("JARVIS_KEEP_ALIVE", "600"))
 # Leitura generosa: a primeira chamada inclui carregar o modelo do disco.
 TIMEOUT = (4, 300)
 
 _session = requests.Session()
+_last_used = 0.0
 
 
 class LLMError(RuntimeError):
@@ -51,6 +55,8 @@ def options(num_predict: int = 700, temperature: float = 0.25) -> Dict[str, Any]
 
 
 def _payload(messages: List[Dict[str, Any]], stream: bool, **opts: Any) -> Dict[str, Any]:
+    global _last_used
+    _last_used = time.monotonic()
     return {
         "model": config.OLLAMA_MODEL,
         "messages": messages,
@@ -132,6 +138,22 @@ def warmup() -> None:
         _session.post(
             config.OLLAMA_URL, json=_payload(messages, stream=False, num_predict=1), timeout=TIMEOUT
         )
+    except requests.exceptions.RequestException:
+        pass
+
+
+def wake() -> None:
+    """Recarrega o modelo em segundo plano se ele já saiu da RAM por falta de uso."""
+    global _last_used
+    if _last_used and time.monotonic() - _last_used > KEEP_ALIVE:
+        _last_used = time.monotonic()
+        warmup_async()
+
+
+def unload() -> None:
+    """Tira o modelo da RAM ao encerrar o assistente."""
+    try:
+        requests.post(f"{config.OLLAMA_BASE}/api/generate", json={"model": config.OLLAMA_MODEL, "keep_alive": 0}, timeout=2)
     except requests.exceptions.RequestException:
         pass
 

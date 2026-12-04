@@ -64,27 +64,30 @@ def _wake(arg: str) -> None:
     notice(config.set_wakeword(enabled))
 
 
-_models_cache: Tuple[float, List[str]] = (0.0, [])
+_models_cache: Tuple[float, Dict[str, float]] = (0.0, {})
 
 
 def _model_names() -> List[Tuple[str, str]]:
-    """Modelos para o autocompletar, sem consultar o Ollama a cada tecla."""
+    """Modelos e tamanhos para o autocompletar, sem consultar o Ollama a cada tecla."""
     global _models_cache
     if time.monotonic() - _models_cache[0] > 15 or not _models_cache[1]:
-        _models_cache = (time.monotonic(), config.get_available_models())
-    return [(name, "em uso" if name == config.OLLAMA_MODEL else "") for name in _models_cache[1]]
+        _models_cache = (time.monotonic(), config.get_model_sizes())
+    return [
+        (name, f"{size:.1f} GB{' · em uso' if name == config.OLLAMA_MODEL else ''}".replace(".", ",", 1))
+        for name, size in _models_cache[1].items()
+    ]
 
 
 def _model(arg: str) -> None:
     if not arg:
-        models = config.get_available_models()
+        models = _model_names()
         if not models:
             notice("O Ollama não está respondendo. Inicie com: sudo systemctl start ollama", "error", "✗")
             return
-        for name in models:
+        for name, detail in models:
             active = name == config.OLLAMA_MODEL
-            console.print(Text(f"  {'●' if active else '○'} {name}", "accent" if active else ""))
-        console.print(Text("  Troque com /modelo <nome> (Tab completa)", "dim2"))
+            console.print(Text(f"  {'●' if active else '○'} {name:<24}", "accent" if active else "") + Text(detail, "dim2"))
+        console.print(Text("  Ctrl+O abre a lista na barra. Modelos menores usam menos memória e CPU.", "dim2"))
         return
     previous = config.OLLAMA_MODEL
     message = config.set_model(arg)
@@ -95,6 +98,19 @@ def _model(arg: str) -> None:
     fast_cache.clear()
     llm.warmup_async()
     notice(f"{message} (carregando em segundo plano)")
+
+
+def _performance(arg: str) -> None:
+    name = normalize_input(arg)
+    if name in config.CPU_PROFILES:
+        notice(config.set_cpu_profile(name))
+        llm.warmup_async()
+        return
+    if arg:
+        notice(f"Perfil '{arg}' não existe.", "error", "✗")
+    for profile, (threads, text) in config.CPU_PROFILES.items():
+        active = profile == config.CPU_PROFILE
+        console.print(Text(f"  {'●' if active else '○'} {profile:<12}", "accent" if active else "") + Text(f"{threads} núcleos · {text}", "dim2"))
 
 
 def _gemini(arg: str) -> None:
@@ -156,7 +172,7 @@ def _status(_: str) -> None:
     table.add_row("Disco", _meter(disk.percent) + Text(f"  {disk.free / 1024**3:.0f} GB livres", "dim2"))
     table.add_row("Contexto", _meter(used * 100 / config.NUM_CTX) + Text(f"  ~{used} de {config.NUM_CTX} tokens", "dim2"))
     table.add_row("Ollama", Text(f"ativo, {len(models)} modelos", "ok") if models else Text("sem resposta", "error"))
-    table.add_row("Modelo", config.OLLAMA_MODEL)
+    table.add_row("Modelo", f"{config.OLLAMA_MODEL} · {config.NUM_THREAD} núcleos")
     table.add_row("Modo", f"{render.mode_name()} · {'offline' if config.OFFLINE_MODE else 'online'}")
     table.add_row("Documento", document["name"] if document else Text("nenhum", "dim2"))
     console.print()
@@ -264,6 +280,7 @@ def _help(_: str) -> None:
         ("↑ ↓  Ctrl+R", "navega e busca no histórico"),
         ("Shift+Tab", "alterna entre texto e híbrido"),
         ("Ctrl+T", "passa para o próximo tema"),
+        ("Ctrl+O", "escolhe o modelo de IA"),
         ("Alt+Enter", "quebra de linha"),
         ("Ctrl+C", "cancela a resposta em andamento, limpa a linha ou sai"),
     ):
@@ -283,7 +300,10 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/gemini",), "o que fazer quando eu não souber responder", _gemini, "Modo", "auto|perguntar|off",
             lambda: list(config.GEMINI_MODES.items())),
     Command(("/modelo", "/model"), "ver ou trocar o modelo de IA", _model, "Aparência e modelo", "[nome]",
-            _model_names),
+            _model_names,
+            pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar) (?:o |de )?modelo para (?:o )?(\S+)"),
+    Command(("/desempenho", "/cpu"), "quanto da CPU o modelo pode usar", _performance, "Aparência e modelo", "[perfil]",
+            lambda: [(name, text) for name, (_, text) in config.CPU_PROFILES.items()]),
     Command(("/tema", "/theme"), "ver ou trocar as cores", _theme, "Aparência e modelo", "[nome]",
             lambda: [(name, p.label) for name, p in theme.PALETTES.items()],
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar|que) (?:o )?tema para (?:o )?(.+)"),

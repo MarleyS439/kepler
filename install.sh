@@ -11,7 +11,7 @@ VOICE="pt_BR-cadu-medium"
 step() { echo -e "\e[34m[$1/5] $2\e[0m"; }
 
 step 1 "Instalando pacotes do sistema"
-sudo pacman -Syu --needed ollama python portaudio cava tesseract tesseract-data-por wl-clipboard libnotify
+sudo pacman -Syu --needed ollama python portaudio tesseract tesseract-data-por wl-clipboard libnotify
 
 step 2 "Ativando o Ollama"
 sudo systemctl enable --now ollama

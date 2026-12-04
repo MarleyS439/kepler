@@ -69,14 +69,12 @@ def configure(args: argparse.Namespace) -> None:
 
 
 def warm_audio() -> None:
-    """Carrega em segundo plano os modelos de fala e escuta da modalidade ativa."""
+    """Carrega em segundo plano a voz e o detector da palavra de ativação. O Whisper só carrega quando alguém fala."""
 
     def _run() -> None:
         try:
             if config.SPEAK_ENABLED:
-                config.get_piper_voice()
-            if config.LISTEN_ENABLED:
-                config.get_whisper()
+                config.piper.get()
             if config.WAKEWORD_ENABLED:
                 from actions.wakeword import wakeword_detector
 
@@ -133,6 +131,7 @@ def main() -> None:
             conversation_loop()
         finally:
             prompt.stop()
+            llm.unload()
     except KeyboardInterrupt:
         print()
 

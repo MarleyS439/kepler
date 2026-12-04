@@ -3,20 +3,21 @@ Módulo de Configuração Central do Assistente.
 
 Gerencia parâmetros operacionais globais, conexão com endpoints locais do Ollama,
 ciclo de vida de inferência com Faster-Whisper, vozes neurais com Piper TTS,
-players de áudio e visualizadores CAVA, além dos system prompts (Online e Offline).
+player de áudio, além dos system prompts (Online e Offline).
 """
 
+import json
 import os
 import re
 import shutil
-import threading
 from datetime import date
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Tuple
 
 import psutil
 
 from core import settings
+from core.lazy_model import LazyModel
 
 # Raiz do projeto
 BASE_DIR: Path = Path(__file__).resolve().parent.parent.parent
@@ -34,16 +35,22 @@ ASSISTANT_NAME: str = str(settings.load().get("name") or DEFAULT_NAME)
 # variação entre chamadas faz o Ollama recarregar o modelo do disco.
 NUM_CTX: int = int(os.getenv("JARVIS_NUM_CTX", "8192"))
 # Threads lógicas (hyper-threading) disputam as mesmas unidades de cálculo; usa só núcleos físicos.
-NUM_THREAD: int = int(os.getenv("JARVIS_NUM_THREAD", "0")) or psutil.cpu_count(logical=False) or 4
+_CORES: int = psutil.cpu_count(logical=False) or 4
+# Perfis de uso da CPU: núcleos que o modelo pode ocupar e descrição
+CPU_PROFILES: Dict[str, Tuple[int, str]] = {
+    "economico": (max(1, _CORES // 2), "metade dos núcleos: menos picos, calor e ventoinha"),
+    "equilibrado": (max(1, _CORES - 1), "deixa um núcleo livre para o resto do computador"),
+    "maximo": (_CORES, "todos os núcleos: resposta mais rápida, com picos de uso"),
+}
+DEFAULT_CPU_PROFILE: str = "economico"
+CPU_PROFILE: str = settings.load().get("cpu") if settings.load().get("cpu") in CPU_PROFILES else DEFAULT_CPU_PROFILE
+NUM_THREAD: int = int(os.getenv("JARVIS_NUM_THREAD", "0")) or CPU_PROFILES[CPU_PROFILE][0]
 
 # Configurações do Faster-Whisper (Carregamento Lazy / sob demanda)
 WHISPER_MODEL_SIZE: str = os.getenv("WHISPER_MODEL_SIZE", "base")
 WHISPER_LANG: str = os.getenv("WHISPER_LANG", "pt")
-_whisper_instance: Optional[object] = None
-
-# O aquecimento em segundo plano e o primeiro uso podem pedir o mesmo modelo ao mesmo tempo
-_whisper_lock = threading.Lock()
-_piper_lock = threading.Lock()
+# Tempo parado até os modelos de voz saírem da RAM. Voltam em 1 a 2 s, durante a própria fala.
+AUDIO_IDLE_SECONDS: float = float(os.getenv("JARVIS_AUDIO_IDLE", "180"))
 
 
 def whisper_needs_download() -> bool:
@@ -58,33 +65,26 @@ def whisper_needs_download() -> bool:
         return True
 
 
-def get_whisper():
-    """
-    Retorna a instância única do Faster-Whisper, carregada no primeiro uso.
-    Só acessa a rede se o modelo não estiver no disco e o modo offline estiver desligado.
+def _load_whisper() -> Any:
+    # O protocolo Xet do Hugging Face trava em 0 byte em conexões instáveis; o HTTP comum não
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    from faster_whisper import WhisperModel
 
-    Returns:
-        WhisperModel: Instância do modelo Whisper configurada para CPU int8.
-    """
-    global _whisper_instance
-    with _whisper_lock:
-        if _whisper_instance is None:
-            # O protocolo Xet do Hugging Face trava em 0 byte em conexões instáveis; o HTTP comum não
-            os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
-            from faster_whisper import WhisperModel
+    missing = whisper_needs_download()
+    if missing and OFFLINE_MODE:
+        raise RuntimeError("o modelo de transcrição ainda não foi baixado; use /online uma vez")
+    return WhisperModel(
+        model_size_or_path=WHISPER_MODEL_SIZE,
+        device="cpu",
+        compute_type="int8",
+        cpu_threads=NUM_THREAD,
+        num_workers=1,
+        local_files_only=not missing,
+    )
 
-            missing = whisper_needs_download()
-            if missing and OFFLINE_MODE:
-                raise RuntimeError("o modelo de transcrição ainda não foi baixado; use /online uma vez")
-            _whisper_instance = WhisperModel(
-                model_size_or_path=WHISPER_MODEL_SIZE,
-                device="cpu",
-                compute_type="int8",
-                cpu_threads=NUM_THREAD,
-                num_workers=1,
-                local_files_only=not missing,
-            )
-    return _whisper_instance
+
+# Faster-Whisper. Só acessa a rede se o modelo não estiver no disco e o modo offline estiver desligado.
+whisper = LazyModel(_load_whisper, AUDIO_IDLE_SECONDS)
 
 
 # Configurações do Piper TTS
@@ -101,25 +101,34 @@ if _venv_piper.exists():
 else:
     PIPER_BIN: str = shutil.which("piper") or "piper"
 
-_piper_voice_instance: Optional[object] = None
 
 
-def get_piper_voice():
-    """
-    Retorna a instância singleton do modelo PiperVoice em memória (lazy loading),
-    evitando recarregar o arquivo .onnx do disco a cada fala.
-    """
-    global _piper_voice_instance
-    with _piper_lock:
-        if _piper_voice_instance is None and os.path.exists(PIPER_VOICE):
-            try:
-                from piper import PiperVoice
-                _piper_voice_instance = PiperVoice.load(PIPER_VOICE)
-            except Exception:
-                _piper_voice_instance = None
-    return _piper_voice_instance
+def _load_piper() -> Any:
+    """Carrega a voz com poucas threads e sem reserva de memória, para não disputar a CPU com o modelo de linguagem."""
+    if not os.path.exists(PIPER_VOICE):
+        return None
+    try:
+        import onnxruntime
+        from piper import PiperVoice
+        from piper.config import PiperConfig
+
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = 2
+        options.enable_cpu_mem_arena = False
+        # Sem isto as threads ficam girando em espera e gastam CPU sem produzir nada
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        session = onnxruntime.InferenceSession(PIPER_VOICE, sess_options=options, providers=["CPUExecutionProvider"])
+        with open(f"{PIPER_VOICE}.json", encoding="utf-8") as file:
+            return PiperVoice(config=PiperConfig.from_dict(json.load(file)), session=session)
+    except Exception:
+        return None
 
 
+# Voz do Piper; None se a biblioteca ou o arquivo da voz não estiverem disponíveis
+piper = LazyModel(_load_piper, AUDIO_IDLE_SECONDS)
+
+
+# Taxa de captura do microfone
 SAMPLE_RATE: int = int(os.getenv("SAMPLE_RATE", "16000"))
 
 # Player de Áudio compatível com PipeWire / PulseAudio / ALSA
@@ -127,31 +136,38 @@ AUDIO_PLAYER: str = (
     shutil.which("pw-play") or shutil.which("paplay") or shutil.which("aplay") or "aplay"
 )
 
-# Visualizador de Espectro de Frequência CAVA
-CAVA_BIN: str = shutil.which("cava") or "cava"
-
 # Flags de Controle de Modalidade e Rede
-SPEAK_ENABLED: bool = True     # Se True, sintetiza áudio e exibe ondas sonoras com CAVA
+SPEAK_ENABLED: bool = True     # Se True, fala as respostas e mostra a onda da voz
 LISTEN_ENABLED: bool = True    # Se True, microfone escuta ativamente; se False, digitação no teclado
 OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e clima
 WAKEWORD_ENABLED: bool = False # Se True, aguarda 'Jarvis' antes de abrir o microfone
 
 
-def get_available_models() -> List[str]:
-    """
-    Consulta os modelos atualmente instalados no servidor Ollama local.
+def set_cpu_profile(name: str) -> str:
+    """Define e salva quantos núcleos os modelos podem usar. O Ollama recarrega o modelo na próxima chamada."""
+    global CPU_PROFILE, NUM_THREAD
+    CPU_PROFILE = name
+    NUM_THREAD = CPU_PROFILES[name][0]
+    whisper.release()
+    settings.save(cpu=name)
+    return f"Desempenho {name}: {NUM_THREAD} de {_CORES} núcleos, {CPU_PROFILES[name][1]}."
 
-    Returns:
-        List[str]: Identificadores dos modelos instalados; vazia se o servidor não responder.
-    """
+
+def get_model_sizes() -> Dict[str, float]:
+    """Modelos instalados e o tamanho de cada um em GB, do menor para o maior; vazio se o servidor não responder."""
+    import requests
+
     try:
-        import requests
-        res = requests.get(f"{OLLAMA_BASE}/api/tags", timeout=5)
-        if res.status_code == 200:
-            return [m.get("name") for m in res.json().get("models", []) if m.get("name")]
-    except Exception:
-        pass
-    return []
+        models = requests.get(f"{OLLAMA_BASE}/api/tags", timeout=5).json().get("models", [])
+    except (requests.exceptions.RequestException, ValueError):
+        return {}
+    sizes = {m["name"]: (m.get("size") or 0) / 1e9 for m in models if m.get("name")}
+    return dict(sorted(sizes.items(), key=lambda item: item[1]))
+
+
+def get_available_models() -> List[str]:
+    """Nomes dos modelos instalados no Ollama; vazia se o servidor não responder."""
+    return list(get_model_sizes())
 
 
 def unload_inactive_models(keep_model: str = "") -> None:
@@ -276,15 +292,18 @@ def set_mode(mode: str) -> str:
     if mode in ("texto", "text", "2", "silent"):
         SPEAK_ENABLED = False
         LISTEN_ENABLED = False
+        piper.release()
+        whisper.release()
         return "Modo TEXTO ativado (digitação e respostas em texto sem áudio)."
     elif mode in ("voz", "voice", "1"):
         SPEAK_ENABLED = True
         LISTEN_ENABLED = True
-        return "Modo VOZ ativado (microfone ativo e respostas faladas com CAVA)."
+        return "Modo VOZ ativado (microfone ativo e respostas faladas)."
     elif mode in ("hibrido", "hybrid", "3"):
         SPEAK_ENABLED = True
         LISTEN_ENABLED = False
-        return "Modo HÍBRIDO ativado (digitação no teclado e respostas faladas com CAVA)."
+        whisper.release()
+        return "Modo HÍBRIDO ativado (digitação no teclado e respostas faladas)."
     return "Modo não reconhecido. Use 'voz', 'texto' ou 'hibrido'."
 
 

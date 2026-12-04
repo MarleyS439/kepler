@@ -9,14 +9,18 @@ from typing import Any, Dict, List, Optional
 
 from rich.text import Text
 
-from audio.tts import SpeechSession, Spectrum
+from audio.tts import WAVE_STEP, SpeechSession
 from config import config
 from core.agent import AgentOutput, Reply, agent
 from ui import prompt
 from ui.render import (
     StreamRenderer, activity, assistant_header, bars, clear_line, footer, notice, status_line, tool_line, user_line,
 )
-from ui.theme import console
+
+
+_WAVE_WIDTH = 36
+# Dois passos da onda por quadro: cerca de 12 quadros por segundo, suave e barato
+_WAVE_FRAME = WAVE_STEP * 2
 
 
 def sanitize_typed(text: str) -> str:
@@ -98,23 +102,21 @@ class TerminalOutput(AgentOutput):
         if not speech.spoke:
             speech.wait()
             return
-        spectrum = Spectrum() if console.is_terminal else None
         try:
             while speech.active:
                 if prompt.skip_requested():
                     speech.stop()
                     break
-                if spectrum:
-                    line = Text("  ")
-                    line.append(bars(spectrum.levels) or "falando", "accent")
-                    line.append("  Enter interrompe", "dim2")
-                    status_line(line)
-                time.sleep(0.04)
+                line = Text("  ")
+                wave = bars(speech.levels(_WAVE_WIDTH))
+                line.append(wave[: _WAVE_WIDTH // 3], "dim2")
+                line.append(wave[_WAVE_WIDTH // 3:], "accent")
+                line.append("  Enter interrompe", "dim2")
+                status_line(line)
+                time.sleep(_WAVE_FRAME)
         except KeyboardInterrupt:
             speech.stop()
         finally:
-            if spectrum:
-                spectrum.close()
             clear_line()
 
 
@@ -163,6 +165,8 @@ class Interaction:
     def ask(text: str) -> str:
         """Responde a um pedido, transmitindo na tela e em voz. Ctrl+C cancela só esta resposta."""
         output = TerminalOutput()
+        if config.SPEAK_ENABLED:
+            config.piper.preload()
         try:
             reply = agent.run(text, output)
             output.finish(reply)
