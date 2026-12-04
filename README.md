@@ -137,7 +137,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `clipboard` | Lê e escreve na área de transferência | *"O que está copiado?"* |
 | `notify` | Envia notificações na área de trabalho | *"Me mande uma notificação dizendo oi"* |
 | **Computador** | | |
-| `application` | Abre, fecha e lista programas | *"Abra o Firefox"* |
+| `application` | Abre, fecha e lista programas | *"Abra o Firefox"*, depois *"agora fecha"* |
 | `desktop` | Captura e analisa a tela, bloqueia a sessão e suspende. No KDE, escolhe o monitor | *"O que tem na minha tela?"* |
 | `terminal` | CPU, RAM, disco, bateria, processos, serviços, volume e comandos | *"Aumente o volume para 80%"* |
 | `network` | IP, latência, Wi-Fi e Bluetooth | *"Qual é o meu IP?"* |

@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import date, datetime
 from pathlib import Path
@@ -665,6 +666,67 @@ class CacheTest(unittest.TestCase):
             self.assertIsNone(cache.get(query), query)
         cache.store_if_safe("clima em Santos", "22 graus", ["weather"])
         self.assertEqual(cache.get("Clima em Santos"), "22 graus")
+
+
+class CloseAppTest(unittest.TestCase):
+    """Fechar programas: só os de mentira criados aqui são encerrados."""
+
+    def setUp(self):
+        from skills.application import desktop_entries, running
+        from skills.application.desktop_entries import DesktopApp
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.program = Path(folder.name) / "raposa-teste"
+        self.program.write_text("#!/bin/sh\nwhile :; do sleep 0.1; done\n")
+        self.program.chmod(0o755)
+        main, page = DesktopApp("Raposa de Fogo", [str(self.program)]), DesktopApp("Mensagens", [str(self.program), "--app-id=1"])
+        apps = {"raposa de fogo": main, "raposa-teste": main, "mensagens": page}
+        for module in (desktop_entries, running):
+            patcher = patch.object(module, "installed_apps", return_value=apps)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        audit = patch("skills.application.skill.audit_log")
+        audit.start()
+        self.addCleanup(audit.stop)
+        confirm = patch("skills.application.skill.confirm_user_action", return_value=True)
+        self.confirm = confirm.start()
+        self.addCleanup(confirm.stop)
+        self.skill = registry.get("application")
+        self.addCleanup(setattr, self.skill, "last_opened", "")
+        self.addCleanup(subprocess.run, ["pkill", "-f", str(self.program)])
+
+    def open(self):
+        from skills.application import running
+        self.assertEqual(handle_deterministic_command("abre o raposa de fogo"), "Abrindo Raposa de Fogo.")
+        for _ in range(50):
+            if running.find_running("raposa de fogo"):
+                return
+            time.sleep(0.05)
+        self.fail("o programa de teste não abriu")
+
+    def test_opens_and_closes_without_repeating_the_name(self):
+        from skills.application import running
+        for text in ("fecha", "Agora fecha ele.", "agora pode fechar", "feche esse programa", "Feche a janela do Raposa de Fogo", "fecha o raposa do fogo", "fechar"):
+            self.open()
+            from ui import commands
+            self.assertFalse(commands.is_exit(text))
+            self.assertEqual(handle_deterministic_command(text), "Raposa de Fogo fechado.", text)
+            self.assertIn("Raposa de Fogo", self.confirm.call_args[0][1])
+            self.assertIsNone(running.find_running("raposa de fogo"))
+        self.assertTrue(commands.is_exit("fechar"))
+        self.assertIsNone(handle_deterministic_command("fecha ele"))
+        self.assertEqual(handle_deterministic_command("fecha o raposa de fogo"), "Raposa de Fogo não está aberto.")
+
+    def test_refusal_keeps_it_open_and_a_page_does_not_close_the_browser(self):
+        from skills.application import running
+        self.open()
+        self.confirm.return_value = False
+        self.assertIn("continua aberto", handle_deterministic_command("fecha"))
+        self.confirm.return_value = True
+        self.assertEqual(handle_deterministic_command("feche o mensagens"), "Mensagens não está aberto.")
+        self.assertIsNotNone(running.find_running("raposa de fogo"))
+        for text in ("feche a porta", "mate a saudade", "fecha o documento"):
+            self.assertIsNone(handle_deterministic_command(text), text)
 
 
 class DeleteTest(unittest.TestCase):

@@ -34,6 +34,10 @@ _SUFFIX_RE = re.compile(r"(?:,?\s*(?:por favor|por gentileza|agora|a[ií]|pra mi
 
 _DURATION = r"\d+\s*(?:h|horas?|m|min|minutos?|s|seg|segundos?)(?:\s*(?:e\s*)?\d+\s*(?:m|min|minutos?|s|seg|segundos?))?"
 
+# "agora fecha", "então já pode fechar"
+_THEN = r"(?:(?:e|ja|agora|entao|depois|pronto|beleza|ok|pode)[ ,]+)*"
+_CLOSE = r"(?:fech|encerr|finaliz|mat)(?:a|ar|e)"
+
 
 class _Request(NamedTuple):
     """Frase reconhecida: o casamento no texto normalizado e o texto como o usuário escreveu."""
@@ -120,12 +124,22 @@ def _open_app(req: _Request) -> Optional[str]:
 
 def _close_app(req: _Request) -> Optional[str]:
     from skills.application.desktop_entries import find_app
+    from skills.application.running import find_running
     from skills.application.skill import ApplicationsSkill
 
     name = req["app"].strip()
-    if name not in ApplicationsSkill.APP_MAP and not find_app(name, fuzzy=False):
+    # Entre os programas abertos o nome pode ser aproximado: a fala erra, e a autorização mostra qual é
+    if name not in ApplicationsSkill.APP_MAP and not find_app(name, fuzzy=False) and not find_running(name):
         return None
     return _run("application", action="close", application=name)
+
+
+def _close_last_app(_: _Request) -> Optional[str]:
+    """'Agora fecha', sem dizer o quê: vale para o último programa que o assistente abriu."""
+    from skills.registry import registry
+
+    name = registry.get("application").last_opened
+    return _run("application", action="close", application=name) if name else None
 
 
 def _screen(req: _Request) -> str:
@@ -234,7 +248,8 @@ _RULES: List[_Rule] = _rules(
     (r"docker stats", _skill("docker", action="stats")),
     (r"(?:tir(?:a|ar|e)|faca|faz|da|bat(?:e|a|er)) (?:um )?(?:print|screenshot)(?: da(?: minha)? tela)?", _skill("desktop", action="screenshot")),
     (r"(?:bloquei(?:a|e)|bloquear|tran(?:ca|car|que)) (?:a )?(?:tela|sessao|o pc|o computador)", _skill("desktop", action="lock")),
-    (r"(?:fech(?:a|ar|e)|encerr(?:a|ar|e)) (?:o |a )?(?:app |aplicativo |programa )?(?P<app>[a-z0-9][a-z0-9 .+\-]{1,40})", _close_app),
+    (rf"{_THEN}(?:fech(?:a|ar|e)|{_CLOSE}(?:-?[oa]| (?:ele|ela|isso|isto|(?:o|a|esse|essa|este|esta) (?:app|aplicativo|programa|janela))))", _close_last_app),
+    (rf"{_THEN}(?:{_CLOSE}|sa(?:i|ia|ir) d[oae]) (?:o |a |meu |minha )?(?:(?:janela|app|aplicativo|programa|navegador) (?:d[oae] )?)?(?P<app>[a-z0-9][a-z0-9 .+\-]{{1,40}})", _close_app),
     (r"(?:o que|que) (?:tem|esta|ta|aparece)(?: aberto| aparecendo)? n[ao] (?:minha )?tela", _screen),
     (r"(?:quais|list(?:a|ar|e)) (?:sao )?(?:os )?(?:monitores|telas)(?: estao)?(?: conectad[oa]s| ligad[oa]s)?", _skill("desktop", action="monitors")),
     (r"(?:par(?:a|ar|e)) (?:o )?container (?P<name>[\w.\-]+)", lambda q: _run("docker", action="stop", container=q.raw("name"))),

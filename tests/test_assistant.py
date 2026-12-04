@@ -207,14 +207,18 @@ class TestOptimizations(unittest.TestCase):
 
     def test_application_docker_desktop_guardrails(self):
         from unittest.mock import patch
+        from skills.application.running import RunningApp
         from skills.application.skill import ApplicationsSkill
         from skills.docker.skill import DockerSkill
         from skills.desktop.skill import DesktopSkill
 
         app_skill = ApplicationsSkill()
         self.assertIn("Bloqueio de Segurança", app_skill.execute(action="close", application="plasmashell"))
-        with patch("skills.application.skill.confirm_user_action", return_value=False):
+        opened = RunningApp("Firefox", "firefox", [])
+        with patch("skills.application.skill.confirm_user_action", return_value=False), \
+             patch("skills.application.running.find_running", return_value=opened), patch("skills.application.running.close") as close:
             self.assertIn("Autorização Negada", app_skill.execute(action="close", application="firefox"))
+            close.assert_not_called()
 
         docker_skill = DockerSkill()
         with patch("shutil.which", return_value="/usr/bin/docker"), \

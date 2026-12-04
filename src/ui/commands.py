@@ -562,7 +562,11 @@ def find_command(name: str) -> Optional[Command]:
 
 def is_exit(text: str) -> bool:
     """Indica se o usuário pediu para encerrar."""
-    return normalize_input(text).strip(" .!") in EXIT_WORDS
+    word = normalize_input(text).strip(" .!")
+    if word == "fechar" and registry.get("application").last_opened:
+        # Logo depois de abrir um programa, é ele que a pessoa quer fechar
+        return False
+    return word in EXIT_WORDS
 
 
 def handle_command(text: str) -> bool:

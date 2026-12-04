@@ -7,7 +7,10 @@ encerre instâncias em execução e liste janelas/processos de usuários ativos.
 
 import os
 import subprocess
+import threading
 from typing import Any, Dict, Set
+
+from skills.application import running
 from skills.application.desktop_entries import find_app
 from skills.base import Skill
 from skills.guardrails import audit_log, confirm_user_action
@@ -19,6 +22,9 @@ class ApplicationsSkill(Skill):
     """
 
     direct_actions = frozenset({"*"})
+
+    # Último programa aberto por aqui, para "agora fecha" funcionar sem repetir o nome
+    last_opened: str = ""
 
     @property
     def name(self) -> str:
@@ -68,7 +74,7 @@ class ApplicationsSkill(Skill):
         "systemd", "init", "plasmashell", "kwin_wayland", "kwin_x11",
         "dbus-daemon", "pipewire", "wireplumber", "xorg", "wayland",
         "python", "python3", "ollama", "sshd", "login", "sddm", "gdm",
-        "konsole", "bash", "zsh",
+        "konsole", "bash", "zsh", "fish", "zellij", "tmux",
     }
 
     # Mapeamento de apelidos comuns para os programas do KDE; sem eles, a busca usa o nome no menu do sistema
@@ -87,6 +93,31 @@ class ApplicationsSkill(Skill):
         "calculadora": "kcalc",
         "calc": "kcalc",
     }
+
+    def _close(self, app_name: str) -> str:
+        wanted = app_name.lower().strip()
+        if not wanted:
+            return "Informe o nome do aplicativo que deseja fechar."
+        wanted = self.APP_MAP.get(wanted, wanted)
+        app = None if wanted in self.PROTECTED_PROCESSES else running.find_running(wanted)
+        binary = app.process_name if app else wanted
+        if binary in self.PROTECTED_PROCESSES:
+            audit_log("application", "close", binary, "BLOCKED_PROTECTED")
+            return f"🛡️ Bloqueio de Segurança: O processo '{binary}' é crítico para a sessão e não pode ser encerrado por aqui."
+        if not app:
+            known = find_app(wanted, fuzzy=False)
+            if known and known.name == self.last_opened:
+                self.last_opened = ""
+            return f"{known.name if known else app_name} não está aberto."
+        if not confirm_user_action("application:close", f"Fechar {app.name}. O que não estiver salvo pode se perder."):
+            audit_log("application", "close", binary, "DENIED_BY_USER")
+            return f"🛡️ Autorização Negada: {app.name} continua aberto."
+        audit_log("application", "close", binary, "ALLOWED")
+        if not running.close(app):
+            return f"Pedi para {app.name} fechar, mas ele continua aberto. Veja se há algo para salvar na janela dele."
+        if app.name == self.last_opened:
+            self.last_opened = ""
+        return f"{app.name} fechado."
 
     def execute(self, **kwargs: Any) -> str:
         """
@@ -110,12 +141,15 @@ class ApplicationsSkill(Skill):
                 return f"Não encontrei o aplicativo '{app_name}' entre os programas instalados."
             binary = app.name
             try:
-                subprocess.Popen(
+                process = subprocess.Popen(
                     app.command,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     start_new_session=True,
                 )
+                # Sem alguém esperando por ele, o programa continuaria na lista de processos depois de fechado
+                threading.Thread(target=process.wait, daemon=True).start()
+                self.last_opened = binary
                 return f"Abrindo {binary}."
             except FileNotFoundError:
                 return f"Não foi possível encontrar o aplicativo '{binary}'. Verifique se está instalado."
@@ -123,24 +157,7 @@ class ApplicationsSkill(Skill):
                 return f"Erro ao abrir {binary}: {e}"
 
         elif action == "close":
-            if not app_name:
-                return "Informe o nome do aplicativo que deseja fechar."
-            binary = self.APP_MAP.get(app_name.lower().strip(), app_name.lower().strip())
-            if binary in self.PROTECTED_PROCESSES:
-                audit_log("application", "close", binary, "BLOCKED_PROTECTED")
-                return f"🛡️ Bloqueio de Segurança: O processo '{binary}' é crítico para a sessão e não pode ser encerrado por aqui."
-            if not confirm_user_action("application:close", f"Encerrar todas as instâncias de '{binary}'"):
-                audit_log("application", "close", binary, "DENIED_BY_USER")
-                return f"🛡️ Autorização Negada: O encerramento de '{binary}' foi cancelado."
-            audit_log("application", "close", binary, "ALLOWED")
-            try:
-                ret = subprocess.run(["killall", binary], capture_output=True, text=True)
-                if ret.returncode == 0:
-                    return f"Aplicativo '{binary}' fechado com sucesso."
-                else:
-                    return f"Nenhuma instância de '{binary}' encontrada em execução."
-            except Exception as e:
-                return f"Erro ao fechar {binary}: {e}"
+            return self._close(app_name or self.last_opened)
 
         elif action == "list":
             try:
