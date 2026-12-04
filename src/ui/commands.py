@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 import psutil
+import requests
 from rich.table import Table
 from rich.text import Text
 
@@ -20,13 +21,13 @@ from core import llm, settings
 from memory.active_context import active_context
 from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, compact_history, get_history_token_estimate, reset_history
+from skills.maps import location
 from skills.registry import registry
 from ui import render, theme
 from ui.render import activity, notice
 from ui.theme import console
 
 EXPORT_DIR = BASE_DIR / "conversas"
-ONLINE_SKILLS = ("browser", "weather", "gemini")
 
 
 class Command(NamedTuple):
@@ -113,6 +114,43 @@ def _performance(arg: str) -> None:
         console.print(Text(f"  {'●' if active else '○'} {profile:<12}", "accent" if active else "") + Text(f"{threads} núcleos · {text}", "dim2"))
 
 
+def _place(arg: str) -> None:
+    choice = normalize_input(arg)
+    saved = location.saved_place()
+    if choice in ("apagar", "limpar", "esquecer"):
+        location.forget()
+        notice("Apaguei seu local e a permissão para detectá-lo.")
+        return
+    if not arg:
+        notice(f"Seu local: {saved.name}." if saved else "Nenhum local salvo. Use /local <endereço> ou /local auto.", "dim2", "·")
+        return
+    if config.OFFLINE_MODE:
+        notice("Preciso da internet para isso. Use /online.", "warn", "·")
+        return
+    activity.start("Localizando")
+    try:
+        if choice in ("auto", "detectar"):
+            location.save_place(None)
+            location.detect()
+            message = registry.execute("maps", action="where")
+        else:
+            place = registry.get("maps").geocode(arg)
+            location.save_place(place)
+            message = f"Local salvo: {place.name}."
+    except location.LocationError as exc:
+        activity.stop()
+        notice(str(exc), "error", "✗")
+        return
+    except requests.exceptions.RequestException:
+        activity.stop()
+        notice("O serviço de mapas não respondeu. Tente de novo em instantes.", "error", "✗")
+        return
+    finally:
+        activity.stop()
+    fast_cache.clear()
+    notice(message)
+
+
 def _gemini(arg: str) -> None:
     mode = {"on": "auto", "ligar": "auto", "desligar": "off", "ask": "perguntar"}.get(normalize_input(arg), normalize_input(arg))
     if mode in config.GEMINI_MODES:
@@ -184,7 +222,7 @@ def _skills(_: str) -> None:
     table.add_column(style="accent")
     table.add_column(max_width=90)
     for skill in sorted(registry.all(), key=lambda s: s.name):
-        online = skill.name in ONLINE_SKILLS
+        online = skill.name in config.ONLINE_SKILLS
         text = Text(config.TOOL_BRIEFS.get(skill.name, skill.description))
         if online:
             text.append("  (desativada: offline)" if config.OFFLINE_MODE else "  (usa internet)", "second")
@@ -296,9 +334,12 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/wake", "/wakeword"), "esperar a palavra 'Jarvis' antes de ouvir", _wake, "Modo", "on|off",
             lambda: (("on", "ativar"), ("off", "desativar"))),
     Command(("/offline",), "bloquear ferramentas que usam internet", _offline(True), "Modo", phrases=("modo offline", "ativar modo offline")),
-    Command(("/online",), "liberar pesquisa, clima e Gemini", _offline(False), "Modo", phrases=("modo online", "desativar modo offline")),
+    Command(("/online",), "liberar pesquisa, mapas, clima e Gemini", _offline(False), "Modo", phrases=("modo online", "desativar modo offline")),
     Command(("/gemini",), "o que fazer quando eu não souber responder", _gemini, "Modo", "auto|perguntar|off",
             lambda: list(config.GEMINI_MODES.items())),
+    Command(("/local",), "onde você está, para buscas por perto e rotas", _place, "Modo", "endereço|auto|apagar",
+            lambda: (("auto", "detectar pelas redes Wi-Fi"), ("apagar", "esquecer o local e a permissão")),
+            pattern=r"meu (?:endere[cç]o|local) (?:[eé]|agora [eé]) (.+)"),
     Command(("/modelo", "/model"), "ver ou trocar o modelo de IA", _model, "Aparência e modelo", "[nome]",
             _model_names,
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar) (?:o |de )?modelo para (?:o )?(\S+)"),

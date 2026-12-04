@@ -139,6 +139,8 @@ AUDIO_PLAYER: str = (
 # Flags de Controle de Modalidade e Rede
 SPEAK_ENABLED: bool = True     # Se True, fala as respostas e mostra a onda da voz
 LISTEN_ENABLED: bool = True    # Se True, microfone escuta ativamente; se False, digitação no teclado
+# Ferramentas que dependem da internet e ficam desligadas no modo offline
+ONLINE_SKILLS = frozenset({"browser", "weather", "gemini", "maps"})
 OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e clima
 WAKEWORD_ENABLED: bool = False # Se True, aguarda 'Jarvis' antes de abrir o microfone
 
@@ -331,6 +333,7 @@ def set_offline_mode(enabled: bool = True) -> str:
 TOOL_BRIEFS: Dict[str, str] = {
     "browser": "Internet: 'search' pesquisa na web (query curta, só o assunto), 'visit' lê uma página, 'open' abre o site ou resultado (index) no navegador do usuário. Use para notícias, preços e fatos atuais.",
     "gemini": "Google Gemini na nuvem: 'ask' envia a pergunta em 'prompt' e traz a resposta, 'open' abre no Chromium. Use quando o usuário citar o Gemini.",
+    "maps": "Mapas: 'where' onde o usuário está, 'nearby' lugares próximos (query), 'find' endereço de um lugar (query), 'route' distância e tempo até destination, 'open' abre no Google Maps.",
     "weather": "Clima atual e previsão de hoje e dos próximos dias de uma cidade.",
     "application": "Abre ('open'), fecha ('close') ou lista ('list') programas do computador.",
     "timer": "Temporizador com aviso: 'set' cria (duration como '10m', label com o motivo), 'status' mostra o tempo restante, 'cancel' cancela.",
@@ -381,6 +384,6 @@ def build_system_prompt(is_offline: bool = False) -> str:
     )
     if is_offline:
         prompt += (
-            "\n- Você está OFFLINE: sem pesquisa, clima ou Gemini. Se pedirem isso, avise que /online reativa."
+            "\n- Você está OFFLINE: sem pesquisa, mapas, clima ou Gemini. Se pedirem isso, avise que /online reativa."
         )
     return prompt

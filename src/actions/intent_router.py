@@ -68,6 +68,16 @@ class RobustIntentRouter:
 
     # Mapeamento de Skills para padrões de alta fidelidade
     SKILL_RULES = {
+        "maps": {
+            "keywords": {"maps", "mapa", "mapas", "endereco", "trajeto", "quilometros", "km"},
+            "patterns": [
+                re.compile(r"\b(?:perto|proxim[oa]s?) (?:de mim|daqui|d[aeo]s?)\b|\b(?:por|aqui) perto\b"),
+                re.compile(r"\bonde (?:eu )?(?:estou|fica|moro)\b|\bminha localizacao\b"),
+                re.compile(r"\bdistancia (?:de|d[ao]|entre|ate)\b|\bcomo (?:eu )?(?:chego|chegar|vou|ir) (?:em|n[ao]|ao?|ate|para)\b|\brota (?:de|d[ao]|para|ate)\b"),
+                re.compile(r"\bquanto tempo\b.*\b(?:ate|de carro|a pe)\b"),
+            ],
+            "weight": 3,
+        },
         "weather": {
             "keywords": {
                 "clima", "previsao", "temperatura", "graus", "celsius",
@@ -306,6 +316,7 @@ class RobustIntentRouter:
 
     # Perfis semânticos para desempate BM25 leve quando keywords/regex não batem diretamente
     SKILL_PROFILES: Dict[str, str] = {
+        "maps": "mapa maps endereco rota trajeto distancia perto proximo localizacao lugar chegar rua avenida bairro",
         "weather": "clima tempo previsao temperatura chuva sol calor frio umidade vento cidade",
         "terminal": "ram memoria swap cpu processador disco ssd espaco livre bateria volume som audio sistema servico systemd horas data uptime",
         "application": "abrir fechar iniciar encerrar matar aplicativo programa software navegador editor terminal",
@@ -326,7 +337,7 @@ class RobustIntentRouter:
         "gemini": "gemini google ia nuvem perguntar consultar raciocinio complexo explicar",
     }
 
-    _OFFLINE_BLOCKED = {"browser", "weather", "gemini"}
+    _OFFLINE_BLOCKED = config.ONLINE_SKILLS
 
     @classmethod
     def _bm25_skill_scores(cls, norm_q: str, available_skills: List[str]) -> Dict[str, float]:

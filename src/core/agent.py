@@ -149,6 +149,8 @@ class Agent:
     @staticmethod
     def _answer_instantly(query: str, out: AgentOutput, reply: Reply) -> bool:
         """Tenta comandos determinísticos e respostas em cache."""
+        # Alguns comandos diretos consultam a internet e levam alguns segundos
+        out.thinking("Pensando")
         source, answer = "instantâneo", handle_deterministic_command(query)
         if not answer:
             source, answer = "cache", fast_cache.get(query)

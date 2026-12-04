@@ -123,6 +123,37 @@ def _weather(req: _Request) -> Optional[str]:
     return None if config.OFFLINE_MODE else _run("weather", city=req.raw("city"))
 
 
+def _is_name(text: str) -> bool:
+    """Nomes próprios e endereços têm maiúscula ou número; 'como chegar ao resultado' não."""
+    return any(word[0].isupper() or word[0].isdigit() for word in text.split())
+
+
+def _nearby(req: _Request) -> Optional[str]:
+    from skills.maps.skill import find_category
+
+    what, near = req.raw("what"), req.raw("near")
+    # Fora dos tipos conhecidos, só vale se a pessoa deixou claro que fala do lugar onde está
+    if not find_category(what) and (near or not req["here"]):
+        return None
+    return _run("maps", action="nearby", query=what, near=near)
+
+
+_SKY_RE = re.compile(r"\b(?:terra|lua|sol|marte|venus|jupiter|saturno|planeta|estrela|galaxia)\b")
+
+
+def _route(req: _Request) -> Optional[str]:
+    origin, destination = req.raw("a"), req.raw("b")
+    if not _is_name(destination) or (origin and not _is_name(origin)) or _SKY_RE.search(fold(f"{origin} {destination}")):
+        return None
+    mode = req["m1"] or req["m2"]
+    return _run("maps", action="route", origin=origin, destination=destination, mode=mode.split()[-1] if mode else "carro")
+
+
+def _find_place(req: _Request) -> Optional[str]:
+    name = req.raw("place")
+    return _run("maps", action="find", query=name) if _is_name(name) else None
+
+
 def _calc(req: _Request) -> Optional[str]:
     result = calculate(req["expr"])
     return f"{req.raw('expr')} = {result}" if result else None
@@ -141,6 +172,12 @@ def _rules(*items: Tuple[str, Callable[[_Request], Optional[str]]]) -> List[_Rul
 
 _SOUND = r"(?:o |do )?(?:volume|som|audio)"
 _PC = r"(?:a |o |do |da |meu |minha |de )*(?:pc|maquina|computador|notebook|sistema|memoria|memoria ram|ram|cpu|processador)"
+
+_MODE = r"de carro|a pe|de bicicleta"
+_LOOK_FOR = (
+    r"(?:(?:quais|qual|tem|ha|existem?|onde (?:tem|ha|fica|encontro)|ach(?:a|e|ar)|encontr(?:a|e|ar)|procur(?:a|e|ar)|pesquis(?:a|e|ar)|"
+    r"busc(?:a|ar)|busque|list(?:a|e|ar)|sao|e|por|alguma?s?|uma?s?|os?|as?) )*"
+)
 
 # Avaliadas em ordem sobre o texto normalizado (minúsculo, sem acentos, sem cortesias)
 _RULES: List[_Rule] = _rules(
@@ -202,6 +239,24 @@ _RULES: List[_Rule] = _rules(
     (rf"(?:me lembr[ae]|lembre-me|lembrar)(?: (?:de|que|do|da))? (?P<label>.{{2,80}}?) (?:em|daqui a?) (?P<duration>{_DURATION})", _timer),
     (r"(?:anot[ae](?: ai)?|me lembr[ae]|lembre-me)(?: (?:que|de))?:? (?P<note>.{3,300})", lambda q: _run("memory", action="add", note=q.raw("note"))),
     (r"(?:quais (?:sao )?)?(?:list(?:a|ar|e) )?(?:os |as )?(?:meus|minhas) (?:lembretes|notas|anotacoes)", _skill("memory", action="list")),
+    # Mapas
+    (r"onde (?:e que )?(?:eu )?(?:estou|to)|(?:qual (?:e )?)?(?:a )?minha localizacao(?: atual)?|(?:descubra|veja|ache) onde (?:eu )?estou",
+     _skill("maps", action="where")),
+    (r"(?:o que|oque) (?:e que )?(?:tem|ha|existe) (?:de bom )?(?:aqui )?(?:por )?(?:perto|aqui)(?: de mim| daqui| aqui)?|"
+     r"(?:lugares|locais|estabelecimentos) (?:aqui )?(?:por )?(?:perto|proximos)(?: de mim| daqui)?", _skill("maps", action="nearby")),
+    (rf"{_LOOK_FOR}(?P<what>[a-z0-9' -]{{3,40}}?) (?:que (?:fi(?:ca|que)|esteja|esta)m? )?(?:mais )?"
+     r"(?:(?P<here>(?:aqui |por )?(?:perto|proxim[oa]s?)(?: de mim| daqui| de onde (?:eu )?estou)?)|(?:perto|proxim[oa]s?) (?:d[aeo]s?|ao?) (?P<near>.{3,80}?))"
+     r"(?: n[oa] (?:google )?(?:maps?|mapa))?", _nearby),
+    (rf"(?:qual (?:e )?)?(?:a )?distancia (?:(?P<m1>{_MODE}) )?(?:(?:de|d[ao]) (?P<a>.{{3,70}}?) )?(?:ate|para)(?: [oa])? (?P<b>.{{3,80}}?)(?: (?P<m2>{_MODE}))?", _route),
+    (rf"(?:qual (?:e )?)?(?:a )?distancia (?:(?P<m1>{_MODE}) )?entre (?P<a>.{{3,70}}?) e (?P<b>.{{3,80}}?)(?: (?P<m2>{_MODE}))?", _route),
+    (rf"quanto tempo (?:leva |demora )?(?:para (?:ir|chegar) )?(?:(?P<m1>{_MODE}) )?(?:daqui )?(?:(?:de|d[ao]) (?P<a>.{{3,70}}?) )?(?:ate|para)(?: [oa])? (?P<b>.{{3,80}}?)(?: (?P<m2>{_MODE}))?", _route),
+    (rf"como (?:eu )?(?:(?:faco|faz) para )?(?:chego|chegar|vou|ir) (?:(?P<m1>{_MODE}) )?(?:em|n[ao]|ao?|ate(?: [oa])?|para(?: [oa])?|pr[ao]) (?P<b>.{{3,80}}?)(?: (?P<m2>{_MODE}))?", _route),
+    (r"(?:onde fica|qual (?:e )?o endereco d[aeo])(?: [oa])? (?P<place>.{3,80})", _find_place),
+    (r"(?:abr|mostr)(?:a|e|ir|ar) (?:o )?google maps|abr(?:a|e|ir) (?:o )?maps", _skill("maps", action="open")),
+    (r"(?:abr|mostr)(?:a|e|ir|ar) (?:a )?rota (?:para|ate)(?: [oa])? (?P<place>.{3,80}?)(?: no (?:google )?maps)?",
+     lambda q: _run("maps", action="open", destination=q.raw("place"))),
+    (r"(?:(?:abr|mostr|pesquis|procur|busc)(?:a|e|ir|ar|ue) )?(?:por )?(?P<place>.{3,80}?) no (?:google )?maps",
+     lambda q: _run("maps", action="open", query=q.raw("place"))),
     # Clima e contas
     (r"(?:como (?:esta|ta|vai estar|fica) (?:o )?|qual (?:e )?(?:a )?|vai chover )?(?:previsao (?:do tempo )?|tempo |clima |temperatura )?"
      r"(?:hoje |amanha )?(?:em|no|na|para) (?P<city>[a-z][a-z \-]{2,40}?)(?: hoje| amanha)?", None),

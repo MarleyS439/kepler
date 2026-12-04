@@ -62,6 +62,7 @@ Digite `/` para abrir o menu de comandos. `/ajuda` mostra a lista completa.
 | `/wake on\|off` | Espera a palavra "Jarvis" antes de ouvir |
 | `/online` `/offline` | Libera ou bloqueia ferramentas de internet (a conversa é mantida) |
 | `/gemini auto\|perguntar\|off` | O que fazer quando o modelo local não souber responder (padrão: `off`) |
+| `/local endereço\|auto\|apagar` | Onde você está, para buscas por perto e rotas |
 | `/modelo [nome]` | Lista ou troca o modelo. A escolha fica salva |
 | `/desempenho [perfil]` | Quanto da CPU o modelo usa: `economico` (padrão), `equilibrado` ou `maximo`. A escolha fica salva |
 | `/tema [nome]` | `jarvis`, `ambar`, `matrix`, `dracula`, `nord` ou `claro`. A escolha fica salva |
@@ -89,6 +90,13 @@ A barra de digitação fica sempre visível, em todos os modos. O que você envi
 
 A palavra de ativação por voz é sempre "Jarvis", mesmo com outro nome: o detector foi treinado só para ela.
 
+### Onde você está
+O jeito mais confiável é salvar o endereço: `/local Rua Exemplo 100, Santos`. Ele fica em `~/.voice_assistant/settings.json`, que só você pode ler.
+
+Sem endereço salvo, o assistente pede permissão uma vez e estima a posição pelas redes Wi-Fi ao redor, com o serviço aberto [BeaconDB](https://beacondb.net). São enviados os identificadores dos roteadores e a intensidade do sinal, sem os nomes das redes. Onde o BeaconDB não tem cobertura, só se chega à região, e o assistente avisa em vez de listar lugares errados. `/local apagar` esquece o local e a permissão.
+
+Endereços pesquisados e a sua posição são enviados aos serviços do OpenStreetMap. O mapa é colaborativo: pode faltar comércio em cidades menores, e não há avaliações nem trânsito.
+
 ### Quando ele não sabe: Gemini
 Com `/gemini auto` ou `/gemini perguntar`, uma resposta do tipo "não sei" encaminha a pergunta ao Gemini. Sem chave de API, a consulta usa a página do Gemini em um Chromium headless, com perfil próprio e sem a sua conta. *"Pergunte ao Gemini ..."* funciona em qualquer modo online.
 
@@ -98,7 +106,7 @@ Com `/gemini auto` ou `/gemini perguntar`, uma resposta do tipo "não sei" encam
 
 ---
 
-## 🛠️ Catálogo de Habilidades (18 Skills)
+## 🛠️ Catálogo de Habilidades (19 Skills)
 
 | Skill | Escopo | Descrição | Exemplo de Comando |
 | :--- | :---: | :--- | :--- |
@@ -119,6 +127,7 @@ Com `/gemini auto` ou `/gemini perguntar`, uma resposta do tipo "não sei" encam
 | **`memory`** | 🔒 Local | Armazenamento e consulta de lembretes e notas mentais pessoais | *"Lembre-me de enviar o relatório às 17h"*, *"Quais são minhas notas?"* |
 | **`knowledge`**| 🔒 Local | Base de conhecimento local (**RAG**) com indexação léxica e BM25 puro em Python (Zero VRAM) para matérias e apostilas | *"Estude o diretório ~/estudos"*, *"O que os materiais dizem sobre recursão?"* |
 | **`browser`** | 🌐 Web | Pesquisa na web via múltiplos provedores e extração de páginas via Chromium headless, com suporte a abertura de links pesquisados diretamente no navegador desktop | *"Pesquise sobre as novidades do Linux 6.12"*, *"Abra o primeiro resultado no navegador"* |
+| **`maps`** | 🌐 Web | Onde você está, lugares por perto, endereços e rotas (OpenStreetMap, sem chave). Abre a busca ou a rota no Google Maps | *"Farmácias perto de mim"*, *"Como chegar no MASP?"*, *"O que tem por perto?"* |
 | **`weather`** | 🌐 Web | Clima atual e previsão para os próximos dias | *"Como está o tempo em Curitiba hoje?"* |
 
 ---
@@ -212,5 +221,5 @@ O campo `tools` da API não é usado. O template do `qwen2.5` no Ollama escreve 
 - **Páginas:** toda leitura passa por um proxy local (`skills/safe_proxy.py`) que recusa endereços da rede interna, inclusive em redirecionamentos e recursos da página.
 - **Vazamento por URL:** endereços que você não escreveu e que não vieram de uma busca pedem autorização.
 - **Autorização:** é sempre digitada, nunca por voz, e vale "não" por padrão. Fechar apps, parar containers e apagar notas também pedem.
-- **Offline:** pesquisa, clima, Gemini e consulta de IP público ficam desligados. Só o teste de ping, se você pedir, sai da máquina.
+- **Offline:** pesquisa, mapas, clima, Gemini e consulta de IP público ficam desligados. Só o teste de ping, se você pedir, sai da máquina.
 - **Auditoria:** `~/.voice_assistant/audit.log`.

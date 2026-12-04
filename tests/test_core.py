@@ -659,6 +659,116 @@ class GeminiTest(AgentTest):
         self.assertEqual(self.model.requests, [])
 
 
+class MapsTest(unittest.TestCase):
+    def setUp(self):
+        from skills.maps import location, skill
+        self.location, self.skill = location, skill
+        self.here = location.Place("Praça A, Santos", -23.96, -46.33)
+        self.store = {}
+        for target in (
+            patch.object(location.settings, "load", side_effect=lambda: dict(self.store)),
+            patch.object(location.settings, "save", side_effect=lambda **changes: self.store.update(changes)),
+            patch.object(location, "_detected", None),
+        ):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def route(self, query):
+        with patch.object(registry, "execute", return_value="ok") as execute:
+            if handle_deterministic_command(query) is None:
+                return None
+        return execute.call_args.args[0], {k: v for k, v in execute.call_args.kwargs.items() if v}
+
+    def test_spoken_requests(self):
+        for query, expected in {
+            "onde estou?": {"action": "where"},
+            "o que tem por perto?": {"action": "nearby"},
+            "pesquise farmácias perto de mim no maps": {"action": "nearby", "query": "farmácias"},
+            "restaurantes perto da Avenida Paulista": {"action": "nearby", "query": "restaurantes", "near": "Avenida Paulista"},
+            "distância entre Santos e Campinas": {"action": "route", "origin": "Santos", "destination": "Campinas", "mode": "carro"},
+            "como eu vou a pé para o Museu do Ipiranga": {"action": "route", "destination": "Museu do Ipiranga", "mode": "pe"},
+            "abra a rota para Guarujá no maps": {"action": "open", "destination": "Guarujá"},
+        }.items():
+            self.assertEqual(self.route(query), ("maps", expected), query)
+
+    def test_similar_phrases_are_not_map_requests(self):
+        for query in (
+            "qual a distância da Terra até a Lua?", "onde fica o arquivo de log?", "como chegar ao resultado dessa conta?",
+            "qual o número primo mais próximo de 10?", "o relatório está próximo do fim", "quanto tempo para assar um bolo",
+        ):
+            self.assertIsNone(self.route(query), query)
+
+    def test_nothing_is_sent_without_permission(self):
+        with patch.object(self.location, "confirm_user_action", return_value=False), \
+             patch.object(self.location.requests, "post") as post, patch.object(self.location, "nearby_networks") as scan:
+            answer = self.skill.MapsSkill().execute(action="where")
+        self.assertIn("/local", answer)
+        post.assert_not_called()
+        scan.assert_not_called()
+
+    def test_permission_is_asked_once_and_can_be_withdrawn(self):
+        response = MagicMock(json=lambda: {"location": {"lat": -23.9, "lng": -46.3}, "accuracy": 80})
+        with patch.object(self.location, "confirm_user_action", return_value=True) as ask, \
+             patch.object(self.location.requests, "post", return_value=response), \
+             patch.object(self.location, "nearby_networks", return_value=[]):
+            self.assertTrue(self.location.detect().precise)
+            self.location.detect()
+            self.assertEqual(ask.call_count, 1)
+            self.location.forget()
+            self.location.detect()
+            self.assertEqual(ask.call_count, 2)
+
+    def test_network_scan_drops_names_and_mobile_hotspots(self):
+        output = (
+            "00\\:11\\:22\\:33\\:44\\:55:80:Casa\\: 5G\n"
+            "02\\:11\\:22\\:33\\:44\\:55:90:Celular\n"
+            "00\\:11\\:22\\:33\\:44\\:66:40:vizinho_nomap\n"
+        )
+        with patch.object(self.location.shutil, "which", return_value="nmcli"), \
+             patch.object(self.location.subprocess, "run", return_value=MagicMock(stdout=output)):
+            self.assertEqual(self.location.nearby_networks(), [{"macAddress": "00:11:22:33:44:55", "signalStrength": -60}])
+
+    def test_approximate_position_is_not_used_for_nearby_search(self):
+        with patch.object(self.location, "known_place", return_value=self.here._replace(accuracy=25_000)), \
+             patch.object(self.skill, "_nominatim") as search:
+            self.assertIn("25 km", self.skill.MapsSkill().execute(action="nearby", query="farmácia"))
+        search.assert_not_called()
+
+    def test_nearby_is_sorted_by_distance_and_widens_when_needed(self):
+        def item(name, offset):
+            return {"name": name, "lat": str(self.here.lat + offset), "lon": str(self.here.lon), "extratags": {"opening_hours": "24/7"}}
+
+        far = [item("Longe", 0.015), item("Perto", 0.003)]
+        self.location.save_place(self.here)
+        with patch.object(self.skill, "_nominatim", side_effect=[far[1:], far, far]) as search:
+            answer = self.skill.MapsSkill().execute(action="nearby", query="farmácias")
+        self.assertEqual(search.call_args.kwargs["q"], "[amenity=pharmacy]")
+        self.assertLess(answer.index("Perto"), answer.index("Longe"))
+        self.assertIn("330 m · 24 horas", answer)
+
+    def test_service_failure_and_offline(self):
+        import requests
+        self.location.save_place(self.here)
+        with patch.object(self.skill, "_nominatim", side_effect=requests.exceptions.Timeout()):
+            self.assertTrue(registry.execute("maps", action="find", query="MASP").startswith("Erro"))
+        with patch.object(config, "OFFLINE_MODE", True):
+            self.assertIn("OFFLINE", registry.execute("maps", action="where"))
+
+    def test_local_command(self):
+        from ui import commands
+        with patch.object(commands, "notice") as notice, patch.object(registry.get("maps"), "geocode", return_value=self.here):
+            commands.handle_command("/local Praça A, Santos")
+            self.assertEqual(self.location.saved_place(), self.here)
+            commands.handle_command("/local apagar")
+            self.assertIsNone(self.location.saved_place())
+        self.assertEqual(notice.call_count, 2)
+
+    def test_formats(self):
+        self.assertEqual([self.skill.format_distance(km) for km in (0.004, 0.35, 1, 8.14, 172.3)], ["10 m", "350 m", "1 km", "8,1 km", "172 km"])
+        self.assertEqual([self.skill.format_duration(s) for s in (20, 960, 3600, 8340)], ["1 min", "16 min", "1 h", "2 h 19 min"])
+        self.assertEqual(self.skill.format_hours("Mo-Sa 08:00-20:00; Su off"), "seg-sáb 08:00-20:00; dom fechado")
+
+
 class NameTest(unittest.TestCase):
     def test_new_name_is_validated_and_used(self):
         with patch.object(config, "ASSISTANT_NAME", "Jarvis"), patch.object(config.settings, "save") as save:
