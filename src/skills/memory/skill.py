@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 from typing import Any
 from skills.base import Skill
+from skills.guardrails import confirm_user_action
 from config.paths import NOTES_FILE
 
 
@@ -17,6 +18,8 @@ class MemorySkill(Skill):
     """
     Gerenciador de anotações persistentes no sistema de arquivos do usuário.
     """
+
+    direct_actions = frozenset({"*"})
 
     @property
     def name(self) -> str:
@@ -93,6 +96,8 @@ class MemorySkill(Skill):
 
         elif action == "clear":
             if NOTES_FILE.exists():
+                if not confirm_user_action("memory:clear", "Apagar todas as suas anotações e lembretes"):
+                    return "🛡️ Autorização Negada: suas anotações foram mantidas."
                 NOTES_FILE.unlink()
             return "Todas as anotações foram removidas com sucesso."
 

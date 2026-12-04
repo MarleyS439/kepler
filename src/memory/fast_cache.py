@@ -1,13 +1,12 @@
 """
 Módulo de Cache Efêmero em Memória RAM com TTL (Time-To-Live).
 
-Armazena em memória volátil respostas de consultas recentes e idênticas (ou quase idênticas),
-permitindo retorno instantâneo em 0ms sem necessidade de acionar novamente o modelo LLM ou ferramentas,
-economizando 100% de CPU para perguntas repetidas ou reafirmações imediatas.
+Guarda por alguns minutos respostas de consultas idênticas que dependeram só de ferramentas de
+leitura (pesquisa, clima, base de estudo), evitando repetir a busca e a geração do modelo.
 """
 
 import time
-from typing import Dict, Optional, Tuple
+from typing import Dict, Iterable, Optional, Tuple
 from actions.intent_router import normalize_input
 
 
@@ -16,17 +15,28 @@ class FastTTLCache:
     Cache volátil em RAM para consultas imediatas com controle de expiração por TTL.
     """
 
-    DEFAULT_TTL: float = 45.0  # 45 segundos de validade
+    DEFAULT_TTL: float = 300.0
 
-    # Padrões que NÃO devem ser cacheados (ações com efeito colateral no sistema)
+    # Só é seguro repetir uma resposta quando ela veio de consultas sem efeito colateral e cujo
+    # dado não muda em minutos. Timers, notas, prints ou telemetria precisam executar de novo.
+    CACHEABLE_TOOLS = frozenset({"weather", "browser", "knowledge", "gemini"})
+
+    # Ações dessas mesmas ferramentas que agem no computador
     NON_CACHEABLE_TERMS = {
-        "abra", "abrir", "feche", "fechar", "crie", "criar", "grave", "gravar",
-        "salve", "salvar", "escreva", "escrever", "mate", "matar", "volume", "ajuste"
+        "abra", "abre", "abrir", "feche", "fechar", "crie", "criar", "grave", "gravar",
+        "salve", "salvar", "escreva", "escrever", "mate", "matar", "volume", "ajuste",
+        "estude", "estudar", "aprenda", "limpe", "apague",
     }
 
     def __init__(self, ttl: float = DEFAULT_TTL) -> None:
         self.ttl = ttl
         self._store: Dict[str, Tuple[float, str]] = {}
+
+    def store_if_safe(self, query: str, response: str, tools_used: Iterable[str]) -> None:
+        """Armazena apenas respostas baseadas exclusivamente em ferramentas de consulta."""
+        used = set(tools_used)
+        if used and used <= self.CACHEABLE_TOOLS:
+            self.set(query, response)
 
     def get(self, query: str) -> Optional[str]:
         """

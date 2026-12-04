@@ -8,6 +8,7 @@ com blocklist de comandos destrutivos (sudo, rm -rf, mkfs, dd, fork bombs, etc.)
 
 import os
 import re
+import shlex
 import subprocess
 from datetime import datetime
 from typing import Any, List, Optional, Tuple
@@ -20,6 +21,8 @@ class TerminalSkill(Skill):
     """
     Controlador de telemetria do sistema operacional e execução segura de comandos de terminal.
     """
+
+    direct_actions = frozenset({"volume", "datetime"})
 
     # Lista de padrões e comandos de alto risco bloqueados por segurança (nunca permitidos)
     DANGEROUS_PATTERNS: List[str] = [
@@ -39,6 +42,25 @@ class TerminalSkill(Skill):
         r"\bchmod\s+(-R\s+)?(777|000)\s+(?:/|~|\$HOME|\.)",
         r"\bchown\s+-R\s+.*(?:/|~|\$HOME|\.)",
     ]
+
+    # Comandos que apenas leem informação e podem rodar sem perguntar. Todo o resto pede autorização:
+    # o comando é escrito pelo modelo, que pode errar ou ser induzido pelo conteúdo de uma página.
+    READ_ONLY_COMMANDS = frozenset({
+        "ls", "pwd", "whoami", "id", "groups", "uname", "uptime", "date", "cal", "df", "du", "free", "ps",
+        "lsblk", "lscpu", "lsusb", "lspci", "lsmod", "sensors", "which", "whereis", "wc", "head", "tail",
+        "cat", "grep", "cut", "stat", "file", "echo", "printenv", "nproc", "ss", "fastfetch", "neofetch",
+    })
+    READ_ONLY_SUBCOMMANDS = {
+        "systemctl": {"status", "is-active", "is-enabled", "list-units", "list-timers"},
+        "git": {"status", "log", "diff", "show"},
+        "docker": {"ps", "images", "stats", "logs"},
+        "pacman": {"-Q", "-Qe", "-Qi", "-Qs", "-Qu", "-Qdt", "-Ss", "-Si"},
+        "ip": {"a", "addr", "route", "-br"},
+    }
+    SENSITIVE_RE = re.compile(
+        r"\.(ssh|gnupg|env|aws|kube|netrc|pgpass|key|pem)\b|shadow|credential|secret|senha|password|token|keyring|kwallet|id_(rsa|ed25519|ecdsa)",
+        re.IGNORECASE,
+    )
 
     # Padrões potencialmente destrutivos que exigem autorização explícita do usuário [s/N]
     CONFIRM_PATTERNS: List[str] = [
@@ -101,7 +123,7 @@ class TerminalSkill(Skill):
                 },
                 "volume_param": {
                     "type": "string",
-                    "description": "Parâmetro de volume (ex: '+5%', '-5%', 'toggle', '50%').",
+                    "description": "Parâmetro de volume (ex: '+10%', '-10%', '50%', 'mute', 'unmute').",
                 },
                 "command": {
                     "type": "string",
@@ -236,26 +258,7 @@ class TerminalSkill(Skill):
             return res
 
         elif action == "volume":
-            param = kwargs.get("volume_param")
-            if param:
-                try:
-                    subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", param], check=True)
-                    return f"Volume ajustado com: {param}."
-                except Exception:
-                    pass
-                try:
-                    subprocess.run(["amixer", "-D", "pulse", "sset", "Master", param], check=True)
-                    return f"Volume ajustado para: {param}."
-                except Exception as e:
-                    return f"Não foi possível ajustar o volume: {e}"
-            else:
-                try:
-                    out = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True)
-                    if out.returncode == 0:
-                        return f"Status do volume: {out.stdout.strip()}."
-                except Exception:
-                    pass
-                return "Volume atual não pôde ser determinado."
+            return self._volume(str(kwargs.get("volume_param") or ""))
 
         elif action == "exec":
             cmd = kwargs.get("command", "")
@@ -310,12 +313,54 @@ class TerminalSkill(Skill):
 
     def _requires_confirmation(self, cmd: str) -> bool:
         """
-        Verifica se o comando realiza exclusão/modificação destrutiva e exige autorização explícita.
+        Exige autorização para tudo que não for comprovadamente uma consulta inofensiva.
         """
-        for pattern in self.CONFIRM_PATTERNS:
-            if re.search(pattern, cmd, re.IGNORECASE):
-                return True
-        return False
+        if any(re.search(pattern, cmd, re.IGNORECASE) for pattern in self.CONFIRM_PATTERNS):
+            return True
+        return not self._is_read_only(cmd)
+
+    def _is_read_only(self, cmd: str) -> bool:
+        """Aceita apenas comandos de leitura (ou pipes entre eles), sem redirecionar nem encadear."""
+        if re.search(r"[;&<>`\n]|\$\(|\|\|", cmd) or self.SENSITIVE_RE.search(cmd):
+            return False
+        for segment in cmd.split("|"):
+            try:
+                parts = shlex.split(segment)
+            except ValueError:
+                return False
+            if not parts:
+                return False
+            if parts[0] in self.READ_ONLY_COMMANDS:
+                continue
+            if len(parts) < 2 or parts[1] not in self.READ_ONLY_SUBCOMMANDS.get(parts[0], ()):
+                return False
+            if any(arg.startswith("--output") for arg in parts):
+                return False
+        return True
+
+    def _volume(self, param: str) -> str:
+        """Ajusta ou consulta o volume pelo WirePlumber: '+10%', '-10%', '50%', 'mute', 'unmute' ou 'toggle'."""
+        sink = "@DEFAULT_AUDIO_SINK@"
+        param = param.strip().lower().replace(" ", "")
+        mute = {"mute": "1", "unmute": "0", "toggle": "toggle"}.get(param)
+        level = re.fullmatch(r"([+-]?)(\d{1,3})%?([+-]?)", param)
+        try:
+            if mute:
+                subprocess.run(["wpctl", "set-mute", sink, mute], check=True, capture_output=True, timeout=3)
+            elif level:
+                # O wpctl espera o sinal no fim ('10%+'); no início ele seria lido como opção
+                value = f"{min(100, int(level[2]))}%{level[1] or level[3]}"
+                subprocess.run(["wpctl", "set-mute", sink, "0"], capture_output=True, timeout=3)
+                subprocess.run(["wpctl", "set-volume", "-l", "1.0", sink, value], check=True, capture_output=True, timeout=3)
+            elif param:
+                return f"Erro: volume '{param}' inválido. Use '50%', '+10%', '-10%', 'mute' ou 'unmute'."
+            out = subprocess.run(["wpctl", "get-volume", sink], check=True, capture_output=True, text=True, timeout=3).stdout
+        except (OSError, subprocess.SubprocessError) as e:
+            return f"Erro: não foi possível acessar o volume ({e})."
+
+        current = re.search(r"(\d+\.\d+)", out)
+        percent = round(float(current[1]) * 100) if current else 0
+        return f"Som no mudo (volume em {percent}%)." if "MUTED" in out else f"Volume em {percent}%."
 
     def _confirm_destructive_command(self, cmd: str) -> bool:
         """

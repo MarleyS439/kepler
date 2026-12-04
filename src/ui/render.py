@@ -1,0 +1,293 @@
+"""
+Componentes visuais do terminal: indicador de atividade, resposta em streaming, onda de voz e banner.
+"""
+
+import re
+import sys
+import threading
+import time
+from typing import Any, Dict, Iterable, List, Optional
+
+from rich.cells import cell_len
+from rich.table import Table
+from rich.text import Text
+
+from config import config
+from ui import theme
+from ui.theme import console
+
+_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+_BARS = " ▁▂▃▄▅▆▇"
+_MAX_WIDTH = 100
+_GUTTER = "  "
+
+
+def bars(levels: Iterable[int]) -> str:
+    """Converte níveis de 0 a 7 em barras verticais."""
+    return "".join(_BARS[max(0, min(7, level))] for level in levels)
+
+
+def status_line(text: Text) -> None:
+    """Redesenha uma linha de estado no lugar, sem rolar a tela."""
+    if console.is_terminal:
+        text.truncate(max(10, console.width - 1), overflow="ellipsis")
+        console.file.write("\r\033[2K")
+        console.print(text, end="")
+        console.file.flush()
+
+
+def clear_line() -> None:
+    """Apaga a linha de estado."""
+    if console.is_terminal:
+        console.file.write("\r\033[2K")
+        console.file.flush()
+
+
+class Activity:
+    """Indicador animado com o tempo decorrido, enquanto o modelo ou uma ferramenta trabalha."""
+
+    def __init__(self) -> None:
+        self._label = ""
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self, label: str) -> None:
+        """Mostra o indicador, substituindo o anterior."""
+        self.stop()
+        if not console.is_terminal:
+            return
+        self._label = label
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._animate, args=(self._stop,), daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Remove o indicador. Precisa ser chamado antes de qualquer outra escrita ou pergunta na tela."""
+        if self._thread:
+            self._stop.set()
+            self._thread.join()
+            self._thread = None
+            clear_line()
+
+    def _animate(self, stop: threading.Event) -> None:
+        started = time.monotonic()
+        frame = 0
+        while not stop.is_set():
+            elapsed = time.monotonic() - started
+            line = Text(_GUTTER)
+            line.append(_FRAMES[frame % len(_FRAMES)], "accent")
+            line.append(f" {self._label}… ", "dim2")
+            if elapsed >= 1:
+                line.append(f"{elapsed:.0f}s", "dim2")
+            if elapsed >= 12:
+                line.append("  carregando o modelo na RAM, só na primeira vez", "dim2")
+            elif elapsed >= 3:
+                line.append("  Ctrl+C cancela", "dim2")
+            status_line(line)
+            frame += 1
+            stop.wait(0.1)
+
+
+activity = Activity()
+
+
+class StreamRenderer:
+    """
+    Escreve a resposta conforme ela chega, com quebra por palavra e Markdown básico
+    (negrito, código, títulos e listas), sem redesenhar o que já está na tela.
+    """
+
+    def __init__(self) -> None:
+        self._word = ""
+        self._column = 0
+        self._line_start = True
+        self._indent = 0
+        self._bold = False
+        self._code = False
+        self._heading = False
+        self._fence = False
+        self._pending_space = False
+        self._width = min(_MAX_WIDTH, max(20, console.width - len(_GUTTER) - 1))
+
+    def feed(self, delta: str) -> None:
+        """Recebe um fragmento; palavras são escritas quando se completam."""
+        for char in delta:
+            if self._fence or (self._line_start and self._word.startswith("```")):
+                # Dentro de código (ou na linha que o abre) a unidade é a linha inteira
+                if char == "\n":
+                    self._code_line(self._word)
+                    self._word = ""
+                else:
+                    self._word += char
+            elif char == "\n":
+                self._flush_word()
+                self._newline()
+            elif char in " \t":
+                if self._word:
+                    self._flush_word()
+                    self._pending_space = True
+                elif self._line_start:
+                    self._indent = min(8, self._indent + 1)
+            else:
+                self._word += char
+        console.file.flush()
+
+    def close(self) -> None:
+        """Escreve o que restou e termina a linha."""
+        if self._word:
+            if self._fence or self._word.startswith("```"):
+                self._code_line(self._word)
+            else:
+                self._flush_word()
+        self._word = ""
+        if not self._line_start:
+            self._newline()
+
+    def _write(self, text: str, style: str = "") -> None:
+        console.print(Text(text, style), end="", soft_wrap=True)
+
+    def _newline(self) -> None:
+        console.file.write("\n")
+        self._column = 0
+        self._indent = 0
+        self._line_start = True
+        self._heading = False
+        self._pending_space = False
+
+    def _code_line(self, line: str) -> None:
+        if line.lstrip().startswith("```"):
+            self._fence = not self._fence
+            language = line.strip().strip("`") if self._fence else ""
+            self._write(f"{_GUTTER}{'╭' if self._fence else '╰'}─ {language}".rstrip(), "dim2")
+        else:
+            self._write(f"{_GUTTER}│ ", "dim2")
+            self._write(line, "code")
+        self._line_start = True
+        console.file.write("\n")
+
+    def _flush_word(self) -> None:
+        word, self._word = self._word, ""
+        if not word:
+            return
+        if self._line_start:
+            self._write(_GUTTER + " " * self._indent)
+            self._column = self._indent
+            self._line_start = False
+            if re.fullmatch(r"#{1,6}", word):
+                self._heading = True
+                return
+            if word in ("-", "*", "•"):
+                self._write("• ", "accent")
+                self._column += 2
+                self._indent += 2
+                return
+            if re.fullmatch(r"\d{1,2}[.)]", word):
+                self._write(word + " ", "accent")
+                self._column += len(word) + 1
+                self._indent += len(word) + 1
+                return
+
+        width = cell_len(re.sub(r"\*\*|`", "", word))
+        space = 1 if self._pending_space and self._column > self._indent else 0
+        if self._column + space + width > self._width and self._column > self._indent:
+            console.file.write("\n")
+            self._write(_GUTTER + " " * self._indent)
+            self._column = self._indent
+            space = 0
+        if space:
+            self._write(" ")
+        self._pending_space = False
+        for part in re.split(r"(\*\*|`)", word):
+            if part == "**" and not self._code:
+                self._bold = not self._bold
+            elif part == "`":
+                self._code = not self._code
+            elif part:
+                style = "code" if self._code else "heading" if self._heading else "strong" if self._bold else ""
+                self._write(part, style)
+        self._column += space + width
+
+
+def assistant_header(note: str = "") -> None:
+    """Cabeçalho da resposta."""
+    line = Text("\n")
+    line.append("✦ Jarvis", "heading")
+    if note:
+        line.append(f"  ⚡ {note}", "second")
+    console.print(line)
+
+
+def footer(parts: List[str]) -> None:
+    """Rodapé discreto com as métricas da resposta."""
+    if parts:
+        console.print(Text(_GUTTER + " · ".join(parts), "dim2"))
+
+
+def describe_args(args: Dict[str, Any], limit: int = 70) -> str:
+    """Resume os argumentos de uma ferramenta em uma linha."""
+    text = " · ".join(" ".join(str(v).split()) for v in args.values() if v not in (None, ""))
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def tool_line(name: str, args: Dict[str, Any], result: str, seconds: float) -> None:
+    """Linha que registra uma ferramenta executada e o início do resultado."""
+    failed = result.startswith(("Erro", "🛡️", "Falha"))
+    line = Text(_GUTTER)
+    line.append("✗ " if failed else "✓ ", "error" if failed else "ok")
+    line.append(name, "accent")
+    detail = describe_args(args)
+    if detail:
+        line.append(f" {detail}", "dim2")
+    line.append(f"  {seconds:.1f}s", "dim2")
+    line.truncate(max(20, console.width - 1), overflow="ellipsis")
+    console.print(line)
+    if failed:
+        console.print(Text(f"{_GUTTER}  {result.splitlines()[0][:200]}", "dim2"))
+
+
+def user_line(text: str) -> None:
+    """Mostra o que foi entendido da fala do usuário."""
+    line = Text("\n")
+    line.append("❯ ", "accent")
+    line.append(text)
+    console.print(line)
+
+
+def notice(message: str, style: str = "ok", icon: str = "✓") -> None:
+    """Mensagem curta do sistema."""
+    line = Text(_GUTTER)
+    line.append(f"{icon} ", style)
+    line.append(message)
+    console.print(line)
+
+
+def mode_name() -> str:
+    """Nome da modalidade ativa."""
+    if not config.SPEAK_ENABLED:
+        return "texto"
+    return "voz" if config.LISTEN_ENABLED else "híbrido"
+
+
+def banner() -> None:
+    """Abertura compacta: estado atual e os atalhos que importam."""
+    p = theme.palette()
+    art = ["  ╭───────╮", "  │ ◜ ◉ ◝ │", "  ╰───────╯"]
+    hints = {
+        "texto": "Digite sua mensagem. Tab completa comandos, caminhos e sugestões.",
+        "híbrido": "Digite e ouça a resposta. Enter interrompe a fala.",
+        "voz": "Pode falar. Enter conclui a fala; / + Enter abre os comandos.",
+    }
+    state = [
+        mode_name(),
+        config.OLLAMA_MODEL,
+        "offline" if config.OFFLINE_MODE else "online",
+        *(["wake word 'Jarvis'"] if config.WAKEWORD_ENABLED else []),
+    ]
+    grid = Table.grid(padding=(0, 3))
+    grid.add_row(Text(art[0], p.accent), Text("J A R V I S", f"bold {p.accent}"))
+    grid.add_row(Text(art[1], p.accent), Text(" · ".join(state), p.dim))
+    grid.add_row(Text(art[2], p.accent), Text(hints[mode_name()]))
+    console.print()
+    console.print(grid)
+    if not sys.stdin.isatty():
+        console.print()

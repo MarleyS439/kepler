@@ -11,6 +11,7 @@ import socket
 import subprocess
 from typing import Any, Optional
 import requests
+from config import config
 from skills.base import Skill
 
 
@@ -112,12 +113,13 @@ class NetworkSkill(Skill):
 
         # Obtém IP público com timeout curto
         public_ip = "Offline / Indisponível"
-        try:
-            r = requests.get("https://api.ipify.org?format=text", timeout=2.5)
-            if r.status_code == 200 and r.text.strip():
-                public_ip = r.text.strip()
-        except Exception:
-            pass
+        if not config.OFFLINE_MODE:
+            try:
+                r = requests.get("https://api.ipify.org?format=text", timeout=2.5)
+                if r.status_code == 200 and r.text.strip():
+                    public_ip = r.text.strip()
+            except Exception:
+                pass
 
         report = [
             "🌐 Diagnóstico de Rede:",

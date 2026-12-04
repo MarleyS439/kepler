@@ -13,6 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
+from config import config
 from skills.base import Skill
 from config.paths import SCRATCH_DIR
 
@@ -371,7 +372,7 @@ class VisionSkill(Skill):
                 "stream": False,
                 "keep_alive": 0,
             }
-            resp = requests.post("http://localhost:11434/api/chat", json=chat_payload, timeout=60)
+            resp = requests.post(config.OLLAMA_URL, json=chat_payload, timeout=60)
             if resp.status_code == 200:
                 answer = resp.json().get("message", {}).get("content", "").strip()
                 if answer:
@@ -395,7 +396,7 @@ class VisionSkill(Skill):
         """
         try:
             import requests
-            res = requests.get("http://localhost:11434/api/tags", timeout=3)
+            res = requests.get(f"{config.OLLAMA_BASE}/api/tags", timeout=3)
             if res.status_code == 200:
                 models = [m.get("name", "") for m in res.json().get("models", [])]
                 for vlm in ["moondream", "moondream:latest", "llava", "llava:latest", "llava-phi3", "minicpm-v"]:

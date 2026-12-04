@@ -6,13 +6,21 @@ desta classe, implementando nome, descrição, schema JSON e método execute.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict
+from typing import Any, Dict, FrozenSet
 
 
 class Skill(ABC):
     """
     Classe base para criação de ferramentas executáveis pelo assistente local.
     """
+
+    # Ações cujo retorno já é a resposta final para o usuário. O agente as exibe sem pedir ao
+    # modelo que reescreva o texto, economizando uma geração inteira. "*" vale para todas.
+    direct_actions: FrozenSet[str] = frozenset()
+
+    def is_direct(self, action: str) -> bool:
+        """Indica se o resultado da ação pode ser entregue ao usuário sem nova síntese."""
+        return "*" in self.direct_actions or action in self.direct_actions
 
     @property
     @abstractmethod

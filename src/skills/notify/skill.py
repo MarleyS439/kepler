@@ -16,6 +16,8 @@ class NotifySkill(Skill):
     Controlador de notificações visuais na área de trabalho.
     """
 
+    direct_actions = frozenset({"*"})
+
     @property
     def name(self) -> str:
         """

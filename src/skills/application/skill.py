@@ -8,6 +8,7 @@ encerre instâncias em execução e liste janelas/processos de usuários ativos.
 import os
 import subprocess
 from typing import Any, Dict, Set
+from skills.application.desktop_entries import find_app
 from skills.base import Skill
 from skills.guardrails import audit_log, confirm_user_action
 
@@ -16,6 +17,8 @@ class ApplicationsSkill(Skill):
     """
     Controlador de ciclo de vida de aplicativos desktop locais.
     """
+
+    direct_actions = frozenset({"*"})
 
     @property
     def name(self) -> str:
@@ -101,15 +104,19 @@ class ApplicationsSkill(Skill):
         if action == "open":
             if not app_name:
                 return "Informe o nome do aplicativo que deseja abrir."
-            binary = self.APP_MAP.get(app_name.lower().strip(), app_name.lower().strip())
+            wanted = app_name.lower().strip()
+            app = find_app(self.APP_MAP.get(wanted, wanted)) or find_app(wanted)
+            if not app:
+                return f"Não encontrei o aplicativo '{app_name}' entre os programas instalados."
+            binary = app.name
             try:
                 subprocess.Popen(
-                    [binary],
+                    app.command,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     start_new_session=True,
                 )
-                return f"Aplicativo '{binary}' iniciado com sucesso."
+                return f"Abrindo {binary}."
             except FileNotFoundError:
                 return f"Não foi possível encontrar o aplicativo '{binary}'. Verifique se está instalado."
             except Exception as e:

@@ -44,23 +44,47 @@ Assistente de inteligência artificial executado 100% localmente no terminal Lin
 
 ---
 
-## 🔀 Comandos e Alternância em Tempo Real
-
-Durante a conversa, você pode digitar ou falar diretamente:
-* `/wake on` -> Ativa a escuta sentinela por palavra de ativação ("Jarvis").
-* `/wake off` -> Pausa/desativa o Wake Word imediatamente para não ativar sem necessidade.
-* `/texto` -> Silencia a voz e passa a responder apenas em texto.
-* `/voz` -> Reativa o microfone e as respostas faladas com CAVA.
-* `/hibrido` -> Digita pelo teclado e escuta a resposta falada.
-* `/offline` -> Desativa conexões de rede em tempo real.
-* `/online` -> Reativa ferramentas de internet (pesquisa e clima).
-* `/compact` -> Compacta o histórico resumindo fatos essenciais e liberando até 80% dos tokens.
-* `/limpar` -> Zera o histórico e o contexto da conversa.
-* `/ajuda` -> Exibe a lista completa de comandos e skills disponíveis.
+### 3. Uma pergunta direto do shell
+```bash
+./run.sh "quanto é 15% de 80"
+./run.sh -y "como está o tempo em Curitiba?"   # com resposta falada
+```
 
 ---
 
-## 🛠️ Catálogo de Habilidades (17 Skills)
+## ⌨️ Comandos, Tab e Atalhos
+
+Digite `/` para abrir o menu de comandos. `/ajuda` mostra a lista completa.
+
+| Comando | O que faz |
+| :--- | :--- |
+| `/texto` `/hibrido` `/voz` | Muda a modalidade |
+| `/wake on\|off` | Espera a palavra "Jarvis" antes de ouvir |
+| `/online` `/offline` | Libera ou bloqueia ferramentas de internet (a conversa é mantida) |
+| `/modelo [nome]` | Lista ou troca o modelo. A escolha fica salva |
+| `/tema [nome]` | `jarvis`, `ambar`, `matrix`, `dracula`, `nord` ou `claro`. A escolha fica salva |
+| `/copiar` | Copia a última resposta |
+| `/salvar [arquivo]` | Salva a conversa em Markdown (padrão: `~/.voice_assistant/conversas/`) |
+| `/doc [limpar]` | Mostra ou fecha o documento ativo |
+| `/status` | CPU, RAM, disco, contexto usado, modelo e Ollama |
+| `/skills` | O que o Jarvis sabe fazer |
+| `/compact` `/limpar` | Resume ou zera a conversa |
+
+| Tecla | O que faz |
+| :--- | :--- |
+| `Tab` | Completa comandos, modelos, temas, caminhos (`~/` ou `@`) e frases prontas |
+| `→` | Aceita a sugestão em cinza, tirada do seu histórico |
+| `↑` `↓` `Ctrl+R` | Navega e busca no histórico, que persiste entre sessões |
+| `Shift+Tab` | Alterna entre texto e híbrido |
+| `Alt+Enter` | Quebra de linha |
+| `Ctrl+C` | Cancela só a resposta em andamento; na linha vazia, encerra |
+| `Enter` | Durante a fala, interrompe a voz |
+
+No modo voz, `/` + `Enter` abre o mesmo menu.
+
+---
+
+## 🛠️ Catálogo de Habilidades (18 Skills)
 
 | Skill | Escopo | Descrição | Exemplo de Comando |
 | :--- | :---: | :--- | :--- |
@@ -74,13 +98,14 @@ Durante a conversa, você pode digitar ou falar diretamente:
 | **`network`** | 🔒 Local | Diagnóstico de rede, IP local e público, latência via ping e status da conexão Wi-Fi via `nmcli` | *"Qual é o meu IP?"*, *"Como está a latência do ping?"*, *"Qual rede Wi-Fi estou conectado?"* |
 | **`clipboard`**| 🔒 Local | Manipulação nativa da área de transferência Wayland (`wl-copy`/`wl-paste`) | *"Copie a resposta para o clipboard"*, *"O que está copiado na minha área de transferência?"* |
 | **`notify`** | 🔒 Local | Envio de notificações visuais no desktop Linux via `notify-send` | *"Me avise na tela quando o script terminar"* |
+| **`media`** | 🔒 Local | Controla música e vídeo de qualquer player (Spotify, Firefox, VLC...) via MPRIS | *"Pausa a música"*, *"O que está tocando?"* |
 | **`filesystem`**| 🔒 Local | Leitura, escrita e inventário recursivo de arquivos com travas rígidas de segurança no diretório do usuário | *"Crie um script python em ~/Downloads"*, *"Liste a pasta Documentos"* |
 | **`terminal`** | 🔒 Local | Diagnóstico de hardware, uso de CPU e RAM, status de serviços systemd (`systemctl status ollama`), volume e data/hora | *"Qual o status da memória RAM?"*, *"Aumente o volume para 80%"* |
 | **`application`**| 🔒 Local | Abertura, fechamento e listagem de aplicativos instalados no sistema | *"Abra o Kate"*, *"Feche o Firefox"* |
 | **`memory`** | 🔒 Local | Armazenamento e consulta de lembretes e notas mentais pessoais | *"Lembre-me de enviar o relatório às 17h"*, *"Quais são minhas notas?"* |
 | **`knowledge`**| 🔒 Local | Base de conhecimento local (**RAG**) com indexação léxica e BM25 puro em Python (Zero VRAM) para matérias e apostilas | *"Estude o diretório ~/estudos"*, *"O que os materiais dizem sobre recursão?"* |
 | **`browser`** | 🌐 Web | Pesquisa na web via múltiplos provedores e extração de páginas via Chromium headless, com suporte a abertura de links pesquisados diretamente no navegador desktop | *"Pesquise sobre as novidades do Linux 6.12"*, *"Abra o primeiro resultado no navegador"* |
-| **`weather`** | 🌐 Web | Consulta de previsão meteorológica em tempo real | *"Como está o tempo em Curitiba hoje?"* |
+| **`weather`** | 🌐 Web | Clima atual e previsão para os próximos dias | *"Como está o tempo em Curitiba hoje?"* |
 
 ---
 
@@ -92,6 +117,9 @@ Todos os dados gerados, notas e arquivos de cache são centralizados e padroniza
 ~/.voice_assistant/
 ├── scratch/          # Rascunhos rápidos, caches efêmeros e active_document.json
 ├── screenshots/      # Capturas de tela (KDE Spectacle com suporte a multi-monitores)
+├── conversas/        # Conversas exportadas com /salvar
+├── settings.json     # Tema e modelo escolhidos
+├── input_history     # Histórico do que foi digitado (somente você pode ler)
 ├── notes.txt         # Lembretes e notas rápidas do usuário
 ├── knowledge.json    # Base vetorial/léxica RAG de matérias e estudos
 └── gemini.key        # (Opcional) Chave da API do Google Gemini para consultas autônomas
@@ -101,10 +129,54 @@ A inicialização do assistente realiza a detecção e migração automática e 
 
 ---
 
-## ⚡ Engenharia de Otimização e Performance
+## 🧩 Arquitetura
 
-1. **Roteador Determinístico Instantâneo (Zero-LLM):** Responde comandos comuns como data, hora, volume do áudio e limpeza de terminal em **~0.01 ms** sem consultar o modelo LLM.
-2. **Fast-Cache Volátil em Memória:** Armazena respostas de consultas frequentes com TTL inteligente, respondendo em **~0.003 ms**.
-3. **Poda Léxica Contextual de Ferramentas:** Filtra o catálogo de schemas enviados ao Ollama reduzindo de 16 ferramentas para 1-2 específicas da intenção do usuário, economizando mais de 80% dos tokens de contexto e eliminando o viés de alucinação de ferramentas.
-4. **Gerenciador de Contexto Ativo (`ActiveDocumentManager`):** Quando um documento (PDF, planilha, código ou imagem) é lido, extrai fatos rápidos (nomes, datas, valores, RAs) em RAM e persiste no cache estruturado, respondendo perguntas de acompanhamento de forma cirúrgica.
-5. **Sanitização de Fala e Terminal Limpo:** O normalizador de texto converte pontuações, unidades e URLs em fonemas adequados para o sintetizador Piper, removendo marcadores Markdown (`**`) tanto na tela do terminal quanto no áudio gerado.
+```
+main.py                        # Argumentos e loop de conversa
+src/
+├── core/
+│   ├── agent.py               # Decide, executa ferramentas e transmite a resposta (não conhece terminal nem áudio)
+│   ├── llm.py                 # Único ponto de contato com o modelo de conversa no Ollama
+│   ├── tool_calls.py          # Protocolo de ferramentas em texto e filtro de saída
+│   └── settings.py            # Preferências persistentes
+├── actions/                   # Roteadores (instantâneo e de intenção), calculadora, wake word, fachada
+├── audio/                     # Microfone + Whisper e Piper em streaming
+├── ui/                        # Temas, prompt, Tab, comandos e renderização
+├── memory/                    # Histórico, documento ativo e cache
+└── skills/                    # Uma pasta por habilidade
+```
+
+Testes: `.venv/bin/python -m unittest discover -s tests`
+
+---
+
+## ⚡ Como ele fica rápido sem GPU
+
+1. **Parâmetros de carregamento fixos.** O Ollama recarrega o modelo do disco quando `num_ctx` ou `num_thread` mudam entre chamadas, o que custa dezenas de segundos. Por isso toda conversa passa por `core/llm.py`.
+2. **Respostas instantâneas.** Hora, volume, timers, notas, contas, apps, portas, Docker, clima e mídia são resolvidos sem o modelo. Os padrões precisam casar com a frase inteira: "que horas são?" é instantânea, "que horas são em Tóquio?" vai para o modelo.
+3. **Só as ferramentas necessárias.** Cada schema custa segundos de processamento. Perguntas conceituais não enviam nenhum.
+4. **Cache de prefixo.** O system prompt não muda entre turnos, e as ferramentas entram logo antes da pergunta, então o Ollama reaproveita a conversa já processada.
+5. **Streaming de ponta a ponta.** O texto aparece e a voz começa enquanto a resposta ainda é gerada.
+
+### Ferramentas em texto
+O campo `tools` da API não é usado. O template do `qwen2.5` no Ollama escreve a ferramenta sem rótulos, o modelo confunde nome com descrição e o servidor descarta a chamada em silêncio. `core/tool_calls.py` envia o schema em JSON, interpreta a resposta e corrige erros comuns.
+
+### Variáveis de ambiente
+
+| Variável | Padrão | Uso |
+| :--- | :--- | :--- |
+| `OLLAMA_URL` | `http://localhost:11434/api/chat` | Servidor Ollama |
+| `OLLAMA_MODEL` | última escolha ou `qwen2.5:3b-instruct` | Modelo |
+| `JARVIS_NUM_CTX` | `8192` | Janela de contexto. Reduza para `4096` se faltar RAM |
+| `JARVIS_NUM_THREAD` | núcleos físicos | Threads de inferência |
+| `WHISPER_MODEL_SIZE` | `base` | Modelo de transcrição |
+| `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
+
+---
+
+## 🛡️ Segurança
+
+- Comandos de shell só rodam sem perguntar se forem de leitura (`ls`, `ps`, `git status`...). Qualquer outro pede autorização, e os destrutivos são bloqueados.
+- Fechar apps, parar containers, sobrescrever arquivos e apagar notas também pedem autorização.
+- O conteúdo de páginas é entregue ao modelo como dado, e endereços da rede local são bloqueados na leitura de páginas.
+- No modo offline, pesquisa, clima, Gemini e consulta de IP público ficam desligados. Só o teste de ping, se você pedir, sai da máquina.

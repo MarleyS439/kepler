@@ -16,6 +16,8 @@ class ClipboardSkill(Skill):
     Controlador de leitura e escrita na área de transferência do desktop.
     """
 
+    direct_actions = frozenset({"write"})
+
     @property
     def name(self) -> str:
         """

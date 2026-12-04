@@ -1,152 +1,139 @@
 """
 Módulo de Gerenciamento de Memória e Histórico de Conversação.
 
-Controla a lista de mensagens ativas (HISTORY), fornece estimativa heurística de tokens,
-trunca mensagens antigas e executa compactação semântica (/compact) chamando o Ollama
-para sumarizar diálogos em tópicos e liberar a janela de contexto.
+Mantém a lista de mensagens da sessão (HISTORY) dentro da janela de contexto do modelo.
+O ajuste automático não usa o LLM: numa máquina sem GPU, resumir a conversa bloquearia o
+usuário por dezenas de segundos. O resumo semântico fica para o comando explícito /compact.
 """
 
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
+
 from config import config
 
-# Histórico global da sessão
-HISTORY: List[Dict[str, str]] = [
-    {
-        "role": "system",
-        "content": config.SYSTEM_PROMPT,
-    }
-]
+Message = Dict[str, Any]
+
+# Folga para a pergunta, os schemas de ferramentas e a resposta dentro de NUM_CTX.
+HISTORY_BUDGET: int = int(config.NUM_CTX * 0.6)
+OLD_TOOL_RESULT_CHARS = 400
+DIGEST_PREFIX = "[ASSUNTOS ANTERIORES DA CONVERSA]"
+
+# Histórico da sessão. O índice 0 é sempre o system prompt.
+HISTORY: List[Message] = [{"role": "system", "content": config.build_system_prompt(config.OFFLINE_MODE)}]
+
+
+def refresh_system_prompt() -> None:
+    """Atualiza o system prompt (data e modo offline) sem perder a conversa."""
+    HISTORY[0]["content"] = config.build_system_prompt(config.OFFLINE_MODE)
 
 
 def reset_history() -> None:
-    """
-    Restaura o histórico de mensagens para o estado inicial contendo apenas o System Prompt ativo.
-    """
-    global HISTORY
-    HISTORY.clear()
-    HISTORY.append({
-        "role": "system",
-        "content": config.SYSTEM_PROMPT,
-    })
+    """Descarta a conversa, mantendo apenas o system prompt ativo."""
+    del HISTORY[1:]
+    refresh_system_prompt()
+
+
+def estimate_tokens(text: str) -> int:
+    """Estimativa heurística para português: cerca de 3,5 caracteres por token."""
+    return int(len(text) / 3.5)
+
+
+def get_history_token_estimate() -> int:
+    """Soma estimada de tokens de todas as mensagens do histórico."""
+    return sum(estimate_tokens(msg.get("content") or "") for msg in HISTORY)
+
+
+def _turn_starts() -> List[int]:
+    """Índices das mensagens do usuário, que delimitam cada turno da conversa."""
+    return [i for i, msg in enumerate(HISTORY) if msg["role"] == "user"]
 
 
 def trim_history(max_messages: int = 10) -> None:
     """
-    Trunca mensagens intermediárias preservando o system prompt e as mensagens mais recentes.
-
-    Args:
-        max_messages: Número máximo de mensagens recentes a manter.
+    Mantém o system prompt e, no máximo, as mensagens mais recentes.
+    O corte respeita o início de um turno para não deixar resultado de ferramenta órfão.
     """
-    global HISTORY
-    if len(HISTORY) > max_messages + 1:
-        system_msg = HISTORY[0]
-        recent = HISTORY[-max_messages:]
-        HISTORY.clear()
-        HISTORY.append(system_msg)
-        HISTORY.extend(recent)
+    cut = len(HISTORY) - max_messages
+    if cut <= 1:
+        return
+    starts = _turn_starts()
+    if starts:
+        cut = next((i for i in starts if i >= cut), starts[-1])
+    del HISTORY[1:cut]
 
 
-def estimate_tokens(text: str) -> int:
+def fit_history() -> None:
     """
-    Realiza uma estimativa heurística de contagem de tokens (~4 caracteres por token).
-
-    Args:
-        text: Texto para estimar a quantidade de tokens.
-
-    Returns:
-        int: Quantidade estimada de tokens.
+    Mantém o histórico dentro do orçamento, do corte mais barato para o mais agressivo:
+    encurta resultados antigos de ferramentas e só então remove os turnos mais velhos,
+    deixando no lugar uma lista dos assuntos tratados.
     """
-    return len(text) // 4
+    if get_history_token_estimate() <= HISTORY_BUDGET:
+        return
 
+    starts = _turn_starts()
+    current_turn = starts[-1] if starts else len(HISTORY)
+    for msg in HISTORY[1:current_turn]:
+        if msg["role"] == "tool" and len(msg["content"]) > OLD_TOOL_RESULT_CHARS:
+            msg["content"] = msg["content"][:OLD_TOOL_RESULT_CHARS] + "... [resumido]"
 
-def get_history_token_estimate() -> int:
-    """
-    Calcula a soma estimada de tokens de todas as mensagens presentes no histórico atual.
+    topics: List[str] = []
+    # Remove até metade do orçamento para não refazer o corte (e perder o cache) a cada turno.
+    while get_history_token_estimate() > HISTORY_BUDGET // 2:
+        starts = _turn_starts()
+        if len(starts) < 3:
+            break
+        topics.append(HISTORY[starts[0]]["content"][:100].replace("\n", " "))
+        del HISTORY[starts[0]:starts[1]]
 
-    Returns:
-        int: Total estimado de tokens.
-    """
-    total = 0
-    for msg in HISTORY:
-        total += estimate_tokens(msg.get("content", ""))
-    return total
+    if topics:
+        previous = ""
+        if len(HISTORY) > 1 and HISTORY[1]["role"] == "system" and HISTORY[1]["content"].startswith(DIGEST_PREFIX):
+            previous = HISTORY.pop(1)["content"][len(DIGEST_PREFIX):]
+        lines = [line for line in previous.splitlines() if line.strip()] + [f"- {t}" for t in topics]
+        HISTORY.insert(1, {"role": "system", "content": DIGEST_PREFIX + "\n" + "\n".join(lines[-12:])})
 
 
 def compact_history() -> Tuple[bool, str]:
     """
-    Executa a compactação semântica do histórico da conversa através do modelo Ollama.
-
-    Substitui mensagens intermediárias por um resumo estruturado de tópicos factuais,
-    preservando o prompt de sistema e os turnos mais recentes.
+    Resume com o LLM tudo que for anterior aos dois últimos turnos (comando /compact).
 
     Returns:
-        Tuple[bool, str]: (Sucesso da operação, Resumo produzido ou mensagem informativa).
+        Tuple[bool, str]: (histórico foi reduzido?, resumo produzido ou mensagem informativa).
     """
-    global HISTORY
-    import requests
+    from core import llm
 
-    if len(HISTORY) <= 8:
-        return False, "O histórico recente ainda é curto e está fluindo bem sem necessidade de compactação."
+    starts = _turn_starts()
+    if len(starts) < 4:
+        return False, "A conversa ainda é curta; não há o que compactar."
 
-    # Preserva o prompt de sistema (índice 0) e os últimos 6 turnos intactos (para conversa fluida e natural)
-    # Apenas condensa o passado mais distante que esses 6 turnos
-    older_messages = HISTORY[1:-6]
-    recent_messages = HISTORY[-6:]
-
-    if not older_messages:
-        return False, "Nenhuma mensagem antiga além da janela recente para condensar."
-
-    transcript_lines = []
-    for msg in older_messages:
-        role = msg.get("role", "user")
-        content = msg.get("content", "").strip()
-        # Trunca retornos brutos extensos de ferramentas para economizar no prompt de resumo
-        if role == "tool" and len(content) > 300:
-            content = content[:300] + "... [saída truncada]"
-        transcript_lines.append(f"{role.capitalize()}: {content}")
-
-    transcript = "\n".join(transcript_lines)
-
-    summary_prompt = (
-        "Você é um sintetizador de contexto de conversas. Resuma o diálogo anterior em português em no máximo 3 ou 4 tópicos "
-        "ultra-concisos, destacando apenas fatos acordados, preferências do usuário, nomes de arquivos citados ou decisões. "
-        "Não adicione saudações nem explicações, apenas os tópicos diretos:\n\n"
-        f"{transcript}"
-    )
+    cut = starts[-2]
+    lines = []
+    for msg in HISTORY[1:cut]:
+        content = (msg.get("content") or "").strip()
+        if not content:
+            continue
+        if msg["role"] == "tool":
+            content = content[:300]
+        lines.append(f"{msg['role']}: {content}")
 
     try:
-        payload = {
-            "model": config.OLLAMA_MODEL,
-            "messages": [
-                {"role": "system", "content": "Você resume diálogos de forma concisa e factual em tópicos objetivos."},
-                {"role": "user", "content": summary_prompt},
-            ],
-            "stream": False,
-            "options": {"temperature": 0.2, "num_ctx": 2048},
-        }
-        resp = requests.post(config.OLLAMA_URL, json=payload, timeout=25)
-        summary_text = resp.json().get("message", {}).get("content", "").strip()
+        summary = llm.complete(
+            [
+                {"role": "system", "content": "Você resume diálogos em tópicos curtos e factuais, em português."},
+                {
+                    "role": "user",
+                    "content": (
+                        "Resuma o diálogo abaixo em até 5 tópicos curtos: fatos, preferências do usuário, "
+                        "arquivos citados e decisões. Responda só com os tópicos.\n\n" + "\n".join(lines)
+                    ),
+                },
+            ]
+        )
+    except llm.LLMError as exc:
+        return False, f"Não consegui resumir agora; a conversa foi mantida. {exc}"
 
-        if summary_text:
-            from memory.active_context import active_context
-            active_doc = active_context.get_active_document()
-            doc_note = ""
-            if active_doc:
-                doc_note = f"\n[DOCUMENTO ATIVO EM SESSÃO]: '{active_doc.get('name')}' ({active_doc.get('type')})"
+    if not summary:
+        return False, "O modelo não produziu um resumo; a conversa foi mantida."
 
-            system_msg = HISTORY[0]
-            context_summary_msg = {
-                "role": "system",
-                "content": f"[RESUMO DO CONTEXTO ANTERIOR]:\n{summary_text}{doc_note}",
-            }
-            HISTORY.clear()
-            HISTORY.append(system_msg)
-            HISTORY.append(context_summary_msg)
-            HISTORY.extend(recent_messages)
-            return True, summary_text
-        else:
-            trim_history(6)
-            return True, "Histórico reduzido por truncamento estruturado."
-    except Exception as e:
-        trim_history(6)
-        return False, f"Falha na sintetização de resumo ({e}); histórico podado por segurança."
+    HISTORY[1:cut] = [{"role": "system", "content": f"[RESUMO DA CONVERSA ANTERIOR]\n{summary}"}]
+    return True, summary

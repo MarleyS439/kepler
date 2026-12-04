@@ -19,6 +19,8 @@ class FileSystemSkill(Skill):
     Controlador de manipulação de arquivos e diretórios locais com travas de segurança.
     """
 
+    direct_actions = frozenset({"write"})
+
     # Guardrails de Segurança de Arquivos
     MAX_WRITE_SIZE: int = 5 * 1024 * 1024  # 5 MB máximo por escrita
     PROTECTED_SYSTEM_DIRS: Set[str] = {

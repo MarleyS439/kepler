@@ -30,6 +30,10 @@ def confirm_user_action(action_label: str, detail: str) -> bool:
     """
     if not sys.stdin or not sys.stdin.isatty():
         return False
+    # A animação de atividade escreve na mesma linha da pergunta
+    from ui.render import activity
+
+    activity.stop()
     try:
         ans = (
             input(

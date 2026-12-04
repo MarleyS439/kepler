@@ -55,7 +55,12 @@ def normalize_for_speech(text: str) -> str:
     s = re.sub(r"(\d+(?:[.,]\d+)?)\s*MB\b", r"\1 megabytes", s, flags=re.IGNORECASE)
     s = re.sub(r"(\d+(?:[.,]\d+)?)\s*GB\b", r"\1 gigabytes", s, flags=re.IGNORECASE)
 
-    # 7. Converte decimais para fonética natural ("18.7" -> "18 vírgula 7")
+    # 7a. IPs são ditos com "ponto" e o ponto de milhar não é dito ("1.520" -> "1520")
+    s = re.sub(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b", r"\1 ponto \2 ponto \3 ponto \4", s)
+    s = re.sub(r"\b\d{1,3}(?:\.\d{3})+\b", lambda m: m[0].replace(".", ""), s)
+    s = re.sub(r"\s=\s", " é igual a ", s)
+
+    # 7b. Converte decimais para fonética natural ("18.7" -> "18 vírgula 7")
     s = re.sub(r"(\d+)\.(\d+)", r"\1 vírgula \2", s)
 
     # 8. Remove emojis e caracteres fora do padrão latino que causam glitch sonoro

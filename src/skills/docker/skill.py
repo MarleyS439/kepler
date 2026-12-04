@@ -18,6 +18,8 @@ class DockerSkill(Skill):
     Controlador de containers locais Docker.
     """
 
+    direct_actions = frozenset({"*"})
+
     @property
     def name(self) -> str:
         """

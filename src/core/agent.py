@@ -1,0 +1,285 @@
+"""
+Agente de conversa: decide entre resposta instantânea, documento ativo e ferramentas,
+executa as ações e transmite a resposta conforme ela é gerada.
+
+Não conhece terminal nem áudio. Quem exibe ou fala implementa AgentOutput.
+"""
+
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from actions.deterministic_router import handle_deterministic_command
+from actions.intent_router import normalize_input
+from core import llm
+from core.tool_calls import (
+    ToolCall, ToolTextFilter, extract_text_tool_calls, render_tools, resolve_call, strip_tool_calls, to_model_messages,
+)
+from memory.active_context import active_context
+from memory.fast_cache import fast_cache
+from memory.memory import HISTORY, fit_history, refresh_system_prompt
+from skills.registry import registry
+
+MAX_TURNS = 5
+# Um script completo precisa caber nos argumentos da chamada, senão o JSON chega cortado.
+WRITING_TOKENS = 2048
+MAX_TOOL_RESULT_CHARS = 6000
+
+_COMPOUND_RE = re.compile(
+    r"\b(?:depois|tambem|alem disso|em seguida)\b|"
+    r"\be (?:me |ja |entao )?(?:abr|fech|dig|diz|fal|mostr|cri|salv|envi|mand|copi|analis|resum|expli|list|verifi|coloc|toqu|avis|anot|leia|le)\w*"
+)
+
+
+# Pedidos que já são, em si, uma pesquisa: dispensam perguntar ao modelo qual ferramenta usar
+_SEARCH_RES = (
+    re.compile(
+        r"(?:pesquis\w+|busqu\w+|busca(?:r)?|procur\w+)\s+(?:(?:na|pela) (?:internet|web)|no google|online)?\s*"
+        r"(?:sobre|por|a respeito de)?\s*(?P<query>.{3,150})", re.IGNORECASE
+    ),
+    re.compile(r"(?P<query>quem (?:foi|é|e|era|ganhou|venceu) (?!voc).{3,100})", re.IGNORECASE),
+    re.compile(r"(?:qual (?:é |e )?(?:a |o )?)?(?P<query>(?:cotação|cotacao|preço|preco) d[aeo] .{2,80})", re.IGNORECASE),
+)
+_LOCAL_RE = re.compile(r"\b(?:arquivo|pasta|diret[oó]rio|documento|pdf|planilha|nota|e depois|e salv\w+|e cri\w+)\w*\b|[~*]|/\w", re.IGNORECASE)
+
+
+def planned_search(query: str, offered: Set[str]) -> Optional[str]:
+    """Extrai o termo de uma pesquisa explícita na internet, ou None se a intenção não for evidente."""
+    if "browser" not in offered or _LOCAL_RE.search(query):
+        return None
+    text = query.strip().rstrip("?!. ")
+    match = next((m for m in (pattern.fullmatch(text) for pattern in _SEARCH_RES) if m), None)
+    return match["query"].strip() if match else None
+
+
+class AgentOutput:
+    """Destino dos eventos do agente. A implementação padrão ignora tudo."""
+
+    def thinking(self, label: str) -> None:
+        """O modelo está processando e ainda não há texto."""
+
+    def text(self, delta: str) -> None:
+        """Novo trecho da resposta."""
+
+    def tool_start(self, name: str, args: Dict[str, Any]) -> None:
+        """Uma ferramenta vai ser executada (pode pedir autorização no terminal)."""
+
+    def tool_end(self, name: str, result: str, seconds: float) -> None:
+        """A ferramenta terminou."""
+
+    def instant(self, source: str) -> None:
+        """A resposta virá sem passar pelo modelo."""
+
+
+@dataclass
+class Reply:
+    """Resultado de um pedido ao agente."""
+
+    text: str = ""
+    tools: List[str] = field(default_factory=list)
+    tokens: int = 0
+    tokens_per_second: float = 0.0
+    seconds: float = 0.0
+    first_token_seconds: Optional[float] = None
+    instant: bool = False
+    truncated: bool = False
+    error: bool = False
+
+
+class Agent:
+    """Processa um pedido do usuário por vez, mantendo o histórico coerente inclusive em interrupções."""
+
+    def run(self, query: str, output: Optional[AgentOutput] = None) -> Reply:
+        """
+        Responde ao usuário.
+
+        Raises:
+            KeyboardInterrupt: Repassada a quem chamou, após registrar no histórico o que já foi dito.
+        """
+        out = output or AgentOutput()
+        reply = Reply()
+        started = time.monotonic()
+        refresh_system_prompt()
+        HISTORY.append({"role": "user", "content": query})
+        try:
+            if not self._answer_instantly(query, out, reply):
+                fit_history()
+                self._converse(query, out, reply, started)
+                fast_cache.store_if_safe(query, reply.text, reply.tools)
+        except llm.LLMError as exc:
+            reply.error = True
+            reply.text = str(exc)
+            # Remove o turno que falhou para que o erro não vire contexto da próxima pergunta
+            self._drop_current_turn()
+            out.text(reply.text)
+        except KeyboardInterrupt:
+            HISTORY.append({"role": "assistant", "content": (reply.text + " [interrompido pelo usuário]").strip()})
+            raise
+        reply.seconds = time.monotonic() - started
+        return reply
+
+    @staticmethod
+    def _drop_current_turn() -> None:
+        last_user = max(i for i, msg in enumerate(HISTORY) if msg["role"] == "user")
+        del HISTORY[last_user:]
+
+    @staticmethod
+    def _answer_instantly(query: str, out: AgentOutput, reply: Reply) -> bool:
+        """Tenta comandos determinísticos e respostas em cache."""
+        source, answer = "instantâneo", handle_deterministic_command(query)
+        if not answer:
+            source, answer = "cache", fast_cache.get(query)
+        if not answer:
+            return False
+        reply.instant = True
+        reply.text = answer
+        out.instant(source)
+        out.text(answer)
+        HISTORY.append({"role": "assistant", "content": answer})
+        return True
+
+    def _converse(self, query: str, out: AgentOutput, reply: Reply, started: float) -> None:
+        tools: List[Dict[str, Any]] = []
+        question = query
+        if active_context.is_query_related(query):
+            # O trecho do documento acompanha só esta pergunta; o histórico guarda o texto curto
+            question = (
+                f"{query}\n\n{active_context.get_surgical_context(query)}\n\n"
+                "(Responda com base no documento acima. Se a resposta não estiver nele, diga isso.)"
+            )
+            if active_context.has_action_intent(query):
+                tools = registry.to_ollama_tools(query=query)
+        else:
+            tools = registry.to_ollama_tools(query=query)
+
+        turn_start = len(HISTORY) - 1
+        offered = {t["function"]["name"] for t in tools}
+        writes = bool(offered & {"filesystem", "clipboard", "document"})
+        executed: Set[Tuple[str, str]] = set()
+
+        search = planned_search(query, offered)
+        if search:
+            args = {"action": "search", "query": search}
+            executed.add(("browser", json.dumps(args, sort_keys=True, ensure_ascii=False)))
+            HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("browser", args)]})
+            self._execute("browser", args, out, reply)
+            # Com o resultado em mãos, basta responder: sem schemas, o modelo lê menos texto
+            tools = []
+
+        for turn in range(MAX_TURNS):
+            last_turn = turn == MAX_TURNS - 1
+            # As ferramentas entram logo antes da pergunta, e não no início: assim toda a conversa
+            # anterior continua aproveitada do cache do modelo.
+            turn_tools = [] if last_turn else tools
+            messages = to_model_messages(HISTORY)
+            messages[turn_start]["content"] = question
+            if turn_tools:
+                messages.insert(turn_start, {"role": "system", "content": render_tools(turn_tools)})
+            out.thinking("Pensando" if turn == 0 else "Analisando o resultado")
+            content, calls = self._generate(messages, turn_tools, out, reply, started, WRITING_TOKENS if writes else 700)
+
+            fresh = []
+            for name, args in calls:
+                signature = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+                if signature not in executed and not last_turn:
+                    executed.add(signature)
+                    fresh.append((name, args))
+
+            if not fresh:
+                if calls and not reply.text:
+                    # O modelo insistiu em repetir a mesma chamada: pede a resposta sem ferramentas
+                    messages = to_model_messages(HISTORY)
+                    messages[turn_start]["content"] = question
+                    self._generate(messages, [], out, reply, started, 700)
+                break
+
+            HISTORY.append({
+                "role": "assistant",
+                "content": content,
+                "tool_calls": fresh,
+            })
+            results = [self._execute(name, args, out, reply) for name, args in fresh]
+
+            if self._is_final(query, fresh, results):
+                separator = "\n\n" if reply.text else ""
+                answer = "\n".join(results)
+                reply.text += separator + answer
+                out.text(separator + answer)
+                break
+
+        if not reply.text.strip():
+            reply.text = "Não consegui concluir esse pedido. Pode reformular?"
+            out.text(reply.text)
+        HISTORY.append({"role": "assistant", "content": reply.text})
+
+    @staticmethod
+    def _generate(
+        messages: List[Dict[str, Any]],
+        tools: List[Dict[str, Any]],
+        out: AgentOutput,
+        reply: Reply,
+        started: float,
+        num_predict: int,
+    ) -> Tuple[str, List[ToolCall]]:
+        """Executa uma geração, transmitindo o texto visível e coletando as chamadas de ferramenta."""
+        text_filter = ToolTextFilter()
+        raw: List[str] = []
+        calls: List[ToolCall] = []
+        visible_before = len(reply.text)
+
+        def emit(delta: str) -> None:
+            if not delta:
+                return
+            if reply.first_token_seconds is None:
+                reply.first_token_seconds = time.monotonic() - started
+            if visible_before and len(reply.text) == visible_before:
+                delta = "\n\n" + delta
+            reply.text += delta
+            out.text(delta)
+
+        for chunk in llm.stream_chat(messages, num_predict=num_predict):
+            if chunk.text:
+                raw.append(chunk.text)
+                emit(text_filter.feed(chunk.text))
+            if chunk.done:
+                reply.tokens += chunk.tokens
+                reply.tokens_per_second = chunk.tokens_per_second
+                reply.truncated = chunk.truncated
+
+        content = "".join(raw)
+        if text_filter.suppressed and tools:
+            resolved = (resolve_call(name, args, tools) for name, args in extract_text_tool_calls(content))
+            calls = [call for call in resolved if call]
+        emit(text_filter.flush(skill.name for skill in registry.all()))
+        return strip_tool_calls(content), calls
+
+    @staticmethod
+    def _execute(name: str, args: Dict[str, Any], out: AgentOutput, reply: Reply) -> str:
+        out.tool_start(name, args)
+        started = time.monotonic()
+        result = str(registry.execute(name, **args))
+        out.tool_end(name, result, time.monotonic() - started)
+        reply.tools.append(name)
+        if len(result) > MAX_TOOL_RESULT_CHARS:
+            result = result[:MAX_TOOL_RESULT_CHARS] + "\n... [resultado truncado]"
+        HISTORY.append({"role": "tool", "content": result})
+        return result
+
+    @staticmethod
+    def _is_final(query: str, calls: List[ToolCall], results: List[str]) -> bool:
+        """
+        Indica se os resultados já são a resposta. Pedidos compostos ("abra o Kate e me diga...")
+        e erros voltam ao modelo, que pode continuar ou corrigir os argumentos.
+        """
+        if _COMPOUND_RE.search(normalize_input(query)):
+            return False
+        for (name, args), result in zip(calls, results):
+            skill = registry.get(name)
+            if not skill or not skill.is_direct(str(args.get("action") or "")) or result.startswith("Erro"):
+                return False
+        return True
+
+
+agent = Agent()

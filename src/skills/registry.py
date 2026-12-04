@@ -6,6 +6,7 @@ para a especificação oficial de Function Calling da API do Ollama e gerencia
 a execução segura com respeito ao modo Offline.
 """
 
+import copy
 from typing import Any, Dict, List, Optional
 
 from skills.base import Skill
@@ -26,6 +27,7 @@ from skills.docker.skill import DockerSkill
 from skills.ports.skill import PortsSkill
 from skills.desktop.skill import DesktopSkill
 from skills.gemini.skill import GeminiSkill
+from skills.media.skill import MediaSkill
 
 
 class SkillRegistry:
@@ -123,15 +125,23 @@ class SkillRegistry:
                 continue
             if config.OFFLINE_MODE and s.name in ("browser", "weather", "gemini"):
                 continue
-            tools.append({
-                "type": "function",
-                "function": {
-                    "name": s.name,
-                    "description": s.description,
-                    "parameters": s.parameters,
-                },
-            })
+            tools.append({"type": "function", "function": self._compact_schema(s)})
         return tools
+
+    @staticmethod
+    def _compact_schema(skill: Skill) -> Dict[str, Any]:
+        """
+        Monta o schema enviado ao modelo com a descrição curta da ferramenta.
+        A descrição do parâmetro 'action' é omitida porque a curta já explica cada ação.
+        """
+        from config import config
+
+        brief = config.TOOL_BRIEFS.get(skill.name)
+        parameters = copy.deepcopy(skill.parameters)
+        action = parameters.get("properties", {}).get("action")
+        if brief and action and action.get("enum"):
+            action.pop("description", None)
+        return {"name": skill.name, "description": brief or skill.description, "parameters": parameters}
 
     def system_prompt_tools(self) -> str:
         """
@@ -144,7 +154,7 @@ class SkillRegistry:
         return "\n".join(lines)
 
     def _register_defaults(self) -> None:
-        """Instancia e registra as 9 ferramentas padrão do sistema."""
+        """Instancia e registra as ferramentas padrão do sistema."""
         self.register(BrowserSkill())
         self.register(WeatherSkill())
         self.register(ApplicationsSkill())
@@ -162,6 +172,7 @@ class SkillRegistry:
         self.register(PortsSkill())
         self.register(DesktopSkill())
         self.register(GeminiSkill())
+        self.register(MediaSkill())
 
 
 # Instância singleton global do registro de ferramentas

@@ -5,6 +5,7 @@ Utiliza a API pública do Open-Meteo combinada com o serviço de geocodificaçã
 (OpenStreetMap) para trazer temperatura, sensação térmica, umidade, vento e condições climáticas.
 """
 
+from datetime import date
 from typing import Any, Dict
 import requests
 from skills.base import Skill
@@ -23,10 +24,19 @@ WMO_CODES: Dict[int, str] = {
     61: "Chuva fraca",
     63: "Chuva moderada",
     65: "Chuva forte",
+    56: "Garoa congelante leve",
+    57: "Garoa congelante densa",
+    66: "Chuva congelante fraca",
+    67: "Chuva congelante forte",
     71: "Neve fraca",
+    73: "Neve moderada",
+    75: "Neve forte",
+    77: "Grãos de neve",
     80: "Pancadas de chuva fracas",
     81: "Pancadas de chuva moderadas",
     82: "Pancadas de chuva violentas",
+    85: "Pancadas de neve fracas",
+    86: "Pancadas de neve fortes",
     95: "Tempestade com trovoadas",
     96: "Tempestade com granizo leve",
     99: "Tempestade com granizo forte",
@@ -77,6 +87,20 @@ class WeatherSkill(Skill):
             "required": ["city"],
         }
 
+    @staticmethod
+    def _format_forecast(daily: Dict[str, Any]) -> str:
+        """Resume a previsão diária (hoje e próximos dias) em uma linha por dia."""
+        weekdays = ("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
+        lines = []
+        for i, day in enumerate(daily.get("time", [])):
+            label = ("Hoje", "Amanhã")[i] if i < 2 else weekdays[date.fromisoformat(day).weekday()]
+            condition = WMO_CODES.get(daily["weather_code"][i], "condição variável").lower()
+            lines.append(
+                f"- {label}: {condition}, mínima de {daily['temperature_2m_min'][i]}°C e máxima de "
+                f"{daily['temperature_2m_max'][i]}°C, {daily['precipitation_probability_max'][i]}% de chance de chuva"
+            )
+        return "\n" + "\n".join(lines) if lines else ""
+
     def execute(self, **kwargs: Any) -> str:
         """
         Executa a busca de clima via coordenadas geográficas e API do Open-Meteo.
@@ -108,10 +132,14 @@ class WeatherSkill(Skill):
                 "latitude": lat,
                 "longitude": lon,
                 "current": "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m",
+                "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+                "forecast_days": 4,
                 "timezone": "auto",
             }
             m_resp = requests.get(meteo_url, params=m_params, timeout=10)
-            current = m_resp.json().get("current", {})
+            m_resp.raise_for_status()
+            forecast = m_resp.json()
+            current = forecast.get("current", {})
 
             temp = current.get("temperature_2m", "N/A")
             apparent = current.get("apparent_temperature", "N/A")
@@ -124,6 +152,7 @@ class WeatherSkill(Skill):
                 f"Clima atual em {display_name}: {condition}. "
                 f"Temperatura: {temp}°C (sensação térmica de {apparent}°C). "
                 f"Umidade: {humidity}%. Vento: {wind} km/h."
+                + self._format_forecast(forecast.get("daily", {}))
             )
         except requests.exceptions.RequestException as e:
             return f"Erro ao consultar clima: Falha de conexão ({e})."

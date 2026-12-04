@@ -12,7 +12,6 @@ import sys
 import time
 from typing import Any, Optional, Tuple, Union
 import numpy as np
-import sounddevice as sd
 from colorama import Fore, Style
 
 from config import config
@@ -99,6 +98,8 @@ class WakeWordDetector:
 
         if not self._ensure_model():
             return False, None
+
+        import sounddevice as sd
 
         # Reset dos estados internos do modelo
         try:

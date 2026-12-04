@@ -41,11 +41,10 @@ class TestIntentRouter(unittest.TestCase):
         gem = RobustIntentRouter.filter_skills("Pergunte ao Gemini sobre o kernel", self.ALL_SKILLS)
         self.assertIn("gemini", gem)
 
-    def test_unknown_query_controlled_fallback(self):
-        res_on = RobustIntentRouter.filter_skills("xyzzy foobar baz", self.ALL_SKILLS, is_offline=False)
-        self.assertEqual(res_on, ["terminal", "filesystem", "document", "browser"])
-        res_off = RobustIntentRouter.filter_skills("xyzzy foobar baz", self.ALL_SKILLS, is_offline=True)
-        self.assertEqual(res_off, ["terminal", "filesystem", "document"])
+    def test_unknown_query_sends_no_tools(self):
+        # Schemas "por via das dúvidas" custavam mais de 20 s de processamento em CPU
+        for offline in (False, True):
+            self.assertEqual(RobustIntentRouter.filter_skills("xyzzy foobar baz", self.ALL_SKILLS, is_offline=offline), [])
 
 
 class TestFastTTLCache(unittest.TestCase):
@@ -108,48 +107,18 @@ class TestOptimizations(unittest.TestCase):
         res = RobustIntentRouter.filter_skills("quanto espaco livre no ssd?", self.ALL_SKILLS, is_offline=True)
         self.assertIn("terminal", res)
 
-    def test_dynamic_system_prompt_is_slim(self):
+    def test_system_prompt_is_slim_and_stable(self):
         from config import config
-        slim = config.build_system_prompt(["terminal"], is_offline=False)
-        self.assertIn("'terminal'", slim)
-        self.assertNotIn("'docker'", slim)
-        self.assertLess(len(slim), len(config.SYSTEM_PROMPT_ONLINE) // 2)
+        prompt = config.build_system_prompt(is_offline=False)
+        self.assertLess(len(prompt), 1800)
+        self.assertEqual(prompt, config.build_system_prompt(is_offline=False))
+        self.assertIn("OFFLINE", config.build_system_prompt(is_offline=True))
 
     def test_split_complete_sentences(self):
-        from actions.interaction import _split_complete_sentences
-        sents, rem = _split_complete_sentences("A versão é 3.14 agora. Tudo certo! E depois")
+        from audio.tts import split_complete_sentences
+        sents, rem = split_complete_sentences("A versão é 3.14 agora. Tudo certo! E depois")
         self.assertEqual(sents, ["A versão é 3.14 agora.", "Tudo certo!"])
         self.assertEqual(rem, "E depois")
-
-    def test_ask_deduplicates_repeated_tool_calls(self):
-        from unittest.mock import MagicMock, patch
-        from actions.interaction import Interaction
-        from memory.memory import reset_history
-
-        reset_history()
-
-        repeated_tool_resp = MagicMock()
-        repeated_tool_resp.status_code = 200
-        repeated_tool_resp.json.return_value = {
-            "message": {
-                "content": "",
-                "tool_calls": [{"function": {"name": "terminal", "arguments": {"action": "status"}}}],
-            }
-        }
-
-        final_resp = MagicMock()
-        final_resp.status_code = 200
-        final_resp.json.return_value = {
-            "message": {"content": "RAM em 40% e CPU tranquila."}
-        }
-
-        with patch("actions.interaction.requests.post", side_effect=[repeated_tool_resp, repeated_tool_resp, final_resp]) as mock_post, \
-             patch("actions.interaction.registry.execute", return_value="RAM: 40%") as mock_exec:
-            ans = Interaction.ask("como esta o consumo da maquina agora")
-
-        self.assertEqual(mock_exec.call_count, 1)
-        self.assertEqual(mock_post.call_count, 3)
-        self.assertIn("RAM em 40%", ans)
 
     def test_internet_validation_routes_to_network(self):
         online = RobustIntentRouter.filter_skills("Valida se minha internet está ok.", self.ALL_SKILLS, is_offline=False)
@@ -157,13 +126,11 @@ class TestOptimizations(unittest.TestCase):
         self.assertIn("network", online)
         self.assertIn("network", offline)
 
-    def test_clean_terminal_markdown_strips_tool_call_tags(self):
-        from actions.interaction import clean_terminal_markdown, _extract_text_tool_calls
-        cleaned = clean_terminal_markdown('<tool_call>\n{"name": "terminal"}\n</tool_call>\nTudo ok.')
-        self.assertEqual(cleaned, "Tudo ok.")
-        cleaned_json = clean_terminal_markdown('{"name": "terminal", "arguments": {"action": "status"}}')
-        self.assertEqual(cleaned_json, "")
-        extracted = _extract_text_tool_calls(
+    def test_strips_and_extracts_text_tool_calls(self):
+        from core.tool_calls import extract_text_tool_calls, strip_tool_calls
+        self.assertEqual(strip_tool_calls('<tool_call>\n{"name": "terminal"}\n</tool_call>\nTudo ok.'), "Tudo ok.")
+        self.assertEqual(strip_tool_calls('{"name": "terminal", "arguments": {"action": "status"}}'), "")
+        extracted = extract_text_tool_calls(
             '<tool_call>{"name": "network", "arguments": {"action": "ping"}}</tool_call>\n'
             '<tool_call>{"name": "terminal", "arguments": {"action": "status"}}</tool_call>'
         )
@@ -187,10 +154,12 @@ class TestOptimizations(unittest.TestCase):
         ]
 
         with patch.object(skill, "_search_google", return_value=g_res), \
-             patch.object(skill, "_search_duckduckgo", return_value=d_res):
+             patch.object(skill, "_search_duckduckgo", return_value=d_res), \
+             patch.object(skill, "_excerpt", return_value="Trecho da página"):
             out = skill._multi_search("teste mix", engine="auto")
 
         self.assertIn("Google + DuckDuckGo", out)
+        self.assertIn("Trecho da página", out)
         # Consenso deve subir para 1º lugar e não duplicar
         self.assertTrue(out.index("Consenso") < out.index("Resultado Exclusivo Google"))
         self.assertEqual(len(skill._last_search_results), 3)
@@ -230,10 +199,10 @@ class TestOptimizations(unittest.TestCase):
             res = skill.execute(action="exec", command="rm arquivo_temporario.txt")
         self.assertIn("Autorização Negada", res)
 
-    def test_transcribe_sanitizes_ansi_and_control_chars(self):
-        from actions.interaction import Interaction
+    def test_typed_text_sanitizes_ansi_and_control_chars(self):
+        from actions.interaction import sanitize_typed
 
-        cleaned = Interaction.transcribe("__TEXT_PROMPTED__:\x1b[3~\x1b[3~\x0c/clear")
+        cleaned = sanitize_typed("\x1b[3~\x1b[3~\x0c/clear")
         self.assertEqual(cleaned, "/clear")
 
     def test_application_docker_desktop_guardrails(self):

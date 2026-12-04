@@ -1,45 +1,37 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Instala o assistente no Arch/CachyOS: pacotes do sistema, modelo de IA, ambiente Python e voz.
+set -euo pipefail
 
-echo -e "\e[34mIniciando instalação...\e[0m"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TARGET="${JARVIS_HOME:-$HOME/.programas/ai-model}"
+VOICES="$HOME/.local/share/piper-voices"
+MODEL="${OLLAMA_MODEL:-qwen2.5:3b-instruct}"
+VOICE="pt_BR-cadu-medium"
 
-# Atualizar todos os pacotes
-sudo pacman --sync --refresh --sysupgrade --noconfirm
+step() { echo -e "\e[34m[$1/5] $2\e[0m"; }
 
-# Instalar o Ollama
-echo -e "\e[34m[1/X] - Instalando pacotes necessários...\e[0m"
-sudo pacman -S ollama python-pip portaudio
+step 1 "Instalando pacotes do sistema"
+sudo pacman -Syu --needed ollama python portaudio cava tesseract tesseract-data-por wl-clipboard libnotify
 
-# Habilitar o serviço do Ollama
-echo -e "\e[34m[2/X] - Habilitando o serviço...\e[0m"
+step 2 "Ativando o Ollama"
 sudo systemctl enable --now ollama
 
-# Instalar modelo LLM - qwen2.5:3b-instruct
-echo -e "\e[34m[3/X] - Instalando modelo...\e[0m"
-ollama pull qwen2.5:3b-instruct
+step 3 "Baixando o modelo $MODEL"
+ollama pull "$MODEL"
 
-# Criando diretório para o assistente
-echo -e "\e[34m[4/X] - Configurando...\e[0m"
-mkdir -p ~/.programas/ai-model
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-cp -r "$SCRIPT_DIR"/* ~/.programas/ai-model/
-cd ~/.programas/ai-model
-python -m venv .venv
-source .venv/bin/activate
-pip install faster-whisper sounddevice numpy piper-tts requests
+step 4 "Preparando o ambiente Python em $TARGET"
+mkdir -p "$TARGET"
+if [ "$SCRIPT_DIR" != "$TARGET" ]; then
+    cp -r "$SCRIPT_DIR"/* "$TARGET"/
+fi
+python -m venv "$TARGET/.venv"
+"$TARGET/.venv/bin/pip" install -r "$TARGET/requirements.txt"
 
-# Instalar modelos de voz
-echo -e "\e[34mInstalando modelos de voz...\e[0m"
-mkdir -p ~/.local/share/piper-voices
-cd ~/.local/share/piper-voices
-curl -LO https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx
-curl -LO https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx.json
+step 5 "Baixando a voz $VOICE"
+mkdir -p "$VOICES"
+for file in "$VOICE.onnx" "$VOICE.onnx.json"; do
+    [ -s "$VOICES/$file" ] || curl -fL -o "$VOICES/$file" \
+        "https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/cadu/medium/$file"
+done
 
-# Habilita o descarregamento do modelo após 5 min
-sudo mkdir -p /etc/systemd/system/ollama.service.d
-echo -e "[Service]\nEnvironment=\"OLLAMA_KEEP_ALIVE=5m\"" | sudo tee /etc/systemd/system/ollama.service.d/override.conf
-
-# Recarrega o daemon do systemctl
-sudo systemctl daemon-reload
-
-# Reinicia o serviço do ollama
-sudo systemctl restart ollama
+echo -e "\e[32mPronto. Inicie com: $TARGET/run.sh --text\e[0m"

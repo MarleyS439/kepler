@@ -5,9 +5,8 @@ Analisa a entrada textual do usuário aplicando normalização Unicode (sem acen
 tokenização com lematização leve e avaliação de padrões semânticos de alta cobertura para selecionar
 apenas as ferramentas estritamente pertinentes para o turno do assistente.
 
-Princípio de Robustez: Em caso de ambiguidade, comandos compostos ou baixa correlação, o roteador
-adota a política de 'Fallback Seguro', preservando todas as ferramentas disponíveis para garantir que
-nenhuma funcionalidade seja suprimida.
+Cada schema enviado ao modelo custa segundos de processamento em CPU. Por isso, perguntas sem indício
+de ferramenta seguem sem nenhuma, e as demais recebem apenas as mais prováveis.
 """
 
 import re
@@ -33,22 +32,35 @@ def normalize_input(text: str) -> str:
     return text
 
 
+# Na fala, o pedido vem tanto no imperativo formal ("feche") quanto no coloquial ("fecha").
+# As regras usam a forma formal; aqui a coloquial é convertida para ela.
+_COLLOQUIAL = {
+    "abre": "abra", "fecha": "feche", "encerra": "encerre", "inicia": "inicie", "executa": "execute", "mata": "mate",
+    "cria": "crie", "salva": "salve", "grava": "grave", "escreve": "escreva", "gera": "gere", "lista": "liste",
+    "procura": "procure", "pesquisa": "pesquise", "busca": "busque", "le": "leia", "analisa": "analise",
+    "descreve": "descreva", "resume": "resuma", "copia": "copie", "estuda": "estude", "edita": "edite", "altera": "altere",
+    "reinicia": "reinicie", "suspende": "suspenda", "bloqueia": "bloqueie", "tira": "tire", "coloca": "coloque",
+    "pergunta": "pergunte", "consulta": "consulte", "notifica": "notifique", "anota": "anote", "guarda": "guarde",
+}
+_COLLOQUIAL_RE = re.compile(rf"\b({'|'.join(_COLLOQUIAL)})\b")
+
+
 class RobustIntentRouter:
     """
     Roteador léxico de alta precisão com suporte a pontuação cumulativa,
-    detecção multi-ferramenta e fallback seguro.
+    e detecção multi-ferramenta.
     """
 
     # Mapeamento de Skills para padrões de alta fidelidade
     SKILL_RULES = {
         "weather": {
             "keywords": {
-                "clima", "tempo", "previsao", "temperatura", "graus", "celsius",
-                "chuva", "chovendo", "chover", "vai chover", "ensolarado", "sol",
-                "calor", "frio", "geada", "tempestade", "nublado", "vento", "umidade"
+                "clima", "previsao", "temperatura", "graus", "celsius",
+                "chuva", "chovendo", "chover", "vai chover", "ensolarado",
+                "geada", "tempestade", "nublado", "vento", "umidade"
             },
             "patterns": [
-                re.compile(r"\b(como\s+esta\s+(o\s+)?(tempo|clima|dia)|qual\s+a\s+previsao|vai\s+chover|previsao\s+do\s+tempo)\b"),
+                re.compile(r"\b(como\s+esta\s+(o\s+)?(tempo|clima|dia)|qual\s+a\s+previsao|vai\s+chover|previsao\s+do\s+tempo|tempo\s+(hoje|amanha|la\s+fora))\b"),
                 re.compile(r"\b(clima\s+em|tempo\s+em|temperatura\s+em)\s+[a-z]+"),
             ],
             "weight": 3,
@@ -59,7 +71,7 @@ class RobustIntentRouter:
                 "top", "htop", "disco", "armazenamento", "bateria", "volume", "som",
                 "audio", "mudo", "mute", "diagnostico", "saude", "status", "uptime",
                 "sistema", "servico", "systemctl", "systemd", "mariadb", "maquina", "pc", "computador",
-                "ollama", "hora", "horas", "data", "dia"
+                "ollama"
             },
             "patterns": [
                 re.compile(r"\b(qual\s+o\s+uso|consumo\s+de|quanto\s+de\s+(ram|cpu|memoria))\b"),
@@ -90,7 +102,7 @@ class RobustIntentRouter:
                 "downloads", "documentos", "desktop", "home", "criar", "crie", "salvar",
                 "salve", "gravar", "grave", "escrever", "escreva", "gerar", "gere",
                 "listar", "liste", "escanear", "escaneie", "buscar", "procure", "script",
-                "codigo", "txt", "java", "python", "bash", "sh", "rascunho", "scratch"
+                "codigo", "txt", "rascunho", "scratch"
             },
             "patterns": [
                 re.compile(r"\b(crie|criar|salve|salvar|grave|gravar|escreva|escrever|gere|gerar|programe|programar)\s+.*\b(arquivo|codigo|script|pasta|\.txt|\.py|\.java|\.sh)\b"),
@@ -138,8 +150,8 @@ class RobustIntentRouter:
                 "pesquise", "pesquisar", "pesquisando", "pesquisa", "busque", "buscar", "buscando", "busca",
                 "procure", "procurar", "procurando", "google", "bing", "duckduckgo", "internet",
                 "web", "online", "site", "pagina", "link", "url", "noticia", "noticias",
-                "preco", "precos", "quanto custa", "quem foi", "quem e", "quem sao",
-                "receita", "artigo", "wikipedia", "o que e", "como fazer", "abra o site",
+                "preco", "precos", "quanto custa",
+                "receita", "artigo", "wikipedia", "cotacao", "dolar", "euro", "bitcoin", "placar", "lancamento", "abra o site",
                 "abrir site", "abra no navegador", "abrir no navegador"
             },
             "patterns": [
@@ -147,6 +159,7 @@ class RobustIntentRouter:
                 re.compile(r"\b(na\s+internet|pela\s+internet|na\s+web|no\s+google|no\s+bing)\b"),
                 re.compile(r"\b(noticias\s+de\s+hoje|ultimas\s+noticias|preco\s+de|quem\s+foi|quem\s+e)\s+[a-z]+"),
                 re.compile(r"\b(abra|abrir)\s+(o\s+)?(site|link|pagina|resultado|noticia)\s+(no\s+navegador|no\s+browser)?\b"),
+                re.compile(r"\b(abra|abre|abrir)\s+(o\s+)?\w+\s+(resultado|link|site)\b"),
                 re.compile(r"https?:\/\/[a-z0-9_\-\.]+"),
             ],
             "weight": 4,
@@ -244,12 +257,19 @@ class RobustIntentRouter:
         },
         "knowledge": {
             "keywords": {
-                "estude", "estudar", "estudo", "aprenda", "aprender", "base de conhecimento",
+                "estude", "estudar", "aprenda", "base de conhecimento",
                 "rag", "materias", "notas de aula", "diretorio de estudo"
             },
             "patterns": [
                 re.compile(r"\b(estude|estudar|aprenda|aprender)\s+(a\s+pasta|o\s+diretorio)\b"),
                 re.compile(r"\b(o\s+que\s+os\s+arquivos\s+de\s+estudo\s+dizem|na\s+base\s+de\s+estudo)\b"),
+            ],
+            "weight": 3,
+        },
+        "media": {
+            "keywords": {"musica", "musicas", "faixa", "tocando", "player", "spotify"},
+            "patterns": [
+                re.compile(r"\b(paus(a|ar|e)|toc(a|ar|que|ue)|pul(a|ar|e)|retom(a|ar|e)|continu(a|ar|e))\s+.*\b(musica|faixa|video|som)\b"),
             ],
             "weight": 3,
         },
@@ -270,7 +290,7 @@ class RobustIntentRouter:
 
     # Perfis semânticos para desempate BM25 leve quando keywords/regex não batem diretamente
     SKILL_PROFILES: Dict[str, str] = {
-        "weather": "clima tempo previsao temperatura chuva sol calor frio umidade vento cidade hoje amanha",
+        "weather": "clima tempo previsao temperatura chuva sol calor frio umidade vento cidade",
         "terminal": "ram memoria swap cpu processador disco ssd espaco livre bateria volume som audio sistema servico systemd horas data uptime",
         "application": "abrir fechar iniciar encerrar matar aplicativo programa software navegador editor terminal",
         "filesystem": "arquivo pasta diretorio criar salvar escrever gerar ler listar escanear script codigo python java bash downloads documentos desktop",
@@ -278,7 +298,7 @@ class RobustIntentRouter:
         "vision": "imagem foto print screenshot captura tela ocr figura png jpg webp descrever analisar",
         "memory": "lembrete lembrar anotar nota guardar recado compromisso tarefa",
         "browser": "pesquisar buscar procurar internet web site pagina link url noticia preco wikipedia como fazer",
-        "timer": "timer temporizador alarme cronometro pomodoro minutos segundos horas contar regressivo avisar",
+        "timer": "timer temporizador alarme cronometro pomodoro contar regressivo avisar",
         "network": "ip rede wifi internet ping latencia dns conexao roteador cabo offline online",
         "clipboard": "clipboard copiar colar area de transferencia texto copiado",
         "notify": "notificacao notificar avisar alerta popup desktop tela",
@@ -286,6 +306,7 @@ class RobustIntentRouter:
         "ports": "porta portas socket sockets ss lsof listen escuta processo pid ocupando rede",
         "desktop": "print screenshot captura tela monitor display bloquear trancar sessao suspender dormir",
         "knowledge": "estudar aprender base conhecimento rag apostila materia aula resumo estudo",
+        "media": "musica faixa tocar pausar proxima anterior player spotify video reproducao",
         "gemini": "gemini google ia nuvem perguntar consultar raciocinio complexo explicar",
     }
 
@@ -321,16 +342,21 @@ class RobustIntentRouter:
                     continue
                 idf = math.log(1 + (n_docs - df.get(qt, 0) + 0.5) / (df.get(qt, 0) + 0.5))
                 score += idf * (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (doc_len / avg_len)))
-            if score > 0:
+            # Uma única palavra em comum é coincidência, não intenção
+            if len(q_tokens.intersection(tokens)) >= 2:
                 scores[skill] = score
         return scores
 
-    @classmethod
-    def _core_fallback(cls, available_skills: List[str], is_offline: bool) -> List[str]:
-        core = ["terminal", "filesystem", "document"]
-        if not is_offline:
-            core.append("browser")
-        return [s for s in core if s in available_skills]
+    # Perguntas conceituais e pedidos de texto: o modelo responde sozinho, sem ferramentas
+    _KNOWLEDGE_RE = re.compile(
+        r"^(?:jarvis,?\s+)?(?:me\s+)?(?:expli(?:ca|que|car)|defin(?:a|e|ir)|ensin(?:a|e|ar)|traduz(?:a|ir)?|cont(?:a|e|ar)|"
+        r"o\s+que\s+(?:e|sao|significa)|qual\s+(?:e\s+)?a\s+(?:diferenca|capital)|como\s+funciona|por\s*que|"
+        r"(?:escrev(?:a|e)|cri(?:a|e)|faca|faz)\s+(?:um|uma)\s+(?:poema|historia|piada|texto|email|e-mail|mensagem|frase|resumo|legenda))\b"
+    )
+    # Sinais de que a pergunta é sobre esta máquina, um arquivo ou dados atuais
+    _CONCRETE_RE = re.compile(
+        r"\b(?:meu|minha|meus|minhas|neste|nesta|nesse|nessa|aqui|agora|hoje|atual|salv\w+|arquivo|pasta|tela|pesquis\w+|internet)\b|[~/]|\.\w{2,4}\b"
+    )
 
     @classmethod
     def filter_skills(cls, query: str, available_skills: List[str], is_offline: bool = False) -> List[str]:
@@ -341,6 +367,8 @@ class RobustIntentRouter:
         sobre o catálogo de skills.
         """
         norm_q = normalize_input(query)
+        # Avalia as duas formas: "pesquisa" e "busca" também são substantivos nas regras
+        norm_q = f"{norm_q} {_COLLOQUIAL_RE.sub(lambda m: _COLLOQUIAL[m[1]], norm_q)}" if _COLLOQUIAL_RE.search(norm_q) else norm_q
         words = set(re.findall(r"\b[a-z0-9_\-]{2,}\b", norm_q))
 
         scores: Dict[str, int] = {s: 0 for s in available_skills}
@@ -361,6 +389,14 @@ class RobustIntentRouter:
                 if blocked in scores:
                     scores[blocked] = 0
 
+        if cls._KNOWLEDGE_RE.search(norm_q) and not cls._CONCRETE_RE.search(norm_q):
+            return []
+
+        # Expressões com mais de uma palavra não aparecem na tokenização e são buscadas na frase
+        for skill, rule in cls.SKILL_RULES.items():
+            if scores.get(skill) is not None and not (is_offline and skill in cls._OFFLINE_BLOCKED):
+                scores[skill] += rule["weight"] * sum(1 for k in rule["keywords"] if " " in k and k in norm_q)
+
         positive_skills = [(s, score) for s, score in scores.items() if score > 0]
 
         # 1. Padrões Conversacionais Puros (economiza tokens e evita tool-calling desnecessário)
@@ -379,18 +415,20 @@ class RobustIntentRouter:
                     bm25.pop(blocked, None)
             if bm25:
                 ranked = sorted(bm25.items(), key=lambda x: x[1], reverse=True)
-                selected_bm25 = [s for s, _ in ranked[:3]]
+                selected_bm25 = [s for s, _ in ranked[:2]]
                 # Garante que skills lexicais fracas ainda sejam consideradas se couberem
                 for s, _ in positive_skills:
                     if s not in selected_bm25:
                         selected_bm25.append(s)
-                return selected_bm25[:4]
-            return cls._core_fallback(available_skills, is_offline)
+                return selected_bm25[:3]
+            # Nenhum indício de ferramenta: é conversa. Enviar schemas "por via das dúvidas" custava
+            # mais de 20 segundos de processamento e induzia chamadas sem sentido.
+            return []
 
         positive_skills.sort(key=lambda x: x[1], reverse=True)
         max_score = positive_skills[0][1]
 
-        selected = [s for s, score in positive_skills if score >= max(3, int(max_score * 0.4))]
+        selected = [s for s, score in positive_skills if score >= max(2, int(max_score * 0.5))]
         is_compound = bool(re.search(r"\b(e\s+depois|depois|tambem|alem\s+disso|entao)\b|,", norm_q))
         limit = 5 if is_compound else 3
         return selected[:limit]

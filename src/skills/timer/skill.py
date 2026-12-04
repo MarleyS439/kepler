@@ -20,6 +20,8 @@ class TimerSkill(Skill):
     Controlador de temporizadores e alarmes assíncronos.
     """
 
+    direct_actions = frozenset({"*"})
+
     _active_timers: List[Dict[str, Any]] = []
     _lock = threading.Lock()
 
@@ -133,7 +135,8 @@ class TimerSkill(Skill):
             return self._list_timers()
 
         elif action == "cancel":
-            return self._cancel_timer(label)
+            # Sem rótulo, "cancele o timer" vale para os que estiverem ativos
+            return self._cancel_timer(kwargs.get("label") or "todos")
 
         # Ação 'set'
         raw_dur = kwargs.get("duration", "5m")
@@ -218,7 +221,10 @@ class TimerSkill(Skill):
             self._active_timers = [t for t in self._active_timers if not t.get("cancelled")]
 
         if cancelled_count > 0:
-            return f"Temporizador '{label}' cancelado com sucesso."
+            target = "Temporizadores cancelados" if label in ("all", "todos") else f"Temporizador '{label}' cancelado"
+            return f"{target} com sucesso."
+        if label in ("all", "todos"):
+            return "Nenhum temporizador ativo para cancelar."
         return f"Nenhum temporizador encontrado correspondente a '{label}'."
 
     def _notify_completion(self, label: str, duration: str) -> None:

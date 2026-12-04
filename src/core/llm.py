@@ -1,0 +1,146 @@
+"""
+Cliente único do Ollama.
+
+Toda chamada ao modelo de conversa passa por aqui para garantir que os parâmetros de
+carregamento (num_ctx e num_thread) sejam SEMPRE idênticos. O Ollama recarrega o modelo
+inteiro do disco quando qualquer um deles muda entre requisições, o que custa dezenas de
+segundos em máquinas sem GPU.
+"""
+
+import json
+import threading
+from dataclasses import dataclass
+from typing import Any, Dict, Iterator, List
+
+import requests
+
+from config import config
+
+KEEP_ALIVE = "30m"
+# Leitura generosa: a primeira chamada inclui carregar o modelo do disco.
+TIMEOUT = (4, 300)
+
+_session = requests.Session()
+
+
+class LLMError(RuntimeError):
+    """Falha de comunicação com o Ollama, com mensagem pronta para o usuário."""
+
+
+@dataclass
+class Chunk:
+    """Fragmento de uma resposta em streaming."""
+
+    text: str = ""
+    done: bool = False
+    truncated: bool = False
+    tokens: int = 0
+    tokens_per_second: float = 0.0
+
+
+def options(num_predict: int = 700, temperature: float = 0.25) -> Dict[str, Any]:
+    """Monta as opções de inferência com os parâmetros de carregamento fixos."""
+    return {
+        "num_ctx": config.NUM_CTX,
+        "num_thread": config.NUM_THREAD,
+        "temperature": temperature,
+        "top_p": 0.9,
+        "repeat_penalty": 1.15,
+        "num_predict": num_predict,
+    }
+
+
+def _payload(messages: List[Dict[str, Any]], stream: bool, **opts: Any) -> Dict[str, Any]:
+    return {
+        "model": config.OLLAMA_MODEL,
+        "messages": messages,
+        "stream": stream,
+        "think": False,
+        "keep_alive": KEEP_ALIVE,
+        "options": options(**opts),
+    }
+
+
+def _friendly_error(exc: Exception) -> LLMError:
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        return LLMError("O Ollama não está respondendo. Inicie com: sudo systemctl start ollama")
+    if isinstance(exc, requests.exceptions.Timeout):
+        return LLMError("O modelo demorou demais para responder. Tente um modelo menor com /modelo.")
+    response = getattr(exc, "response", None)
+    if response is not None:
+        if response.status_code == 404:
+            return LLMError(
+                f"O modelo '{config.OLLAMA_MODEL}' não está instalado. "
+                f"Baixe com: ollama pull {config.OLLAMA_MODEL}"
+            )
+        try:
+            return LLMError(f"O Ollama recusou o pedido: {response.json().get('error')}")
+        except ValueError:
+            pass
+    return LLMError(f"Falha ao falar com o Ollama: {exc}")
+
+
+def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Iterator[Chunk]:
+    """
+    Conversa com o modelo em streaming.
+
+    Fechar o gerador antes do fim encerra a conexão, e o Ollama interrompe a geração.
+
+    Raises:
+        LLMError: Servidor indisponível, modelo ausente ou erro durante a geração.
+    """
+    payload = _payload(messages, stream=True, num_predict=num_predict)
+    try:
+        with _session.post(config.OLLAMA_URL, json=payload, stream=True, timeout=TIMEOUT) as resp:
+            resp.raise_for_status()
+            for line in resp.iter_lines():
+                if not line:
+                    continue
+                data = json.loads(line)
+                if data.get("error"):
+                    raise LLMError(f"O Ollama interrompeu a resposta: {data['error']}")
+                message = data.get("message") or {}
+                chunk = Chunk(text=message.get("content") or "")
+                if data.get("done"):
+                    seconds = (data.get("eval_duration") or 0) / 1e9
+                    chunk.done = True
+                    chunk.truncated = data.get("done_reason") == "length"
+                    chunk.tokens = data.get("eval_count") or 0
+                    chunk.tokens_per_second = chunk.tokens / seconds if seconds else 0.0
+                yield chunk
+                if chunk.done:
+                    return
+    except (requests.exceptions.RequestException, ValueError) as exc:
+        raise _friendly_error(exc) from exc
+
+
+def complete(messages: List[Dict[str, Any]], num_predict: int = 300) -> str:
+    """Gera uma resposta completa, sem streaming (uso interno, como resumos)."""
+    return "".join(chunk.text for chunk in stream_chat(messages, num_predict=num_predict)).strip()
+
+
+def warmup() -> None:
+    """
+    Carrega o modelo e já processa o system prompt, que fica em cache no Ollama.
+    Usa as mesmas opções das chamadas reais; do contrário o aquecimento seria descartado.
+    """
+    messages = [
+        {"role": "system", "content": config.build_system_prompt(config.OFFLINE_MODE)},
+        {"role": "user", "content": "oi"},
+    ]
+    try:
+        _session.post(
+            config.OLLAMA_URL, json=_payload(messages, stream=False, num_predict=1), timeout=TIMEOUT
+        )
+    except requests.exceptions.RequestException:
+        pass
+
+
+def warmup_async() -> None:
+    """Aquece o modelo ativo em segundo plano, liberando antes a RAM dos demais."""
+
+    def _run() -> None:
+        config.unload_inactive_models(keep_model=config.OLLAMA_MODEL)
+        warmup()
+
+    threading.Thread(target=_run, daemon=True).start()

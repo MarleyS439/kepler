@@ -1,0 +1,134 @@
+"""
+Captura de voz com detecção automática do fim da fala, e transcrição com Faster-Whisper.
+"""
+
+import os
+import re
+import select
+import sys
+import time
+from collections import deque
+from typing import Any, Deque, List, Optional, Union
+
+import numpy as np
+from rich.text import Text
+
+from config import config
+from ui.render import activity, bars, clear_line, notice, status_line
+
+MAX_SECONDS = 30.0
+_METER_WIDTH = 24
+
+# Frases que o Whisper inventa quando recebe silêncio ou ruído
+_HALLUCINATION_RE = re.compile(r"legendas? (?:pela|por)|amara\.org|inscreva-se|obrigad[oa] por assistir", re.IGNORECASE)
+
+
+def rms(chunk: np.ndarray) -> float:
+    """Energia média de um bloco de áudio."""
+    return float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2)))
+
+
+def listen() -> Optional[Union[str, np.ndarray]]:
+    """
+    Grava até o usuário terminar de falar.
+
+    Returns:
+        Áudio float32 mono para o Whisper; texto, se o usuário digitou; None se não houve fala.
+
+    Raises:
+        OSError: Microfone indisponível.
+    """
+    import sounddevice as sd
+
+    frames: List[np.ndarray] = []
+
+    def callback(indata: np.ndarray, _frames: int, _time: Any, _status: Any) -> None:
+        frames.append(indata.copy())
+
+    try:
+        stream = sd.InputStream(samplerate=config.SAMPLE_RATE, channels=1, dtype="int16", blocksize=1024, callback=callback)
+        stream.start()
+    except Exception as exc:
+        raise OSError(f"microfone indisponível ({exc})") from exc
+
+    meter: Deque[int] = deque([0] * _METER_WIDTH, maxlen=_METER_WIDTH)
+    has_spoken = False
+    silence_start: Optional[float] = None
+    started = time.monotonic()
+    print()
+    try:
+        # Mede o ruído ambiente para ajustar o limiar de fala
+        time.sleep(0.2)
+        baseline = float(np.mean([rms(f) for f in frames[-4:]])) if frames else 600.0
+        threshold = max(500.0, baseline * 1.35)
+
+        while time.monotonic() - started < MAX_SECONDS:
+            if select.select([sys.stdin], [], [], 0.04)[0]:
+                line = sys.stdin.readline()
+                if line == "":
+                    return "/sair"
+                if line.strip():
+                    return line.strip()
+                break  # Enter conclui a fala
+            if not frames:
+                continue
+
+            level = rms(frames[-1])
+            meter.append(int(min(7, level / threshold * 2.5)))
+            now = time.monotonic()
+            if level > threshold:
+                has_spoken, silence_start = True, None
+            elif has_spoken:
+                silence_start = silence_start or now
+                # Depois de uma fala de verdade, uma pausa curta basta para concluir
+                if now - silence_start >= (0.75 if now - started >= 1.2 else 1.15):
+                    break
+
+            line_text = Text("  ● ", "error" if has_spoken else "dim2")
+            line_text.append(bars(meter), "accent" if has_spoken else "dim2")
+            line_text.append("  ouvindo" if has_spoken else "  pode falar, ou digite · / comandos", "dim2")
+            status_line(line_text)
+    finally:
+        stream.stop()
+        stream.close()
+        clear_line()
+
+    if len(frames) < 8 or not has_spoken:
+        return None
+    audio = np.concatenate(frames).flatten()
+    if rms(audio) < max(120.0, baseline * 0.9):
+        return None
+    return audio.astype(np.float32) / 32768.0
+
+
+def transcribe(audio: np.ndarray) -> str:
+    """Converte a fala em texto."""
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    if config.whisper_needs_download() and not config.OFFLINE_MODE:
+        notice("Baixando o modelo de transcrição (cerca de 145 MB, só desta vez).", "warn", "·")
+        activity.start("Baixando")
+    else:
+        activity.start("Entendendo")
+    try:
+        segments, _ = config.get_whisper().transcribe(
+            audio.flatten(),
+            language=config.WHISPER_LANG,
+            beam_size=1,
+            best_of=1,
+            temperature=0.0,
+            vad_filter=True,
+            without_timestamps=True,
+            condition_on_previous_text=False,
+            initial_prompt=(
+                "Jarvis, CachyOS, Arch Linux, Ollama, Python, PDF, Excel, terminal, script, Konsole, "
+                "Piper, CAVA, RA, Markdown, bash, zsh, Linux, RAM, CPU."
+            ),
+        )
+        text = " ".join(segment.text.strip() for segment in segments).strip()
+    except Exception as exc:
+        activity.stop()
+        notice(f"Erro na transcrição: {exc}", "error", "✗")
+        return ""
+    finally:
+        activity.stop()
+    return "" if _HALLUCINATION_RE.search(text) else text

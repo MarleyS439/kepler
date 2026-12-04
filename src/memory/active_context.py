@@ -45,10 +45,12 @@ class ActiveDocumentManager:
         "relatorio", "relatório", "termo", "contrato", "acordo", "clausula", "cláusula",
         "pagina", "página", "paginas", "páginas", "assinatura", "assinaturas", "assinado",
         "beneficiario", "beneficiário", "aluno", "alunos", "ra", "matricula", "matrícula",
-        "projeto", "nele", "nela", "neles", "nelas", "ali em cima", "acima", "anterior",
-        "leu", "lido", "aberto", "consta", "diz ali", "está escrito", "esta escrito",
+        "nele", "nela", "neles", "nelas", "ali em cima", 
+        "leu", "lido", "consta", "diz ali", "está escrito", "esta escrito",
         "no que você leu", "no que voce leu", "que você abriu", "que voce abriu"
     }
+
+    _REFERENCE_RE = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, DOC_REFERENCE_TERMS), key=len, reverse=True)) + r")\b")
 
     # Padrões que indicam intenção de disparar ferramenta externa (ação do sistema)
     ACTION_PATTERNS = [
@@ -167,9 +169,9 @@ class ActiveDocumentManager:
                 return False
 
         # 1. Menção direta a termos de referência a documentos ou histórico recente
-        for term in self.DOC_REFERENCE_TERMS:
-            if term in q_lower:
-                return True
+        #    (palavra inteira: 'ra' não pode casar dentro de 'para', 'hora' ou 'escreva')
+        if self._REFERENCE_RE.search(q_lower):
+            return True
 
         # 2. Menção ao próprio nome do arquivo ou parte dele
         doc_name_lower = self._current_doc.get("name", "").lower()
@@ -188,10 +190,8 @@ class ActiveDocumentManager:
         fact_card = self._current_doc.get("fact_card", {})
         for cat, items in fact_card.items():
             for item in items:
-                item_lower = item.lower()
-                for w in significant_query_words:
-                    if len(w) >= 3 and w in item_lower:
-                        return True
+                if significant_query_words.intersection(re.findall(r"\w+", item.lower())):
+                    return True
 
         # Se não for entidade direta, exige pelo menos 2 palavras-chave coincidentes
         # para evitar que uma única palavra comum (ex: 'engenharia') sequestre uma dúvida genérica

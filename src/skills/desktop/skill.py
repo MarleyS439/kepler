@@ -26,6 +26,8 @@ class DesktopSkill(Skill):
     Controlador de sessão Wayland, captura de tela multi-monitor e estado do desktop.
     """
 
+    direct_actions = frozenset({"monitors", "lock", "suspend"})
+
     @property
     def name(self) -> str:
         """
