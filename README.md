@@ -108,6 +108,7 @@ Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem t
 - **Palavra de ativação:** ligue em Configurações → Voz, ou no menu da bandeja, e diga "Kepler" mesmo com a janela fechada. Um balão no canto da tela mostra o que ele ouviu e a resposta.
 - **KRunner:** aperte `Alt+Espaço` e digite `kp:` seguido do pedido, como `kp: timer de 10 minutos`. A resposta aparece em um balão no alto da tela, onde dá para continuar perguntando.
 - **Habilidades:** mostra o que cada uma pode fazer e deixa escolher entre *livre*, *perguntar* e *desligada*, para a habilidade inteira ou para cada ação.
+- **Excluir a conversa:** o botão com a lixeira, no alto da janela.
 - **Início automático:** em Configurações → Janela e bandeja. O modelo de IA só vai para a memória quando você usar.
 
 Para criar um atalho de teclado, abra Configurações do Sistema → Teclado → Atalhos, adicione o Kepler e escolha a tecla de "Falar agora" ou "Nova conversa". Pela linha de comando há `kepler --desktop --listen`, `--toggle`, `--ask "pergunta"`, `--quit` e outras opções (`kepler --desktop --help`).
@@ -179,6 +180,7 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | `/doc [limpar]` | Mostra ou fecha o documento aberto |
 | `/compact` | Resume a conversa com o modelo, para liberar contexto |
 | `/limpar` | Começa uma conversa nova |
+| `/excluir` | Exclui a conversa, fecha o documento aberto e apaga as perguntas dela do histórico das setas. Pede confirmação e mantém o que você salvou com `/salvar` |
 | `/skills [nome] [ação] [permissão]` | Lista as habilidades, mostra uma delas ou muda a permissão: `/skills docker perguntar`, `/skills terminal exec desligada` ✱ |
 | `/status` `/ajuda` `/sair` | Estado do computador, ajuda e encerrar |
 

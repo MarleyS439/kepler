@@ -62,6 +62,13 @@ Kirigami.ScrollablePage {
             onTriggered: backend.newConversation()
         },
         Kirigami.Action {
+            text: "Excluir"
+            icon.name: "edit-delete"
+            tooltip: "Excluir esta conversa"
+            enabled: backend.conversation.count > 0
+            onTriggered: removal.open()
+        },
+        Kirigami.Action {
             text: "Salvar a conversa"
             icon.name: "document-save"
             displayHint: Kirigami.DisplayHint.AlwaysHide
@@ -169,6 +176,43 @@ Kirigami.ScrollablePage {
                         onClicked: modelData.endsWith(" ") ? composer.suggest(modelData) : backend.send(modelData)
                     }
                 }
+            }
+        }
+    }
+
+    Kirigami.PromptDialog {
+        id: removal
+
+        parent: page.QQC2.Overlay.overlay
+        title: "Excluir a conversa?"
+        subtitle: "As mensagens serão apagadas e o documento aberto será fechado. Não dá para desfazer.\n\nArquivos que você salvou continuam no computador."
+        dialogType: Kirigami.PromptDialog.Warning
+        preferredWidth: Kirigami.Units.gridUnit * 24
+        showCloseButton: false
+        standardButtons: Kirigami.Dialog.NoButton
+        onOpened: keep.forceActiveFocus()
+
+        footer: RowLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            Item { Layout.fillWidth: true }
+            QQC2.Button {
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                text: "Excluir"
+                icon.name: "edit-delete"
+                onClicked: {
+                    removal.close();
+                    backend.deleteConversation();
+                }
+            }
+            QQC2.Button {
+                id: keep
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                text: "Cancelar"
+                icon.name: "dialog-cancel"
+                onClicked: removal.close()
+                Keys.onReturnPressed: clicked()
             }
         }
     }

@@ -22,16 +22,19 @@ from core import llm, settings
 from memory.active_context import active_context
 from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, compact_history, get_history_token_estimate, reset_history
-from skills import policy
+from skills import guardrails, policy
 from skills.maps import location
 from skills.nextcloud import client as nextcloud
 from skills.nextcloud.skill import choose as choose_list
 from skills.registry import registry
 from ui import events, render, theme
+from ui.live import screen
 from ui.render import activity, notice
 from ui.theme import console
 
 EXPORT_DIR = BASE_DIR / "conversas"
+# Arquivos criados por /salvar na conversa atual
+_saved_copies: List[Path] = []
 
 
 class Command(NamedTuple):
@@ -410,6 +413,7 @@ def _export(arg: str) -> None:
     except OSError as exc:
         notice(f"Não foi possível salvar: {exc}", "error", "✗")
         return
+    _saved_copies.append(path)
     notice(f"Conversa salva em {path}")
 
 
@@ -428,10 +432,38 @@ def _compact(_: str) -> None:
 
 
 def _reset(_: str) -> None:
+    from ui import prompt
+
     reset_history()
     fast_cache.clear()
+    _saved_copies.clear()
+    prompt.new_conversation()
     events.emit("clear")
     notice("Conversa zerada.")
+
+
+def _delete(arg: str) -> None:
+    """Exclui a conversa. A janela já confirmou no próprio diálogo quando envia 'sim'."""
+    from ui import prompt
+
+    if normalize_input(arg) != "sim" and not guardrails.confirm_user_action(
+        "Excluir a conversa", "As mensagens, o documento aberto e as perguntas no histórico serão apagados. Não dá para desfazer."
+    ):
+        notice("A conversa foi mantida.", "dim2", "·")
+        return
+    reset_history()
+    fast_cache.clear()
+    active_context.clear()
+    guardrails.forget_session()
+    copies = [str(path) for path in _saved_copies if path.exists()]
+    _saved_copies.clear()
+    screen.clear()
+    try:
+        prompt.new_conversation(forget=True)
+    except OSError as exc:
+        notice(f"A conversa foi excluída, mas não consegui limpar o histórico de digitação: {exc}", "error", "✗")
+        return
+    notice("Conversa excluída." + (f" A cópia que você salvou continua em {', '.join(copies)}" if copies else ""))
 
 
 _WINDOW_KEYS = (
@@ -508,6 +540,9 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/doc", "/documento"), "ver ou fechar o documento ativo", _document, "Conversa", "[limpar]", lambda: (("limpar", "fechar documento"),)),
     Command(("/compact", "/compactar"), "resumir o que já foi conversado", _compact, "Conversa", phrases=("compactar contexto",)),
     Command(("/limpar", "/clear", "/reset"), "começar uma conversa nova", _reset, "Conversa", phrases=("limpar conversa", "nova conversa")),
+    Command(("/excluir", "/apagar", "/delete"), "excluir a conversa e o que ela deixou no histórico", _delete, "Conversa",
+            phrases=tuple(f"{verb} {what}" for verb in ("excluir", "exclua", "exclui", "apagar", "apague", "apaga", "deletar", "delete", "deleta")
+                          for what in ("conversa", "a conversa", "esta conversa", "essa conversa"))),
     Command(("/status",), "computador, modelo e uso do contexto", _status, "Informações"),
     Command(("/skills",), "ver o que o assistente sabe fazer e limitar cada habilidade", _skills, "Informações", "[nome] [permissão]", _skill_arguments,
             phrases=("liste suas skills", "lista suas skills", "listar skills", "quais sao suas skills", "quais skills voce tem",

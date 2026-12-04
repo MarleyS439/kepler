@@ -219,6 +219,7 @@ class Backend(QObject):
     asked = Signal(str)
     exited = Signal()
     openWindow = Signal()
+    forgotten = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -387,6 +388,12 @@ class Backend(QObject):
         self.command("/limpar")
 
     @Slot()
+    def deleteConversation(self) -> None:
+        """Exclui a conversa; quem chama já pediu a confirmação."""
+        self.cancel()
+        self.command("/excluir sim")
+
+    @Slot()
     def listen(self) -> None:
         """Ouve uma mensagem pelo microfone."""
         self._requested_listen = self._by_voice = True
@@ -533,6 +540,10 @@ class Backend(QObject):
             self.completions.emit(message["id"], message["items"])
         elif kind == "clear":
             self._conversation.clear()
+            self._heard, self._answered, self._parts = "", False, []
+            self._refresh_balloon()
+        elif kind == "forget":
+            self.forgotten.emit()
         elif kind == "exit":
             self._exiting = True
 

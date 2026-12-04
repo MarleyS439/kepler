@@ -98,6 +98,12 @@ def note_found_urls(urls: Iterable[str]) -> None:
     _found_urls.extend(_url_key(url) for url in urls)
 
 
+def forget_session() -> None:
+    """Esquece as mensagens e os endereços da conversa excluída."""
+    _user_texts.clear()
+    _found_urls.clear()
+
+
 def _url_key(url: str) -> str:
     return re.sub(r"^https?://", "", url.strip()).rstrip("/")
 

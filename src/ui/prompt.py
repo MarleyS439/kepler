@@ -15,7 +15,8 @@ import signal
 import sys
 import threading
 from contextlib import contextmanager
-from typing import Any, Callable, Iterator, Optional
+from pathlib import Path
+from typing import Any, Callable, Iterable, Iterator, List, Optional
 
 from prompt_toolkit.application import Application
 from prompt_toolkit.application.current import get_app
@@ -62,6 +63,22 @@ _WHEEL_ROWS = 3
 _completer = AssistantCompleter()
 
 
+class TypedHistory(FileHistory):
+    """Histórico das setas, guardado em arquivo, que consegue esquecer o que foi digitado em uma conversa."""
+
+    def forget(self, texts: Iterable[str]) -> None:
+        """Apaga do arquivo e da memória todas as ocorrências dos textos."""
+        unwanted = set(texts)
+        # Cada registro é uma linha "# data" seguida do texto, com "+" no começo de cada linha
+        entries = re.split(r"(?m)^(?=# )", Path(self.filename).read_text(encoding="utf-8", errors="replace"))
+        kept = [e for e in entries if "\n".join(line[1:] for line in e.split("\n") if line.startswith("+")) not in unwanted]
+        replacement = Path(f"{self.filename}.novo")
+        with open(os.open(replacement, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+            file.write("".join(kept))
+        replacement.replace(self.filename)
+        self._loaded_strings = [text for text in self._loaded_strings if text not in unwanted]
+
+
 class InputBar:
     """Barra fixa: aplicação prompt_toolkit em segundo plano e a fila de mensagens digitadas."""
 
@@ -75,6 +92,8 @@ class InputBar:
         self._draft = Document()
         self._busy = False
         self._copied = False
+        # O que foi digitado na conversa atual
+        self._typed: List[str] = []
         self.buffer = self._build_buffer()
         self.app = self._build_app()
 
@@ -152,6 +171,14 @@ class InputBar:
         finally:
             screen._loop.call_soon_threadsafe(end)
 
+    def new_conversation(self, forget: bool) -> None:
+        """Começa a contar outra conversa; com forget, o que foi digitado na atual sai do histórico."""
+        typed, self._typed = self._typed, []
+        if forget:
+            self.buffer.history.forget(typed)
+            # As setas percorrem uma cópia do histórico, refeita ao reiniciar o campo
+            self._call(lambda: self.buffer.reset(self.buffer.document))
+
     # ---- thread da barra
 
     def _run(self) -> None:
@@ -185,6 +212,7 @@ class InputBar:
             buffer.reset()
             self._answers.put(text)
         elif text.strip():
+            self._typed.append(text)
             self._messages.put(clean(text))
         elif self._busy:
             self._skip.set()
@@ -197,7 +225,7 @@ class InputBar:
         os.close(os.open(HISTORY_FILE, os.O_CREAT | os.O_APPEND, 0o600))
         idle = Condition(lambda: not self._asking)
         return Buffer(
-            history=FileHistory(str(HISTORY_FILE)),
+            history=TypedHistory(str(HISTORY_FILE)),
             auto_suggest=ConditionalAutoSuggest(AutoSuggestFromHistory(), idle),
             completer=ThreadedCompleter(_completer),
             complete_while_typing=Condition(
@@ -525,6 +553,12 @@ def skip_requested() -> bool:
     if _bar:
         return _bar.skip_requested()
     return sys.stdin.isatty() and poll() is not None
+
+
+def new_conversation(forget: bool = False) -> None:
+    """Avisa que outra conversa começou; com forget, o que foi digitado na anterior é esquecido."""
+    if _bar:
+        _bar.new_conversation(forget)
 
 
 def confirm(label: str, detail: str) -> bool:

@@ -71,6 +71,14 @@ QQC2.Pane {
             ask(false);
     }
 
+    Connections {
+        target: backend
+        function onForgotten(): void {
+            composer.sentMessages = [];
+            composer.recalled = -1;
+        }
+    }
+
     padding: Kirigami.Units.largeSpacing
     Kirigami.Theme.colorSet: Kirigami.Theme.Window
     Kirigami.Theme.inherit: false

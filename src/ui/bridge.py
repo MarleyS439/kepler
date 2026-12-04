@@ -299,6 +299,11 @@ class Bridge:
             return True
         return False
 
+    def new_conversation(self, forget: bool) -> None:
+        """Na janela, as mensagens das setas ficam só na memória dela."""
+        if forget:
+            self.emit("forget")
+
     def confirm(self, label: str, detail: str) -> bool:
         """Pergunta na janela se uma ação está autorizada. Só vale a resposta a esta pergunta."""
         self._ask_id += 1

@@ -489,6 +489,15 @@ class DesktopTest(unittest.TestCase):
             self.assertIn("Agora são", until("text")["delta"])
             send(type="complete", id=7, text="/mod", tab=False)
             self.assertEqual(until("completions")["items"][0]["text"], "/modelo ")
+            # Excluir a conversa: pergunta se foi digitado, e não de novo se a janela já confirmou
+            send(type="message", text="exclua a conversa")
+            send(type="answer", id=until("ask")["id"], allow=False)
+            self.assertIn("negado", until("notice")["text"])
+            self.assertIn("mantida", until("notice")["text"])
+            send(type="message", text="/excluir sim", quiet=True)
+            until("clear")
+            until("forget")
+            self.assertIn("excluída", until("notice")["text"])
             # A autorização só vale para a pergunta que está na tela
             send(type="message", text="/skills clipboard perguntar", quiet=True)
             self.assertTrue(until("notice")["quiet"])
@@ -656,6 +665,43 @@ class CacheTest(unittest.TestCase):
             self.assertIsNone(cache.get(query), query)
         cache.store_if_safe("clima em Santos", "22 graus", ["weather"])
         self.assertEqual(cache.get("Clima em Santos"), "22 graus")
+
+
+class DeleteTest(unittest.TestCase):
+    """Exclusão da conversa."""
+
+    def test_typed_history_forgets_only_what_was_asked(self):
+        from ui.prompt import TypedHistory
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "historico"
+            history = TypedHistory(str(path))
+            for text in ("antiga", "segredo", "duas\nlinhas", "# com cerquilha"):
+                history.append_string(text)
+            history.forget(["segredo", "duas\nlinhas"])
+            self.assertEqual(history.get_strings(), ["antiga", "# com cerquilha"])
+            self.assertEqual(list(TypedHistory(str(path)).load_history_strings()), ["# com cerquilha", "antiga"])
+            self.assertNotIn("segredo", path.read_text())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual([p.name for p in Path(folder).iterdir()], ["historico"])
+
+    def test_deletes_only_after_confirmation_and_keeps_saved_copies(self):
+        from ui import commands
+        memory.reset_history()
+        self.addCleanup(memory.reset_history)
+        memory.HISTORY.append({"role": "user", "content": "segredo"})
+        with tempfile.TemporaryDirectory() as folder, patch.object(commands, "notice") as notice, patch.object(commands.screen, "clear"), \
+             patch.object(commands.active_context, "clear") as close, patch.object(commands.guardrails, "confirm_user_action", return_value=False) as ask:
+            copy = Path(folder) / "copia.md"
+            commands.handle_command(f"/salvar {copy}")
+            commands.handle_command("Apague a conversa.")
+            self.assertEqual(len(memory.HISTORY), 2)
+            close.assert_not_called()
+            ask.return_value = True
+            commands.handle_command("/excluir")
+            self.assertEqual(len(memory.HISTORY), 1)
+            close.assert_called_once()
+            self.assertTrue(copy.exists())
+            self.assertIn(str(copy), notice.call_args[0][0])
 
 
 class HistoryTest(unittest.TestCase):
