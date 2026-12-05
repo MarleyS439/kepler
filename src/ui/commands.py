@@ -91,8 +91,14 @@ def _images(arg: str) -> None:
         if problem:
             notice(f"Não salvei: {problem}.", "error", "✗")
             return
-        providers.save_credentials(account, token)
-        notice("Cloudflare configurada. As imagens passam a sair do FLUX.1, de graça até a cota do dia.")
+        from core.wallet import WalletError
+
+        try:
+            providers.save_credentials(account, token)
+        except WalletError as exc:
+            notice(f"Não salvei: {exc}. Sem o KWallet, use as variáveis CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN.", "error", "✗")
+            return
+        notice("Cloudflare configurada no KWallet. As imagens passam a sair do FLUX.1, de graça até a cota do dia.")
     elif words and normalize_input(words[0]) in ("sair", "off", "remover", "apagar"):
         notice("Apaguei a conta da Cloudflare. As imagens voltam a sair do Pollinations." if providers.forget_credentials()
                else "Não havia conta da Cloudflare configurada.")

@@ -211,7 +211,7 @@ O modelo local reescreve o pedido como um prompt em inglês, que os geradores en
 
 | Serviço | Precisa de | Qualidade | Limite gratuito |
 |---|---|---|---|
-| **Cloudflare Workers AI** (FLUX.1 schnell) | Conta gratuita e um token | Boa, 1024×1024, uns 5 s | 10.000 "neurons" por dia, o bastante para dezenas de imagens; passando disso, falha até 21h (00:00 UTC) e nunca cobra |
+| **Cloudflare Workers AI** (FLUX.1 schnell) | Conta gratuita e um token | Boa, 1024×1024, sem marca, uns 3 s | 10.000 "neurons" por dia; cada imagem gasta uns 173, então dá umas 57 por dia; passando disso, falha até 21h (00:00 UTC) e nunca cobra |
 | **Pollinations** | Nada | Menor, até 768×768, com a marca dele num canto | Uma imagem a cada 45 segundos; o Kepler espera sozinho quando falta pouco |
 
 Sem a Cloudflare configurada, usa o Pollinations. Com ela, o Pollinations fica de reserva para quando a cota do dia acaba ou o token falha.
@@ -219,11 +219,11 @@ Sem a Cloudflare configurada, usa o Pollinations. Com ela, o Pollinations fica d
 **Configurar a Cloudflare (uns 3 minutos, sem cartão):**
 
 1. Crie uma conta em [dash.cloudflare.com](https://dash.cloudflare.com/sign-up) (só e-mail e senha).
-2. Abra **AI → Workers AI** e clique em **Use REST API**. Ali aparece o **ID da conta** (32 letras e números).
+2. Abra **AI → Workers AI** e clique em **Use REST API** (o Kepler usa só o modelo `flux-1-schnell`, que entra no plano gratuito; modelos como o FLUX.2 pedem plano pago). Ali aparece o **ID da conta** (32 letras e números).
 3. Na mesma página, em **Create a Workers AI API Token**, crie o token. Ele vem com as permissões **Workers AI: Read** e **Edit**, e só serve para isso.
 4. No Kepler, coloque os dois em **Configurações → Gerar imagens** e clique em **Conferir e salvar**. No terminal: `/imagens cloudflare <ID da conta> <token>`.
 
-O token é conferido antes de ser salvo, fica em `~/.voice_assistant/cloudflare.json` com permissão só para o seu usuário, e não aparece na conversa nem no histórico das setas. `/imagens` mostra qual serviço está em uso; `/imagens sair` apaga a conta. Também dá para usar as variáveis `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`.
+O token é conferido antes de ser salvo e fica no **KWallet** (pasta *Kepler* da carteira do KDE), nunca em arquivo; não aparece na conversa nem no histórico das setas. Com a carteira fechada, o KDE pede a senha dela. `/imagens` mostra qual serviço está em uso; `/imagens sair` apaga a conta. Também dá para usar as variáveis `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`.
 
 ### Mapas e localização
 
@@ -387,7 +387,7 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 | `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
 | `GEMINI_API_KEY` | nenhuma | Chave do Gemini, no lugar do arquivo `gemini.key` ou do `.env` da pasta do projeto |
 | `KEPLER_SONG_SECONDS` | `6` | Segundos ouvidos em cada tentativa de reconhecer música |
-| `KEPLER_IMAGE_STEPS` | `6` | Passos do FLUX.1 na Cloudflare (1 a 8): mais passos, mais detalhe e mais gasto da cota |
+| `KEPLER_IMAGE_STEPS` | `4` | Passos do FLUX.1 na Cloudflare (1 a 8): mais passos, mais detalhe e mais gasto da cota |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | — | Conta e token da Cloudflare para gerar imagens, no lugar de **Configurações → Gerar imagens** |
 | `KEPLER_EYES_DEVICE` | `/dev/video0` | Câmera do Kepler Eyes |
 | `KEPLER_EYES_MINUTES` | `10` | Minutos sem uso até os olhos desligarem sozinhos |

@@ -136,8 +136,13 @@ class Bridge:
         if problem:
             self.emit("notice", text=f"Não salvei: {problem}.", style="error")
         else:
-            providers.save_credentials(account.strip().lower(), token.strip())
-            self.emit("notice", text="Cloudflare configurada. As imagens passam a sair do FLUX.1.", style="ok")
+            from core.wallet import WalletError
+
+            try:
+                providers.save_credentials(account.strip().lower(), token.strip())
+                self.emit("notice", text="Cloudflare configurada no KWallet. As imagens passam a sair do FLUX.1.", style="ok")
+            except WalletError as exc:
+                self.emit("notice", text=f"Não salvei: {exc}.", style="error")
         self._send_details()
 
     def _attach_eyes(self) -> None:

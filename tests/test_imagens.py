@@ -94,14 +94,29 @@ class ProvidersTest(unittest.TestCase):
             self.assertEqual(skill._make("a cat")[0], JPEG)
         sleep.assert_called_once_with(4.0)
 
-    def test_credentials_file_is_private(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(providers, "CREDENTIALS_FILE", Path(folder) / "cloudflare.json"), \
+    def test_credentials_live_in_kwallet(self):
+        stored = {}
+        with patch.object(providers.wallet, "write", side_effect=stored.__setitem__), \
+                patch.object(providers.wallet, "read", side_effect=stored.get), \
+                patch.object(providers.wallet, "remove", side_effect=lambda key: stored.pop(key, None) is not None), \
+                patch.object(providers, "_cached", None), \
                 patch.dict("os.environ", {"CLOUDFLARE_ACCOUNT_ID": "", "CLOUDFLARE_API_TOKEN": ""}):
             providers.save_credentials("a" * 32, "segredo")
-            self.assertEqual(providers.CREDENTIALS_FILE.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(list(stored), ["cloudflare"])
+            providers._cached = None
             self.assertEqual(providers.credentials(), ("a" * 32, "segredo"))
             self.assertTrue(providers.forget_credentials())
             self.assertIsNone(providers.credentials())
+
+    def test_wallet_value_goes_through_stdin(self):
+        from core import wallet
+
+        with patch.object(wallet.shutil, "which", return_value="/usr/bin/kwallet-query"), \
+                patch.object(wallet, "_wallet", return_value="kdewallet"), \
+                patch.object(wallet.subprocess, "run", return_value=MagicMock(returncode=0)) as run:
+            wallet.write("cloudflare", "segredo")
+        self.assertNotIn("segredo", run.call_args.args[0])
+        self.assertEqual(run.call_args.kwargs["input"], "segredo")
 
     def test_verify_rejects_a_bad_account_without_calling(self):
         with patch.object(providers.requests, "get") as get:
