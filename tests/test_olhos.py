@@ -16,7 +16,7 @@ SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from eyes import detector, manager, tracking  # noqa: E402
+from eyes import detector, guard, manager, tracking  # noqa: E402
 from eyes.manager import Eyes, EyesError  # noqa: E402
 
 
@@ -136,6 +136,9 @@ class ManagerTest(unittest.TestCase):
                        patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.folder)})):
             target.start()
             self.addCleanup(target.stop)
+        for target in (patch.object(guard, "screen_locked", return_value=False), patch.object(guard.Guard, "_watch_lock")):
+            target.start()
+            self.addCleanup(target.stop)
         self.eyes = Eyes()
         self.addCleanup(self.eyes.stop)
         self.changes = []
@@ -192,6 +195,65 @@ class ManagerTest(unittest.TestCase):
     def test_snapshot_needs_eyes_on(self):
         with self.assertRaises(EyesError):
             self.eyes.snapshot()
+
+
+    def test_pause_frees_the_camera_and_resume_brings_it_back(self):
+        self.eyes.start()
+        self.assertTrue(self.wait(lambda: self.eyes.summary()["ready"]))
+        first = self.eyes._process
+        self.eyes.pause(manager.HOWDY)
+        self.assertIsNotNone(first.poll(), "o processo morre na hora")
+        state = self.eyes.summary()
+        self.assertTrue(state["on"])
+        self.assertIn("Howdy", state["paused"])
+        with self.assertRaises(EyesError):
+            self.eyes.snapshot()
+        self.eyes.pause(manager.LOCK)
+        self.eyes.resume(manager.HOWDY)
+        self.assertIsNone(self.eyes._process, "ainda bloqueada")
+        self.assertIn("bloqueada", self.eyes.summary()["paused"])
+        self.eyes.resume(manager.LOCK)
+        self.assertTrue(self.wait(lambda: self.eyes.summary()["ready"]))
+        self.assertIsNot(self.eyes._process, first)
+        self.assertEqual(self.eyes.summary()["paused"], "")
+
+    def test_starts_paused_when_the_screen_is_locked(self):
+        with patch.object(guard, "screen_locked", return_value=True):
+            self.eyes.start()
+        self.assertIsNone(self.eyes._process)
+        self.assertIn("bloqueada", self.eyes.summary()["paused"])
+
+class GuardTest(unittest.TestCase):
+    def test_recognizes_howdy(self):
+        self.assertTrue(guard.is_howdy(b"/usr/bin/python3\0/lib/security/howdy/compare.py\0marley\0"))
+        self.assertTrue(guard.is_howdy(b"/usr/bin/python3\0/usr/bin/howdy\0add\0"))
+        self.assertFalse(guard.is_howdy(b"/usr/bin/python3\0main.py\0"))
+        self.assertFalse(guard.is_howdy(b"vim\0notas\0mais\0howdy/compare.py\0"), "só o começo da linha de comando conta")
+
+    def test_pauses_while_howdy_runs(self):
+        events, processes = [], {"1": b"init\0"}
+        watcher = guard.Guard(lambda r: events.append(("pausa", r)), lambda r: events.append(("volta", r)))
+        with patch.object(guard.os, "listdir", side_effect=lambda _: list(processes)), \
+                patch.object(guard, "_command_line", side_effect=lambda pid: processes.get(pid, b"")), \
+                patch.object(guard, "screen_locked", return_value=False), patch.object(guard.Guard, "_watch_lock"):
+            watcher.start()
+            processes["50"] = b"/usr/bin/python3\0/lib/security/howdy/compare.py\0marley\0"
+            time.sleep(0.3)
+            self.assertTrue(watcher.howdy_running)
+            del processes["50"]
+            time.sleep(0.3)
+            watcher.stop()
+        self.assertEqual(events, [("pausa", "howdy"), ("volta", "howdy")])
+
+    def test_follows_the_screen_lock(self):
+        events = []
+        monitor = MagicMock()
+        monitor.stdout = iter(["/ScreenSaver: org.freedesktop.ScreenSaver.ActiveChanged (true,)\n",
+                               "/ScreenSaver: org.freedesktop.ScreenSaver.ActiveChanged (false,)\n"])
+        watcher = guard.Guard(lambda r: events.append(("pausa", r)), lambda r: events.append(("volta", r)))
+        with patch.object(guard.subprocess, "Popen", return_value=monitor):
+            watcher._watch_lock()
+        self.assertEqual(events, [("pausa", "lock"), ("volta", "lock")])
 
 
 class ModelTest(unittest.TestCase):

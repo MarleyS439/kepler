@@ -48,6 +48,8 @@ FormCard.FormCardPage {
             description: {
                 if (page.eyes.error)
                     return page.eyes.error;
+                if (page.eyes.paused)
+                    return `Pausados: ${page.eyes.paused}. A câmera foi solta e volta sozinha`;
                 if (!page.eyes.on)
                     return "A câmera fica desligada. Também dá para dizer “ligue os olhos” ou usar /eyes on";
                 if (!page.eyes.ready)
@@ -186,6 +188,7 @@ FormCard.FormCardPage {
 
     FormCard.FormSectionText {
         text: "Tudo roda neste computador: nenhuma imagem é gravada em disco nem enviada para a internet. Os olhos reconhecem "
-            + "que há uma pessoa, mas não quem ela é, e desligam sozinhos depois de 10 minutos sem uso."
+            + "que há uma pessoa, mas não quem ela é, e desligam sozinhos depois de 10 minutos sem uso. Com a tela bloqueada ou "
+            + "quando o Howdy vai reconhecer seu rosto, eles soltam a câmera na hora e voltam depois."
     }
 }

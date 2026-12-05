@@ -4,6 +4,7 @@ Kepler Eyes do lado do assistente: liga e desliga o processo dos olhos, guarda o
 - O modelo (YOLOX-Nano, 3,6 MB) é baixado na primeira vez e conferido pelo SHA-256.
 - Se o processo cair, ele é reiniciado até 3 vezes em 2 minutos; câmera ocupada ou ausente não é reiniciada.
 - Sem uso por KEPLER_EYES_MINUTES (10 por padrão), os olhos desligam sozinhos e a câmera é solta.
+- A câmera é solta na hora com a tela bloqueada ou quando o Howdy vai reconhecer um rosto, e volta depois.
 - Nada é gravado em disco: a prévia e as fotos para descrever ficam na pasta temporária da sessão (em memória).
 """
 
@@ -11,15 +12,17 @@ import atexit
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Set
 
 from config.paths import BASE_DIR
+from eyes.guard import HOWDY, LOCK, Guard
 
 MODEL_URL = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx"
 MODEL_SHA256 = "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d"
@@ -30,6 +33,7 @@ IDLE_MINUTES = float(os.getenv("KEPLER_EYES_MINUTES", "10"))
 MAX_RESTARTS = 3
 RESTART_WINDOW = 120.0
 EXIT_CAMERA = 3
+PAUSED = {LOCK: "a tela está bloqueada", HOWDY: "o Howdy está usando a câmera para reconhecer seu rosto"}
 
 
 class EyesError(RuntimeError):
@@ -89,6 +93,9 @@ class Eyes:
         self._preview = False
         self._touched = 0.0
         self._exit_hook = False
+        self._paused: Set[str] = set()
+        self._guard: Optional[Guard] = None
+        self._model = MODEL_FILE
         self.listener: Optional[Callable[[Dict[str, Any]], None]] = None
         self.frame_listener: Optional[Callable[[Dict[str, Any]], None]] = None
         self.stopped_listener: Optional[Callable[[str], None]] = None
@@ -96,7 +103,7 @@ class Eyes:
 
     def _reset(self) -> None:
         self.state: Dict[str, Any] = {"on": False, "ready": False, "objects": [], "sentence": "", "error": "", "since": 0.0,
-                                      "stats": {}, "preview": self._preview}
+                                      "stats": {}, "preview": self._preview, "paused": ""}
 
     # ---- ligar e desligar
 
@@ -111,10 +118,15 @@ class Eyes:
                 self.touch()
                 return
             model = ensure_model(offline)
-            self._wanted, self._restarts = True, []
+            self._model = model
+            self._wanted, self._restarts, self._paused = True, [], set()
             self._reset()
             self.state.update(on=True, since=time.time())
-            self._spawn(model)
+            # Já com a tela bloqueada ou o Howdy rodando, os olhos começam pausados
+            self._guard = Guard(self.pause, self.resume)
+            self._guard.start()
+            if not self._paused:
+                self._spawn(model)
             self.touch()
         threading.Thread(target=self._watch_idle, daemon=True, name="olhos-ociosos").start()
         if not self._exit_hook:
@@ -127,13 +139,43 @@ class Eyes:
         with self._lock:
             self._wanted = False
             process, self._process = self._process, None
+            guard, self._guard = self._guard, None
+            self._paused = set()
             self._reset()
             self.state["error"] = ""
+        if guard:
+            guard.stop()
         if process:
             _close(process)
         self._changed()
         if reason and self.stopped_listener:
             self.stopped_listener(reason)
+
+    def pause(self, reason: str) -> None:
+        """Solta a câmera na hora, sem desligar os olhos: o Howdy tem uns 0,25 s até tentar abri-la."""
+        with self._lock:
+            if not self._wanted:
+                return
+            self._paused.add(reason)
+            process, self._process = self._process, None
+            self.state.update(ready=False, objects=[], sentence="", paused=self._pause_text())
+        if process:
+            _kill_now(process)
+        self._changed()
+
+    def resume(self, reason: str) -> None:
+        with self._lock:
+            self._paused.discard(reason)
+            if not self._wanted:
+                return
+            self.state["paused"] = self._pause_text()
+            if not self._paused and self._process is None:
+                self._spawn(self._model)
+                self.touch()
+        self._changed()
+
+    def _pause_text(self) -> str:
+        return " e ".join(PAUSED[reason] for reason in sorted(self._paused))
 
     def touch(self) -> None:
         """Alguém usou os olhos: o prazo para desligar sozinhos recomeça."""
@@ -153,6 +195,8 @@ class Eyes:
         """Grava o quadro atual na pasta temporária da sessão. Raises EyesError."""
         if not self._wanted:
             raise EyesError("Os olhos estão desligados. Diga \"ligue os olhos\" ou use /eyes on.")
+        if self._paused:
+            raise EyesError(f"Os olhos estão pausados: {self._pause_text()}.")
         self.touch()
         path = runtime_dir() / f"kepler-eyes-foto-{os.getpid()}.jpg"
         self._snapshot.clear()
@@ -174,7 +218,10 @@ class Eyes:
         self._process = subprocess.Popen(
             [sys.executable, str(WORKER), str(model), DEVICE, str(preview)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1,
+            # Grupo próprio: dá para encerrar o processo e o ffmpeg juntos, de uma vez
+            start_new_session=True,
         )
+        self._preview_file = preview
         if self._preview:
             self._send({"cmd": "preview", "on": True})
         threading.Thread(target=self._read, args=(self._process, model), daemon=True, name="olhos").start()
@@ -190,27 +237,36 @@ class Eyes:
 
     def _read(self, process: subprocess.Popen, model: Path) -> None:
         assert process.stdout
-        for line in process.stdout:
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            self._on_event(process, event)
+        with process.stdout:
+            for line in process.stdout:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                self._on_event(process, event)
         code = process.wait()
+        _close_input(process)
         with self._lock:
             if process is not self._process or not self._wanted:
                 return
-            # Câmera ocupada ou ausente: não adianta tentar de novo
-            now = time.monotonic()
-            self._restarts = [t for t in self._restarts if now - t < RESTART_WINDOW] + [now]
-            give_up = code == EXIT_CAMERA or len(self._restarts) > MAX_RESTARTS
-            if give_up:
-                error = self.state.get("error") or "Os olhos pararam várias vezes e foram desligados."
-                self._wanted, self._process = False, None
-                self._reset()
-                self.state["error"] = error
+            if code == EXIT_CAMERA and self._guard and self._guard.howdy_running:
+                # O Howdy abriu a câmera primeiro: espera ele terminar, sem contar como falha
+                self._process = None
+                self._paused.add(HOWDY)
+                self.state.update(ready=False, error="", paused=self._pause_text())
+                give_up = True
             else:
-                self.state.update(ready=False)
+                # Câmera ocupada (por outro programa) ou ausente: não adianta tentar de novo
+                now = time.monotonic()
+                self._restarts = [t for t in self._restarts if now - t < RESTART_WINDOW] + [now]
+                give_up = code == EXIT_CAMERA or len(self._restarts) > MAX_RESTARTS
+                if give_up:
+                    error = self.state.get("error") or "Os olhos pararam várias vezes e foram desligados."
+                    self._wanted, self._process = False, None
+                    self._reset()
+                    self.state["error"] = error
+                else:
+                    self.state.update(ready=False)
         self._changed()
         if give_up:
             return
@@ -255,6 +311,27 @@ class Eyes:
             if self._wanted and time.monotonic() - self._touched > IDLE_MINUTES * 60:
                 minutes = f"{IDLE_MINUTES:g}"
                 self.stop(f"Desliguei os olhos depois de {minutes} minutos sem uso.")
+
+
+def _kill_now(process: subprocess.Popen) -> None:
+    """Encerra o processo dos olhos e o ffmpeg juntos; a câmera fica livre assim que eles morrem."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        process.kill()
+    process.wait()
+    _close_input(process)
+    # Sem tempo para o processo apagar a própria prévia
+    for path in runtime_dir().glob(f"kepler-eyes-{os.getpid()}.jpg*"):
+        path.unlink(missing_ok=True)
+
+
+def _close_input(process: subprocess.Popen) -> None:
+    try:
+        if process.stdin:
+            process.stdin.close()
+    except (BrokenPipeError, OSError, ValueError):
+        pass
 
 
 def _close(process: subprocess.Popen) -> None:

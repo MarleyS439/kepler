@@ -86,6 +86,8 @@ def look() -> str:
     if not state["on"]:
         return state.get("error") or OFF
     eyes.touch()
+    if state.get("paused"):
+        return f"Os olhos estão pausados porque {state['paused']}. Eles voltam sozinhos em seguida."
     if state.get("error"):
         return state["error"]
     if not state.get("ready"):

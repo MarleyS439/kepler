@@ -984,7 +984,8 @@ class Desktop(QObject):
             self._tray.setIcon(_icon(icon))
         text = {"listening": "Ouvindo", "speaking": "Falando", "working": "Pensando"}.get(
             kind, f"Esperando você dizer \"{state.get('wake_word', 'Kepler')}\"" if state["wake"] else "Pronto")
-        eyes = " · olhos ligados" if self.backend.eyes.get("on") else ""
+        eyes = self.backend.eyes
+        eyes = (" · olhos pausados" if eyes.get("paused") else " · olhos ligados") if eyes.get("on") else ""
         self._tray.setToolTip(f"{state['name']}: {text}{eyes}")
         self._talk_action.setText("Parar" if active else "Falar agora")
         self._wake_action.setText(f"Esperar eu chamar \"{state.get('wake_word', 'Kepler')}\"")
