@@ -223,6 +223,8 @@ Sem a Cloudflare configurada, usa o Pollinations. Com ela, o Pollinations fica d
 3. Na mesma página, em **Create a Workers AI API Token**, crie o token. Ele vem com as permissões **Workers AI: Read** e **Edit**, e só serve para isso.
 4. No Kepler, coloque os dois em **Configurações → Gerar imagens** e clique em **Conferir e salvar**. No terminal: `/imagens cloudflare <ID da conta> <token>`.
 
+**Cota de consumo:** cada imagem da Cloudflare vem com os neurons que gastou (uns 173), e o Kepler soma o dia. A resposta, o `/imagens` e **Configurações → Gerar imagens** mostram algo como *"Cota de hoje na Cloudflare: 346 de 10.000 neurons (3%), dá umas 55 imagens até 21:00"*. Esse contador vê só o que o Kepler gerou. Para ele mostrar o total real da conta, incluindo o que você usar fora dele, edite o token em **My Profile → API Tokens** e acrescente a permissão **Account → Account Analytics → Read**. O Kepler passa a consultar as análises da Cloudflare (com um ou dois minutos de atraso) e usa o maior dos dois números.
+
 O token é conferido antes de ser salvo e fica no **KWallet** (pasta *Kepler* da carteira do KDE), nunca em arquivo; não aparece na conversa nem no histórico das setas. Com a carteira fechada, o KDE pede a senha dela. `/imagens` mostra qual serviço está em uso; `/imagens sair` apaga a conta. Também dá para usar as variáveis `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`.
 
 ### Mapas e localização

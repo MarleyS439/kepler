@@ -123,6 +123,10 @@ def answer(path: Path, provider: str, seconds: float, note: str = "") -> str:
     text = f"Pronto! Gerei com {provider} em {seconds:.0f} s e salvei em {shown}."
     if note:
         text += f" {note}"
+    if provider.startswith("Cloudflare"):
+        quota = providers.quota()
+        if quota:
+            text += f" {providers.describe(quota)}"
     if config.RICH_REPLIES:
         # A janela mostra a imagem no lugar desta linha
         text += f"\n\n![Imagem gerada]({path.as_uri()})"

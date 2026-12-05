@@ -51,11 +51,52 @@ class RequestsTest(unittest.TestCase):
 
 
 class ProvidersTest(unittest.TestCase):
+    def setUp(self):
+        # O uso do dia vai para uma pasta temporária, nunca para a do usuário
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        patcher = patch.object(providers, "USAGE_FILE", Path(folder.name) / "uso.json")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_cloudflare_image(self):
-        body = {"success": True, "result": {"image": base64.b64encode(JPEG).decode()}}
+        body = {"success": True, "result": {"image": base64.b64encode(JPEG).decode(), "usage": {"neurons": 172.8}}}
         with patch.object(providers.requests, "post", return_value=_response(json_data=body)) as post:
             self.assertEqual(providers.cloudflare("a cat", "a" * 32, "token"), JPEG)
         self.assertEqual(post.call_args.kwargs["headers"], {"Authorization": "Bearer token"})
+        self.assertAlmostEqual(providers._load_usage()["neurons"], 172.8)
+
+    def test_quota_adds_up_and_prefers_the_account_total(self):
+        providers.record(172.8)
+        providers.record(172.8)
+        with patch.object(providers, "credentials", return_value=("a" * 32, "t")):
+            with patch.object(providers, "account_usage", return_value=None):
+                local = providers.quota()
+            with patch.object(providers, "account_usage", return_value=1000.0):
+                remote = providers.quota()
+            with patch.object(providers, "account_usage", return_value=100.0):
+                lagging = providers.quota()
+        self.assertEqual((round(local.used, 1), local.source, local.left), (345.6, "kepler", 55))
+        self.assertIn("Conta só o que o Kepler gerou", providers.describe(local))
+        self.assertEqual((remote.used, remote.source), (1000.0, "conta"))
+        self.assertEqual(lagging.source, "kepler", "as análises atrasadas não escondem as imagens recentes")
+        self.assertIn("346 de 10.000 neurons (3%), dá umas 55 imagens até", providers.describe(local))
+
+    def test_usage_resets_each_day_and_fills_when_exhausted(self):
+        providers.record(500)
+        with patch.object(providers, "_today", return_value="2999-01-01"):
+            self.assertEqual(providers._load_usage(), {})
+        providers.mark_exhausted()
+        self.assertEqual(providers._load_usage()["neurons"], providers.DAILY_NEURONS)
+
+    def test_account_usage_without_permission(self):
+        denied = _response(json_data={"data": None, "errors": [{"message": "not authorized for that account"}]})
+        with patch.object(providers, "_remote", None), patch.object(providers.requests, "post", return_value=denied):
+            self.assertIsNone(providers.account_usage("a" * 32, "t"))
+        allowed = _response(json_data={"data": {"viewer": {"accounts": [{"aiInferenceAdaptiveGroups": [
+            {"sum": {"totalNeurons": 400.5}}, {"sum": {"totalNeurons": 100}}]}]}}})
+        with patch.object(providers, "_remote", None), patch.object(providers.requests, "post", return_value=allowed):
+            self.assertEqual(providers.account_usage("a" * 32, "t"), 500.5)
 
     def test_cloudflare_errors(self):
         cases = [(_response(401), "auth"), (_response(429), "limit"),

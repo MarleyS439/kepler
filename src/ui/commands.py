@@ -105,7 +105,10 @@ def _images(arg: str) -> None:
     elif not words:
         keys = providers.credentials()
         if keys:
+            quota = providers.quota()
             notice(f"Gerando pela Cloudflare (FLUX.1, conta …{keys[0][-4:]}); o Pollinations fica de reserva. Para remover: /imagens sair.")
+            if quota:
+                notice(providers.describe(quota), "warn" if quota.percent >= 80 else "ok", "·")
         else:
             notice("Gerando pelo Pollinations, sem conta (uma imagem a cada 45 s, até 768×768, com a marca dele). Para mais qualidade, de graça: "
                    "/imagens cloudflare <ID da conta> <token>.", "warn", "·")

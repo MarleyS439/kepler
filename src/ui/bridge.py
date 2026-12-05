@@ -128,6 +128,13 @@ class Bridge:
         keys = providers.credentials()
         return f"…{keys[0][-4:]}" if keys else ""
 
+    @staticmethod
+    def _image_quota() -> str:
+        from skills.image import providers
+
+        quota = providers.quota()
+        return providers.describe(quota) if quota else ""
+
     def _save_image_account(self, account: str, token: str) -> None:
         """Confere e salva a conta da Cloudflare vinda da tela de configurações; o token nunca passa pela conversa."""
         from skills.image import providers
@@ -194,6 +201,7 @@ class Bridge:
             ktasks=config.KTASKS,
             ktasks_found=ktasks_store.installed(),
             images=self._image_account(),
+            images_quota=self._image_quota(),
             thinking_supported=llm.supports_thinking(),
             cpu_profiles=[{"name": name, "text": f"{cores} núcleos, {text}"} for name, (cores, text) in config.CPU_PROFILES.items()],
             gemini=config.GEMINI_MODE,

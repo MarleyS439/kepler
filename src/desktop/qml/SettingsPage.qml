@@ -118,7 +118,7 @@ FormCard.FormCardPage {
         FormCard.FormTextDelegate {
             text: page.details.images ? `Cloudflare (FLUX.1), conta ${page.details.images}` : "Pollinations, sem conta"
             description: page.details.images
-                ? "Melhor qualidade, de graça até a cota do dia. O Pollinations fica de reserva"
+                ? (page.details.images_quota || "Melhor qualidade, de graça até a cota do dia") + " O Pollinations fica de reserva."
                 : "Funciona sem cadastro, mas uma imagem a cada 45 s, até 768×768 e com a marca dele. A Cloudflare é gratuita e bem melhor: veja o README"
         }
         FormCard.FormTextFieldDelegate {
