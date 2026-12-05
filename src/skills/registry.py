@@ -35,6 +35,7 @@ from skills.gemini.skill import GeminiSkill
 from skills.maps.skill import MapsSkill
 from skills.media.skill import MediaSkill
 from skills.nextcloud.skill import NextcloudSkill
+from skills.ktasks.skill import KTasksSkill
 
 
 class SkillRegistry:
@@ -98,6 +99,8 @@ class SkillRegistry:
         skill = self.get(skill_name)
         if not skill:
             return f"Erro: Skill '{skill_name}' não encontrada."
+        if not skill.available():
+            return f"Aviso: a integração '{skill_name}' está desligada. Para ligar, use /{skill_name} on."
         refusal = self._refusal(skill_name, kwargs)
         if refusal:
             return refusal
@@ -147,7 +150,7 @@ class SkillRegistry:
         from config import config
         from actions.intent_router import intent_router
 
-        available_names = [name for name in self._skills if policy.own_level(name) != policy.OFF]
+        available_names = [name for name, skill in self._skills.items() if policy.own_level(name) != policy.OFF and skill.available()]
         if query:
             target_skills = intent_router.filter_skills(query, available_names, is_offline=config.OFFLINE_MODE)
         else:
@@ -211,6 +214,7 @@ class SkillRegistry:
         self.register(GeminiSkill())
         self.register(MediaSkill())
         self.register(NextcloudSkill())
+        self.register(KTasksSkill())
         self.register(MapsSkill())
 
 

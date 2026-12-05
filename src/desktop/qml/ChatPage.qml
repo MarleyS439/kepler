@@ -113,6 +113,7 @@ Kirigami.ScrollablePage {
         reuseItems: false
         delegate: Message {
             width: ListView.view.width
+            onEditRequested: text => composer.suggest(text)
         }
 
         onMovementEnded: following = atYEnd
@@ -141,24 +142,125 @@ Kirigami.ScrollablePage {
         }
 
         ColumnLayout {
+            id: welcome
+
+            // Com o KTasks ligado, as sugestões falam do dia; o texto que termina em espaço é completado pela pessoa
+            readonly property bool planner: backend.today.routine_total !== undefined
+            readonly property var suggestions: [
+                planner ? { text: "como está meu dia?", icon: "view-calendar-day" } : { text: "o que tenho na agenda hoje?", icon: "view-calendar-day" },
+                planner ? { text: "crie a tarefa ", icon: "view-task-add" } : { text: "como está o computador?", icon: "utilities-system-monitor" },
+                { text: "coloque um timer de 25 minutos para ", icon: "chronometer" },
+                { text: "pesquise sobre ", icon: "internet-web-browser" },
+                { text: "o que tem na minha tela?", icon: "video-display" },
+                { text: "resuma o arquivo ", icon: "x-office-document" }
+            ]
+
             anchors.centerIn: parent
             width: Math.min(parent.width - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 30)
             visible: backend.conversation.count === 0
             spacing: Kirigami.Units.largeSpacing
+            onVisibleChanged: if (visible) backend.loadToday()
+            Component.onCompleted: backend.loadToday()
+
+            Connections {
+                target: backend
+                // Ligar ou desligar a integração em Configurações atualiza o resumo
+                function onDetailsChanged(): void {
+                    if (welcome.visible)
+                        backend.loadToday();
+                }
+            }
 
             Image {
                 Layout.alignment: Qt.AlignHCenter
                 source: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
-                sourceSize: Qt.size(Kirigami.Units.gridUnit * 6, Kirigami.Units.gridUnit * 6)
+                sourceSize: Qt.size(Kirigami.Units.gridUnit * 5, Kirigami.Units.gridUnit * 5)
             }
             Kirigami.Heading {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                text: "Como posso ajudar?"
+                text: {
+                    const hour = new Date().getHours();
+                    return `${hour < 5 ? "Boa noite" : hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite"}! Como posso ajudar?`;
+                }
+                wrapMode: Text.Wrap
             }
+
+            // Hoje no KTasks: rotina, próximo bloco e tarefas. Clicar pede o resumo completo
+            QQC2.ItemDelegate {
+                id: todayCard
+
+                Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.smallSpacing
+                visible: welcome.planner
+                onClicked: backend.send("como está meu dia?")
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: "Ver o dia completo"
+
+                background: Rectangle {
+                    radius: Kirigami.Units.cornerRadius
+                    color: Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, todayCard.hovered ? 0.16 : 0.09)
+                    border.width: 1
+                    border.color: Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, 0.3)
+                }
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.largeSpacing
+
+                    Kirigami.Icon {
+                        Layout.alignment: Qt.AlignTop
+                        source: "view-task"
+                        implicitWidth: Kirigami.Units.iconSizes.medium
+                        implicitHeight: implicitWidth
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing / 2
+
+                        QQC2.Label {
+                            text: "Hoje no KTasks"
+                            font.weight: Font.DemiBold
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            readonly property var day: backend.today
+                            text: {
+                                const parts = [];
+                                if (day.routine_total > 0)
+                                    parts.push(`rotina: ${day.routine_done} de ${day.routine_total} feitos`);
+                                if (day.next)
+                                    parts.push(`${day.now ? "agora" : "próximo"}: ${day.next}`);
+                                return parts.length ? parts.join(" · ") : "nenhum bloco de rotina hoje";
+                            }
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: Kirigami.Theme.disabledTextColor
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            readonly property var day: backend.today
+                            text: {
+                                const parts = [`${day.tasks_today || "nenhuma"} ${day.tasks_today === 1 ? "tarefa" : "tarefas"} para hoje`];
+                                if (day.overdue > 0)
+                                    parts.push(`${day.overdue} ${day.overdue === 1 ? "atrasada" : "atrasadas"}`);
+                                return parts.join(" · ");
+                            }
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: day.overdue > 0 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
+                        }
+                    }
+                    Kirigami.Icon {
+                        source: "go-next"
+                        implicitWidth: Kirigami.Units.iconSizes.small
+                        implicitHeight: implicitWidth
+                        opacity: todayCard.hovered ? 1 : 0.5
+                    }
+                }
+            }
+
             GridLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: Kirigami.Units.largeSpacing
+                Layout.topMargin: Kirigami.Units.smallSpacing
                 // Colunas iguais mantêm o conjunto centralizado; em janela estreita, uma só
                 columns: parent.width > Kirigami.Units.gridUnit * 24 ? 2 : 1
                 uniformCellWidths: true
@@ -166,14 +268,15 @@ Kirigami.ScrollablePage {
                 rowSpacing: Kirigami.Units.smallSpacing
 
                 Repeater {
-                    model: ["como está o computador?", "o que tenho na agenda hoje?", "coloque um timer de 25 minutos para ", "pesquise sobre ", "o que tem na minha tela?", "resuma o arquivo "]
+                    model: welcome.suggestions
 
                     QQC2.Button {
-                        required property string modelData
+                        required property var modelData
 
                         Layout.fillWidth: true
-                        text: modelData.trim() + (modelData.endsWith(" ") ? "…" : "")
-                        onClicked: modelData.endsWith(" ") ? composer.suggest(modelData) : backend.send(modelData)
+                        icon.name: modelData.icon
+                        text: modelData.text.trim() + (modelData.text.endsWith(" ") ? "…" : "")
+                        onClicked: modelData.text.endsWith(" ") ? composer.suggest(modelData.text) : backend.send(modelData.text)
                     }
                 }
             }

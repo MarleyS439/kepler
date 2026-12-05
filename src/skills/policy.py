@@ -54,6 +54,9 @@ CATALOG: Dict[str, Info] = {
     "nextcloud": Info("Nextcloud", "folder-cloud", "Dia a dia", "", (
         ("add_task", "Criar tarefas"), ("complete_task", "Concluir tarefas"), ("list_tasks", "Ver suas tarefas"),
         ("add_event", "Criar eventos"), ("list_events", "Ver sua agenda"))),
+    "ktasks": Info("KTasks", "view-task", "Dia a dia", "", (
+        ("day", "Resumir o dia"), ("list_tasks", "Ver suas tarefas"), ("list_routine", "Ver sua rotina"),
+        ("add_task", "Criar tarefas"), ("complete_task", "Concluir tarefas"), ("open", "Abrir o KTasks"))),
     "timer": Info("Temporizadores", "chronometer", "Dia a dia", "", (("set", "Criar"), ("status", "Ver o tempo restante"), ("cancel", "Cancelar"))),
     "memory": Info("Notas", "knotes", "Dia a dia", "Apagar todas as notas", (("add", "Anotar"), ("list", "Ver as notas"), ("clear", "Apagar tudo"))),
     "media": Info("Música e vídeo", "media-playback-start", "Dia a dia", "", (
@@ -80,6 +83,11 @@ CATALOG: Dict[str, Info] = {
 def info(skill: str) -> Info:
     """Apresentação de uma habilidade; as que não estão no catálogo aparecem pelo próprio nome."""
     return CATALOG.get(skill) or Info(skill, "preferences-plugin", "Outras", "")
+
+
+def action_label(skill: str, action: str) -> str:
+    """O que uma ação faz, como o usuário a vê ("Resumir o dia"); vazio se ela não estiver no catálogo."""
+    return next((label for names, label in info(skill).actions if action and action in names.split()), "")
 
 
 def _saved() -> Dict[str, Any]:

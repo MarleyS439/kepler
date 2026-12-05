@@ -313,12 +313,12 @@ def period_of(text: str, now: Optional[datetime] = None) -> Tuple[date, date, st
     if re.search(r"\b(?:fim|final) de semana\b", folded):
         saturday = today if today.weekday() == 5 else monday + timedelta(days=5) if today.weekday() < 5 else today - timedelta(days=1)
         return saturday, saturday + timedelta(days=2), "no fim de semana"
-    if re.search(r"\b(?:ess[ae]|est[ae]|nest[ae]|ness[ae]|da|na) semana\b", folded):
+    if re.search(r"\b(?:[nd]?ess[ae]|[nd]?est[ae]|da|na) semana\b", folded):
         return today, monday + timedelta(days=7), "nesta semana"
     if re.search(r"\b(?:mes que vem|proximo mes)\b", folded):
         first = _add_months(today.replace(day=1), 1)
         return first, _add_months(first, 1), "no mês que vem"
-    if re.search(r"\b(?:ess[ae]|est[ae]|nest[ae]|ness[ae]|do|no) mes\b", folded):
+    if re.search(r"\b(?:[nd]?ess[ae]|[nd]?est[ae]|do|no) mes\b", folded):
         return today, _add_months(today.replace(day=1), 1), "neste mês"
     coming = re.search(rf"\bproximos ({_N}) dias\b", folded)
     if coming:

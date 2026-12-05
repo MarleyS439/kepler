@@ -113,6 +113,9 @@ Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem t
 - **KRunner:** aperte `Alt+Espaço` e digite `kp:` seguido do pedido, como `kp: timer de 10 minutos`. A resposta aparece em um balão no alto da tela, onde dá para continuar perguntando.
 - **Habilidades:** mostra o que cada uma pode fazer e deixa escolher entre *livre*, *perguntar* e *desligada*, para a habilidade inteira ou para cada ação.
 - **Conversas guardadas:** a página com o relógio lista as conversas anteriores, com busca pelas perguntas. Clique numa delas para continuar de onde parou.
+- **Tela inicial:** com a conversa vazia, ele cumprimenta conforme a hora e mostra sugestões com ícones. Com a integração do KTasks ligada, aparece o cartão **Hoje no KTasks** (blocos da rotina feitos, o próximo bloco, tarefas de hoje e atrasadas); um clique pede o resumo do dia.
+- **Mensagens e ferramentas:** cada resposta mostra o horário. Ao passar o mouse sobre uma pergunta sua aparecem o horário e os botões de copiar e de **editar e reenviar**, que põe o texto de volta na caixa de digitação. As ferramentas usadas aparecem pelo nome e ícone da habilidade e pelo que fizeram (*KTasks · Resumir o dia*), com um selo de sucesso ou erro.
+- **Notificações:** saem com o nome e o ícone do Kepler (antes o Plasma mostrava "notify-send" com um ícone de documento vazio). As de resposta pronta têm o botão **Abrir**, e as de temporizador têm **Mais 5 minutos** e **Dispensar**.
 - **Continuar, refazer e resumir:** abaixo da última resposta há botões para pedir o resto de uma resposta que parou antes do fim, para responder de novo a mesma pergunta e para resumir uma resposta longa.
 - **Avaliar as respostas:** use os botões abaixo de cada resposta, ou no balão, para dizer se ela funcionou. A página **Funcionamento** mostra as falhas e exporta um relatório.
 - **Excluir a conversa:** o botão com a lixeira, no alto da janela.
@@ -139,6 +142,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `vision` | Lê o texto de imagens e, com um modelo visual, descreve o que aparece | *"Analise o print erro.png"* |
 | **Dia a dia** | | |
 | `timer` | Temporizadores com som e notificação | *"Timer de 15 minutos para o café"* |
+| `ktasks` | Integração com o [KTasks](https://github.com/MarleyS439/ktasks): resumo do dia (rotina, tarefas e agenda do KOrganizer), tarefas pendentes, rotina de um dia e criação de tarefas. O diário fica de fora. Ligue com `/ktasks on` ou em Configurações → Integrações | *"Como está meu dia?"*, *"Minha rotina de amanhã"*, *"Crie a tarefa pagar boleto amanhã às 9h"* |
 | `nextcloud` 🌐 | Cria, lista e conclui tarefas, e cria e lista eventos na sua agenda. Conecte com `/nextcloud` | *"Marque dentista sexta às 15h"* |
 | `memory` | Notas e lembretes | *"Quais são minhas notas?"* |
 | Preferências | Lembra o que você pedir em todas as conversas, como o estilo de resposta ou os programas que usa. Veja com `/preferencias` | *"Lembre que eu prefiro respostas em tópicos"* |
@@ -152,6 +156,17 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `network` | IP, latência, Wi-Fi e Bluetooth | *"Qual é o meu IP?"* |
 | `ports` | Portas abertas e qual programa usa cada uma | *"Quem está usando a porta 11434?"* |
 | `docker` | Lista, monitora, inicia e para containers | *"Quais containers estão rodando?"* |
+
+### KTasks
+
+Com `/ktasks on`, a frase *"ativar integração com o KTasks"* ou a chave em Configurações → Integrações, o Kepler passa a usar o KTasks como central do dia:
+
+- **Lê** tarefas, listas, a rotina (com o que você marcou como feito ou pulado) e os calendários do KOrganizer que o KTasks mostra. A leitura é direta no banco do KTasks, aberto **só para leitura**. O **diário nunca é lido**: nenhuma consulta toca nas tabelas dele.
+- **Cria** tarefas pelo próprio KTasks (`ktasks --add`), que cuida da sincronização com o Nextcloud. O Kepler resolve a data antes ("sexta às 15h" vira `2026-12-11 15:00`) para os dois entenderem o mesmo, e confirma lendo a tarefa criada. Repetições como *"academia toda segunda às 7h"* ficam com o leitor do KTasks. Se o KTasks estiver fechado, ele abre na bandeja.
+- **Ainda não conclui** tarefas: o KTasks só recebe tarefas novas de outros programas, e mexer no banco com ele aberto estragaria a sincronização. O Kepler diz qual tarefa marcar e abre o app se você pedir.
+- Ligada, os pedidos de tarefas e agenda vão para o KTasks, e "me lembre de..." vira tarefa nele. Para usar o Nextcloud direto, cite-o na frase (*"minhas tarefas no Nextcloud"*). Desligada, tudo volta como antes.
+
+O banco é procurado em `~/.local/share/ktasks/ktasks.db`; outro caminho vai em `KTASKS_DB`.
 
 ### Mapas e localização
 
@@ -182,6 +197,7 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | `/modelo [nome]` | Lista ou troca o modelo de IA ✱ |
 | `/desempenho [perfil]` | `economico`, `equilibrado` (padrão) ou `maximo` ✱ |
 | `/pensar [on\|off]` | Raciocinar antes de responder, nos modelos que têm esse modo (como o qwen3). Desligado por padrão |
+| `/ktasks [on\|off]` | Liga ou desliga a integração com o KTasks: tarefas, rotina e agenda do dia |
 | `/transcricao [modelo]` | `base` (padrão, mais leve) ou `small` (entende melhor, três vezes mais lento) ✱ |
 | `/tema [nome]` | No terminal: `kepler`, `ambar`, `matrix`, `dracula`, `nord` ou `claro` ✱ |
 | `/nome [novo nome]` | Troca o nome do assistente ✱ |
@@ -236,7 +252,7 @@ No terminal:
 | Nextcloud | As tarefas e os eventos que você criar ou consultar. Com ele conectado, "me lembra de..." também vira tarefa | Só o seu servidor |
 | IP e teste de conexão | Uma consulta do seu IP público e o ping | ipify e o endereço testado |
 
-O áudio do microfone nunca sai do computador. O teste de ping é o único que funciona também com `/offline`, e só se você pedir.
+A integração com o KTasks é local: o Kepler lê o banco do KTasks só para leitura, nunca o diário, e as tarefas novas passam pelo próprio KTasks. O áudio do microfone nunca sai do computador. O teste de ping é o único que funciona também com `/offline`, e só se você pedir.
 
 **O que ele pode fazer sozinho:**
 
@@ -309,6 +325,7 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 | `WHISPER_LANG` | `pt` | Idioma da transcrição |
 | `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
 | `GEMINI_API_KEY` | nenhuma | Chave do Gemini, no lugar do arquivo `gemini.key` ou do `.env` da pasta do projeto |
+| `KTASKS_DB` | `~/.local/share/ktasks/ktasks.db` | Banco do KTasks, para a integração |
 | `KEPLER_THINKING_TOKENS` | `2048` | Tokens extras para o raciocínio, além dos da resposta |
 | `GEMINI_MODEL` | `gemini-flash-latest` | Modelo da API do Gemini, tentado antes dos padrões |
 

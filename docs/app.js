@@ -60,7 +60,7 @@
     f5Title: "Web, Mapas & Notícias",
     f5Desc: "Pesquisa e lê páginas, acha lugares e rotas no OpenStreetMap, lê as últimas notícias e a previsão do tempo. O /offline desliga tudo isso.",
     f6Title: "Controla o Computador",
-    f6Desc: "Abre e fecha programas, controla mídia, volume, área de transferência, notificações, captura de tela, rede, portas, containers Docker e as tarefas e a agenda do Nextcloud.",
+    f6Desc: "Abre e fecha programas, controla mídia, volume, área de transferência, notificações, captura de tela, rede, portas, containers Docker, as tarefas e a agenda do Nextcloud e o KTasks: \"como está meu dia?\" junta rotina, tarefas e agenda, e as tarefas novas vão direto para o KTasks (o diário nunca é lido). As notificações saem com o nome e o ícone do Kepler.",
     evEyebrow: "Onde você estiver",
     evTitle: "Terminal, janela do Plasma, bandeja e KRunner",
     evSub: "O mesmo assistente em todo lugar, com a mesma conversa, comandos e permissões.",

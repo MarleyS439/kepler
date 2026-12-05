@@ -14,6 +14,11 @@ Item {
     required property string tone
     required property string ref
     required property string rating
+    required property string icon
+    required property string time
+
+    // Pede para pôr o texto de volta na caixa de digitação, para editar e reenviar
+    signal editRequested(string text)
 
     readonly property int columnWidth: Math.min(width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 46)
 
@@ -55,6 +60,42 @@ Item {
         Item {
             implicitHeight: bubble.height + Kirigami.Units.largeSpacing * 2
 
+            HoverHandler {
+                id: userHover
+            }
+            RowLayout {
+                anchors { right: bubble.left; rightMargin: Kirigami.Units.smallSpacing; verticalCenter: bubble.verticalCenter }
+                spacing: 0
+                opacity: userHover.hovered ? 1 : 0
+                visible: opacity > 0
+
+                Behavior on opacity {
+                    NumberAnimation { duration: Kirigami.Units.shortDuration }
+                }
+                QQC2.Label {
+                    Layout.rightMargin: Kirigami.Units.smallSpacing
+                    text: message.time
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.disabledTextColor
+                }
+                QQC2.ToolButton {
+                    icon.name: "edit-copy"
+                    text: "Copiar"
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: text
+                    onClicked: backend.copy(message.body)
+                }
+                QQC2.ToolButton {
+                    icon.name: "document-edit"
+                    text: "Editar e reenviar"
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: text
+                    onClicked: message.editRequested(message.body)
+                }
+            }
+
             Rectangle {
                 id: bubble
 
@@ -94,6 +135,12 @@ Item {
                 Layout.fillWidth: true
                 text: message.body
                 textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font: Kirigami.Theme.smallFont
+                color: Kirigami.Theme.disabledTextColor
+            }
+            QQC2.Label {
+                text: message.time
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.disabledTextColor
             }
@@ -183,31 +230,61 @@ Item {
     Component {
         id: toolRow
 
-        RowLayout {
-            spacing: Kirigami.Units.smallSpacing
+        // Ferramenta usada: o ícone e o nome da habilidade, o que ela fez e, num selo, se deu certo
+        Item {
+          implicitHeight: pill.height
 
-            Kirigami.Icon {
-                Layout.alignment: Qt.AlignTop
-                source: message.tone === "ok" ? "checkmark" : "dialog-error"
-                implicitWidth: Kirigami.Units.iconSizes.small
-                implicitHeight: Kirigami.Units.iconSizes.small
+          Rectangle {
+            id: pill
+
+            width: Math.min(toolLayout.implicitWidth + Kirigami.Units.largeSpacing * 2, parent.width)
+            height: toolLayout.implicitHeight + Kirigami.Units.smallSpacing * 2
+            radius: Kirigami.Units.cornerRadius
+            color: Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, message.tone === "ok" ? Kirigami.Theme.textColor : Kirigami.Theme.negativeTextColor, 0.06)
+
+            RowLayout {
+                id: toolLayout
+
+                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Kirigami.Units.largeSpacing; rightMargin: Kirigami.Units.largeSpacing }
+                spacing: Kirigami.Units.smallSpacing
+
+                Item {
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                    implicitHeight: implicitWidth
+
+                    Kirigami.Icon {
+                        anchors.fill: parent
+                        source: message.icon || "system-run"
+                        fallback: "system-run"
+                    }
+                    Kirigami.Icon {
+                        anchors { right: parent.right; bottom: parent.bottom; rightMargin: -2; bottomMargin: -2 }
+                        width: Kirigami.Units.iconSizes.small / 1.4
+                        height: width
+                        source: message.tone === "ok" ? "emblem-success" : "emblem-error"
+                        fallback: message.tone === "ok" ? "checkmark" : "dialog-error"
+                    }
+                }
+                QQC2.Label {
+                    Layout.alignment: Qt.AlignTop
+                    text: message.body
+                    textFormat: Text.PlainText
+                    font: Kirigami.Theme.smallFont
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
+                    text: message.detail
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 4
+                    elide: Text.ElideRight
+                    font: Kirigami.Theme.smallFont
+                    color: message.tone === "ok" ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.negativeTextColor
+                }
             }
-            QQC2.Label {
-                Layout.alignment: Qt.AlignTop
-                text: message.body
-                textFormat: Text.PlainText
-                font: Kirigami.Theme.smallFont
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                text: message.detail
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                maximumLineCount: 4
-                elide: Text.ElideRight
-                font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.disabledTextColor
-            }
+          }
         }
     }
 

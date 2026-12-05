@@ -1,0 +1,267 @@
+"""
+Integração com o KTasks: tarefas, rotina e agenda do dia num só lugar. O diário fica de fora.
+
+Lê o banco do KTasks só para consulta e cria tarefas pelo próprio app (ktasks --add), que cuida da sincronização.
+Liga e desliga com /ktasks; desligada, a habilidade some da lista de ferramentas do modelo.
+"""
+
+import shutil
+import subprocess
+import time as clock
+from datetime import date, datetime, timedelta
+from typing import Any, Callable, Dict, List, Optional
+
+from config import config
+from core.when import When, WhenError, describe, describe_day, period_of
+from skills.base import Skill
+from skills.document.finder import similarity
+from skills.ktasks import store
+from skills.ktasks.store import KTasksError
+
+DISABLED = "A integração com o KTasks está desligada. Ligue com /ktasks on."
+MAX_SHOWN = 12
+# Quanto esperar o KTasks gravar a tarefa nova antes de desistir de confirmar
+CONFIRM_SECONDS = 5.0
+
+
+def enabled() -> bool:
+    return config.KTASKS
+
+
+class KTasksSkill(Skill):
+    """Tarefas, rotina e agenda do KTasks."""
+
+    direct_actions = frozenset({"*"})
+
+    @property
+    def name(self) -> str:
+        return "ktasks"
+
+    @property
+    def description(self) -> str:
+        return "Mostra o dia (rotina, tarefas e agenda), lista e cria tarefas e abre o KTasks, o gerenciador de tarefas do usuário."
+
+    @property
+    def parameters(self) -> Dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["day", "list_tasks", "list_routine", "add_task", "complete_task", "open"], "description": "Ação."},
+                "title": {"type": "string", "description": "Nome da tarefa, sem a data."},
+                "when": {"type": "string", "description": "Data com as palavras do usuário, sem converter. Ex: 'amanhã às 9h', 'semana que vem'."},
+                "list": {"type": "string", "description": "Nome da lista do KTasks, só se o usuário citar."},
+            },
+            "required": ["action"],
+        }
+
+    def available(self) -> bool:
+        return enabled()
+
+    def execute(self, **kwargs: Any) -> str:
+        actions: Dict[str, Callable[[str, str, str], str]] = {
+            "day": self._day, "list_tasks": self._list_tasks, "list_routine": self._list_routine,
+            "add_task": self._add_task, "complete_task": self._complete_task, "open": self._open,
+        }
+        action = actions.get(str(kwargs.get("action") or ""))
+        if not action:
+            return "Erro: ação do KTasks não reconhecida."
+        if not enabled():
+            return DISABLED
+        title, moment, wanted = (" ".join(str(kwargs.get(key) or "").split()) for key in ("title", "when", "list"))
+        try:
+            return action(title[:300], moment[:200], wanted[:80])
+        except (KTasksError, WhenError) as exc:
+            return f"Erro: {exc}"
+
+    # ---- consultar
+
+    def _day(self, title: str, moment: str, _: str) -> str:
+        """Rotina, tarefas e compromissos do período, num só resumo. A rotina só entra quando é um dia."""
+        today = date.today()
+        if moment or title:
+            first, last, label = period_of(moment or title)
+        else:
+            first, last, label = today, today + timedelta(days=1), describe_day(today)
+        single = last - first == timedelta(days=1)
+        sections: List[str] = []
+
+        if single:
+            blocks = store.routine(first)
+            if blocks:
+                done = sum(b.status == store.ROUTINE_DONE for b in blocks)
+                lines = [f"• {_block(b)}" for b in blocks]
+                progress = f" ({done} de {len(blocks)} feitos)" if first <= today else ""
+                sections.append(f"{_title('Rotina')}{progress}:\n" + "\n".join(lines))
+
+        tasks = [t for t in store.open_tasks() if t.day and t.day < last and (t.day >= first or first <= today)]
+        if tasks:
+            sections.append(f"{_title('Tarefas')}:\n" + _task_lines(tasks, today, show_day=not single))
+
+        agenda = store.events(first, last)
+        if agenda:
+            lines = [f"• {'' if single else describe_day(e.start.date()) + ', '}{_hour(e)}: {e.title}" for e in agenda[:MAX_SHOWN]]
+            sections.append(f"{_title('Agenda')}:\n" + "\n".join(lines))
+
+        if not sections:
+            return f"Nada no KTasks {label}: nenhuma rotina, tarefa ou compromisso."
+        return f"Seu {'dia' if single else 'período'} {label} no KTasks:\n\n" + "\n\n".join(sections)
+
+    def _list_tasks(self, title: str, moment: str, wanted: str) -> str:
+        list_name = self._list(wanted) if wanted else ""
+        tasks = store.open_tasks(list_name)
+        label = f" na lista {list_name}" if list_name else ""
+        if moment or title:
+            first, last, period = period_of(moment or title)
+            today = date.today()
+            # As atrasadas também são para agora
+            tasks = [t for t in tasks if t.day and t.day < last and (t.day >= first or first <= today)]
+            label += f" {period}"
+        if not tasks:
+            return f"Você não tem tarefas pendentes no KTasks{label}."
+        return f"Suas tarefas pendentes no KTasks{label}:\n" + _task_lines(tasks, date.today())
+
+    def _list_routine(self, title: str, moment: str, _: str) -> str:
+        first, last, label = period_of(moment or title)
+        if last - first != timedelta(days=1):
+            first, label = date.today(), "hoje"
+        blocks = store.routine(first)
+        if not blocks:
+            return f"Sua rotina no KTasks não tem nada {label}."
+        done = sum(b.status == store.ROUTINE_DONE for b in blocks)
+        head = f"Sua rotina {label}" + (f", {done} de {len(blocks)} feitos" if first <= date.today() else "")
+        return f"{head}:\n" + "\n".join(f"• {_block(b)}" for b in blocks)
+
+    def _list(self, wanted: str) -> str:
+        """Nome exato da lista citada. Raises KTasksError se não existir."""
+        names = store.lists()
+        if not names:
+            raise KTasksError("O KTasks ainda não tem listas.")
+        score, found = max(((similarity(wanted, name), name) for name in names), key=lambda pair: pair[0])
+        if score < 0.75:
+            raise KTasksError(f"Não achei a lista '{wanted}' no KTasks. Existem: {', '.join(names)}.")
+        return found
+
+    # ---- criar
+
+    def _add_task(self, title: str, moment: str, wanted: str) -> str:
+        from skills.nextcloud.skill import NextcloudSkill
+
+        program = shutil.which("ktasks")
+        if not program:
+            return "Erro: não achei o programa do KTasks (ktasks) para criar a tarefa."
+        try:
+            name, when = NextcloudSkill._understand(title, moment)
+            text = name and _ktasks_input(name, when)
+        except WhenError:
+            # Repetições ("toda segunda às 7h") o KTasks entende sozinho
+            name, when, text = title, None, " ".join(filter(None, (title, moment)))
+        if not name:
+            return "Qual é a tarefa?"
+        text = text[:1].upper() + text[1:]
+        if wanted:
+            list_name = self._list(wanted)
+            if " " in list_name:
+                return f"O KTasks só recebe listas de uma palavra por fora, e \"{list_name}\" tem mais. Crie sem a lista ou mude o nome dela."
+            text += f" @{list_name}"
+
+        before = store.newest_task_id()
+        # Com o KTasks aberto, o comando só repassa a tarefa e sai; fechado, ele abre o app na bandeja e continua rodando
+        subprocess.Popen([program, "--add", text], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+        deadline = clock.monotonic() + CONFIRM_SECONDS
+        while clock.monotonic() < deadline:
+            created = store.task_after(before)
+            if created:
+                return _created(created)
+            clock.sleep(0.25)
+        return f"Mandei \"{name}\" para o KTasks, mas ele ainda não confirmou. Confira no app."
+
+    # ---- concluir e abrir
+
+    def _complete_task(self, title: str, _moment: str, _list: str) -> str:
+        found = ""
+        if title:
+            ranked = sorted(((similarity(title, t.title), t) for t in store.open_tasks()), key=lambda pair: pair[0], reverse=True)
+            if ranked and ranked[0][0] >= 0.75:
+                found = f" \"{ranked[0][1].title}\""
+        # O KTasks só aceita tarefas novas de fora; mexer no banco com ele aberto estragaria a sincronização
+        return (f"Ainda não consigo concluir tarefas no KTasks: ele só recebe tarefas novas de outros programas. "
+                f"Marque{found or ' a tarefa'} no próprio app. Para abrir, diga \"abrir o KTasks\".")
+
+    def _open(self, *_: str) -> str:
+        program = shutil.which("ktasks")
+        if not program:
+            return "Erro: não achei o programa do KTasks (ktasks)."
+        subprocess.Popen([program], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return "Abrindo o KTasks."
+
+
+def _title(text: str) -> str:
+    """Título de seção: em negrito na janela, que mostra Markdown; simples no terminal e na voz."""
+    return f"**{text}**" if config.RICH_REPLIES else text
+
+
+def _ktasks_input(name: str, when: Optional[When]) -> str:
+    """Texto para o KTasks com a data já resolvida (AAAA-MM-DD HH:MM), para ele entender o mesmo que o Kepler."""
+    if not when:
+        return name
+    return f"{name} {when.day.isoformat()}" + (f" {when.start:%H:%M}" if when.start else "")
+
+
+def _created(task: store.Task) -> str:
+    due = ""
+    if task.due:
+        due = f", para {describe(When(task.due.date(), None if task.all_day else task.due.time()))}"
+    repeat = ", repetindo" if task.repeats else ""
+    where = f" (lista {task.list_name})" if task.list_name else ""
+    late = " Atenção: esse horário já passou." if task.due and not task.all_day and task.due < datetime.now() else ""
+    return f"Tarefa criada no KTasks: {task.title}{due}{repeat}{where}.{late}"
+
+
+def _block(block: store.Block) -> str:
+    mark = {store.ROUTINE_DONE: " ✓ feito", store.ROUTINE_SKIPPED: " · pulado"}.get(block.status, "")
+    return f"{block.start:%H:%M}–{block.end:%H:%M} {block.title}{mark}"
+
+
+def _hour(event: store.Event) -> str:
+    if event.all_day:
+        return "dia inteiro"
+    return f"{event.start:%H:%M}" + (f" às {event.end:%H:%M}" if event.end and event.end != event.start else "")
+
+
+def _task_lines(tasks: List[store.Task], today: date, show_day: bool = True) -> str:
+    lines = []
+    for task in tasks[:MAX_SHOWN]:
+        details = []
+        if task.day and task.day < today:
+            details.append("atrasada")
+        if task.due and (show_day or task.day != today or not task.all_day):
+            moment = When(task.due.date(), None if task.all_day else task.due.time())
+            details.append(describe(moment) if show_day or task.day != today else f"{task.due:%H:%M}")
+        if store.importance(task) == 3:
+            details.append("prioridade alta")
+        lines.append(f"• {task.title}" + (f" · {', '.join(details)}" if details else ""))
+    if len(tasks) > MAX_SHOWN:
+        lines.append(f"… e mais {len(tasks) - MAX_SHOWN}.")
+    return "\n".join(lines)
+
+
+def glance() -> Dict[str, Any]:
+    """Resumo de hoje para a tela inicial da janela: rotina, próximo bloco e tarefas. Vazio se desligada ou ilegível."""
+    if not enabled() or not store.installed():
+        return {}
+    try:
+        today, now = date.today(), datetime.now().time()
+        blocks = store.routine(today)
+        tasks = store.open_tasks()
+    except KTasksError:
+        return {}
+    upcoming = next((b for b in blocks if b.status == 0 and b.end > now), None)
+    return {
+        "routine_done": sum(b.status == store.ROUTINE_DONE for b in blocks),
+        "routine_total": len(blocks),
+        "next": f"{upcoming.start:%H:%M} {upcoming.title}" if upcoming else "",
+        "now": bool(upcoming and upcoming.start <= now),
+        "tasks_today": sum(t.day == today for t in tasks),
+        "overdue": sum(bool(t.day and t.day < today) for t in tasks),
+    }

@@ -268,8 +268,15 @@ def tool_line(name: str, args: Dict[str, Any], result: str, seconds: float) -> N
     """Linha que registra uma ferramenta executada e o início do resultado."""
     failed = result.startswith(("Erro", "🛡️", "Falha"))
     if events.active():
+        from skills import policy
+
         error = result.splitlines()[0][:200] if failed else ""
-        events.emit("tool", name=name, detail=describe_args(args, 200), ok=not failed, seconds=round(seconds, 1), error=error)
+        about = policy.info(name)
+        action = str(args.get("action") or "")
+        # Na janela, a ferramenta aparece pelo nome que o usuário conhece, e a ação pelo que ela faz
+        shown = {key: value for key, value in args.items() if key != "action" or not policy.action_label(name, action)}
+        events.emit("tool", name=name, detail=describe_args(shown, 200), ok=not failed, seconds=round(seconds, 1), error=error,
+                    title=about.title, icon=about.icon, action=policy.action_label(name, action))
         return
     line = Text(_GUTTER)
     line.append("✗ " if failed else "✓ ", "error" if failed else "ok")

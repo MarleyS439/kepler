@@ -18,6 +18,10 @@ class Skill(ABC):
     # modelo que reescreva o texto, economizando uma geração inteira. "*" vale para todas.
     direct_actions: FrozenSet[str] = frozenset()
 
+    def available(self) -> bool:
+        """Se a habilidade pode ser usada agora. As integrações que o usuário desliga devolvem False."""
+        return True
+
     def is_direct(self, action: str) -> bool:
         """Indica se o resultado da ação pode ser entregue ao usuário sem nova síntese."""
         return "*" in self.direct_actions or action in self.direct_actions

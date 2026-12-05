@@ -98,11 +98,17 @@ def _timer(req: _Request) -> str:
 
 
 def _remind(req: _Request) -> str:
-    """Lembrete sem contagem de tempo: vira tarefa no Nextcloud, se ele estiver conectado, ou uma nota local."""
+    """Lembrete sem contagem de tempo: vira tarefa no KTasks ou no Nextcloud, se um deles estiver ligado, ou uma nota local."""
     from config import config
+    from skills.ktasks.skill import enabled as ktasks_enabled
     from skills.nextcloud.client import load_account
 
     note = req.raw("note")
+    if ktasks_enabled():
+        answer = _run("ktasks", action="add_task", title=note)
+        if not answer.startswith("Erro"):
+            return answer
+        return f"{answer.removeprefix('Erro: ')} Guardei aqui no computador. {_run('memory', action='add', note=note)}"
     if config.OFFLINE_MODE or not load_account():
         return _run("memory", action="add", note=note)
     answer = _run("nextcloud", action="add_task", title=note)
@@ -318,10 +324,13 @@ def handle_deterministic_command(query: str) -> Optional[str]:
     text = _SUFFIX_RE.sub("", _PREFIX_RE.sub("", text))
     folded = fold(text)
 
+    from skills.ktasks import requests as ktasks
     from skills.news import requests as news
     from skills.nextcloud import requests as agenda
 
-    answer = agenda.answer_pending(text, _run) or news.handle(text, _run)
+    # Com a integração ligada, os pedidos de tarefas vão para o KTasks, a não ser que a frase cite o Nextcloud
+    tasks_run = ktasks.router_for(text, _run)
+    answer = agenda.answer_pending(text, tasks_run) or ktasks.handle(text, _run) or news.handle(text, _run)
     if answer:
         return answer
     for pattern, handler in _RULES:
@@ -335,4 +344,4 @@ def handle_deterministic_command(query: str) -> Optional[str]:
         response = handler(_Request(match, text))
         if response:
             return response
-    return agenda.handle(text, _run)
+    return agenda.handle(text, tasks_run)

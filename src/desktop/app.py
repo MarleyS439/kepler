@@ -11,11 +11,12 @@ import ctypes
 import gc
 import json
 import os
+import shutil
 import signal
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 try:
     from PySide6.QtCore import (
@@ -50,7 +51,7 @@ EXIT_MS = 7_000
 class Conversation(QAbstractListModel):
     """Linhas da conversa: mensagens, trechos de resposta, ferramentas e avisos."""
 
-    KIND, TEXT, DETAIL, STYLE, REF, RATING = range(Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 7)
+    KIND, TEXT, DETAIL, STYLE, REF, RATING, ICON, TIME = range(Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 9)
     countChanged = Signal()
     flushed = Signal()
 
@@ -66,7 +67,7 @@ class Conversation(QAbstractListModel):
 
     def roleNames(self) -> Dict[int, QByteArray]:
         return {self.KIND: QByteArray(b"kind"), self.TEXT: QByteArray(b"body"), self.DETAIL: QByteArray(b"detail"), self.STYLE: QByteArray(b"tone"),
-                self.REF: QByteArray(b"ref"), self.RATING: QByteArray(b"rating")}
+                self.REF: QByteArray(b"ref"), self.RATING: QByteArray(b"rating"), self.ICON: QByteArray(b"icon"), self.TIME: QByteArray(b"time")}
 
     def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
         return 0 if parent.isValid() else len(self._rows)
@@ -74,7 +75,8 @@ class Conversation(QAbstractListModel):
     def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if not index.isValid():
             return None
-        keys = {self.KIND: "kind", self.TEXT: "text", self.DETAIL: "detail", self.STYLE: "style", self.REF: "ref", self.RATING: "rating"}
+        keys = {self.KIND: "kind", self.TEXT: "text", self.DETAIL: "detail", self.STYLE: "style", self.REF: "ref", self.RATING: "rating",
+                self.ICON: "icon", self.TIME: "time"}
         return self._rows[index.row()].get(keys.get(role, "text"), "")
 
     @Property(int, notify=countChanged)
@@ -86,7 +88,7 @@ class Conversation(QAbstractListModel):
         """Texto da resposta em andamento ou da última."""
         return self._raw
 
-    def add(self, kind: str, text: str, detail: str = "", style: str = "", ref: str = "") -> None:
+    def add(self, kind: str, text: str, detail: str = "", style: str = "", ref: str = "", icon: str = "") -> None:
         """Acrescenta uma linha no fim."""
         if len(self._rows) >= MAX_ROWS and self._start < 0:
             cut = MAX_ROWS // 5
@@ -94,7 +96,8 @@ class Conversation(QAbstractListModel):
             del self._rows[:cut]
             self.endRemoveRows()
         self.beginInsertRows(QModelIndex(), len(self._rows), len(self._rows))
-        self._rows.append({"kind": kind, "text": text, "detail": detail, "style": style, "ref": ref, "rating": ""})
+        self._rows.append({"kind": kind, "text": text, "detail": detail, "style": style, "ref": ref, "rating": "", "icon": icon,
+                           "time": time.strftime("%H:%M")})
         self.endInsertRows()
         self.countChanged.emit()
 
@@ -216,6 +219,7 @@ class Backend(QObject):
 
     stateChanged = Signal()
     detailsChanged = Signal()
+    todayChanged = Signal()
     activityChanged = Signal()
     levelsChanged = Signal()
     busyChanged = Signal()
@@ -241,6 +245,7 @@ class Backend(QObject):
         self._conversation = Conversation(self)
         self._state: Dict[str, Any] = {"name": "Kepler", "mode": "texto", "model": "", "offline": False, "wake": False, "context": 0, "document": ""}
         self._details: Dict[str, Any] = {}
+        self._today: Dict[str, Any] = {}
         self._activity: Dict[str, Any] = {"kind": "", "label": "", "reason": "", "speaking": False}
         self._levels: List[int] = []
         self._busy = False
@@ -290,6 +295,11 @@ class Backend(QObject):
     @Property("QVariantMap", notify=detailsChanged)
     def details(self) -> Dict[str, Any]:
         return self._details
+
+    @Property("QVariantMap", notify=todayChanged)
+    def today(self) -> Dict[str, Any]:
+        """Resumo de hoje no KTasks; vazio quando a integração está desligada."""
+        return self._today
 
     @Property("QVariantMap", notify=activityChanged)
     def activity(self) -> Dict[str, Any]:
@@ -518,6 +528,11 @@ class Backend(QObject):
     def loadDetails(self) -> None:
         self.engine.send("details")
 
+    @Slot()
+    def loadToday(self) -> None:
+        """Pede o resumo de hoje (rotina e tarefas do KTasks) para a tela inicial."""
+        self.engine.send("today")
+
     @Slot(bool)
     def answerAsk(self, allow: bool) -> None:
         if self._ask:
@@ -625,8 +640,11 @@ class Backend(QObject):
                 self._refresh_balloon()
         elif kind == "tool":
             self._conversation.end_reply()
-            detail = message["detail"] + (f"\n{message['error']}" if message["error"] else "")
-            self._conversation.add("tool", message["name"], detail, "ok" if message["ok"] else "error")
+            # Nome que o usuário conhece ("KTasks") e o que a ação faz ("Resumir o dia"), quando o assistente os envia
+            about = " · ".join(filter(None, (message.get("action", ""), message["detail"])))
+            detail = about + (f"\n{message['error']}" if message["error"] else "")
+            self._conversation.add("tool", message.get("title") or message["name"], detail, "ok" if message["ok"] else "error",
+                                   icon=message.get("icon", ""))
         elif kind == "block":
             self._conversation.end_reply()
             self._conversation.add_block(message["text"])
@@ -652,6 +670,9 @@ class Backend(QObject):
         elif kind == "details":
             self._details = message
             self.detailsChanged.emit()
+        elif kind == "today":
+            self._today = message
+            self.todayChanged.emit()
         elif kind == "completions":
             self.completions.emit(message["id"], message["items"])
         elif kind == "clear":
@@ -778,6 +799,7 @@ class Desktop(QObject):
         self._windows: Dict[str, Any] = {}
         self._release = QTimer(self, singleShot=True, interval=RELEASE_MS)
         self._release.timeout.connect(self._release_interface)
+        self._notifications: Set[QProcess] = set()
         self._tray = self._build_tray()
         backend.stateChanged.connect(self._update_tray)
         backend.activityChanged.connect(self._update_tray)
@@ -930,8 +952,31 @@ class Desktop(QObject):
         self._mode_actions[state["mode"]].setChecked(True)
 
     def _notify(self, text: str) -> None:
-        if self._tray is not None and text:
-            self._tray.showMessage(self.backend.state["name"], text, _icon("kepler"))
+        """
+        Notificação com o nome, o ícone e o atalho do Kepler, e um botão para abrir a janela. Sem o "desktop-entry",
+        o Plasma não reconhece quem notificou e mostra um ícone de documento vazio.
+        """
+        if not text:
+            return
+        name = self.backend.state.get("name") or "Kepler"
+        program = shutil.which("notify-send")
+        if program is None:
+            if self._tray is not None:
+                self._tray.showMessage(name, text, _icon("kepler"))
+            return
+        icon = APP_ID if QIcon.hasThemeIcon(APP_ID) else str(ICONS / "kepler.svg")
+        process = QProcess(self)
+        # Com um botão, o notify-send espera a escolha e a escreve na saída
+        process.finished.connect(lambda *_: self._notification_closed(process))
+        process.start(program, ["--app-name", name, "--icon", icon, "--hint", f"string:desktop-entry:{APP_ID}",
+                                "--action", "open=Abrir", "--", name, text])
+        self._notifications.add(process)
+
+    def _notification_closed(self, process: QProcess) -> None:
+        self._notifications.discard(process)
+        if bytes(process.readAllStandardOutput()).decode(errors="replace").strip() == "open":
+            self.show()
+        process.deleteLater()
 
     def _on_ask(self, label: str) -> None:
         """Uma autorização precisa ser vista: traz a janela para a frente."""

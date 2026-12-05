@@ -42,6 +42,7 @@ _FAKE_RESULTS: Dict[str, str] = {
     "timer": "Timer de {duration} iniciado.",
     "memory": "Lembrete salvo.",
     "nextcloud": "Tarefa criada no Nextcloud.",
+    "ktasks": "Tarefa criada no KTasks.",
     "maps": "Rota encontrada: 12 km, cerca de 25 minutos de carro.",
 }
 _TERMINAL_RESULTS: Dict[str, str] = {

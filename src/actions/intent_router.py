@@ -317,6 +317,16 @@ class RobustIntentRouter:
             ],
             "weight": 4,
         },
+        "ktasks": {
+            "keywords": {
+                "ktasks", "tarefa", "tarefas", "pendencia", "pendencias", "rotina", "agenda", "compromisso", "compromissos",
+                "planejamento", "lembrete"
+            },
+            "patterns": [
+                re.compile(r"\b(meu dia|resumo do dia|minha rotina)\b"),
+            ],
+            "weight": 4,
+        },
         "gemini": {
             "keywords": {
                 "gemini", "google gemini", "pergunte ao gemini", "consulte o gemini",
@@ -344,6 +354,7 @@ class RobustIntentRouter:
         "vision": "imagem foto print screenshot captura tela ocr figura png jpg webp descrever analisar",
         "memory": "lembrete lembrar anotar nota guardar recado",
         "nextcloud": "nextcloud tarefa pendencia agenda calendario evento compromisso reuniao marcar agendar",
+        "ktasks": "ktasks tarefa pendencia rotina agenda dia planejamento compromisso prioridade lista lembrete",
         "browser": "pesquisar buscar procurar internet web site pagina link url preco wikipedia como fazer",
         "timer": "timer temporizador alarme cronometro pomodoro contar regressivo avisar",
         "network": "ip rede wifi internet ping latencia dns conexao roteador cabo offline online",

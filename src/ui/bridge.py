@@ -31,6 +31,7 @@ from memory.active_context import active_context
 from memory.memory import get_history_token_estimate
 from skills import policy
 from skills.maps import location
+from skills.ktasks import store as ktasks_store
 from skills.nextcloud import client as nextcloud
 from skills.registry import registry
 from ui import events, prompt
@@ -156,6 +157,8 @@ class Bridge:
             models=[{"name": name, "size": f"{size:.1f} GB".replace(".", ",")} for name, size in config.get_model_sizes().items()],
             cpu=config.CPU_PROFILE,
             thinking=config.THINKING,
+            ktasks=config.KTASKS,
+            ktasks_found=ktasks_store.installed(),
             thinking_supported=llm.supports_thinking(),
             cpu_profiles=[{"name": name, "text": f"{cores} núcleos, {text}"} for name, (cores, text) in config.CPU_PROFILES.items()],
             gemini=config.GEMINI_MODE,
@@ -229,7 +232,7 @@ class Bridge:
             elif kind == "wake":
                 # A pessoa abriu a janela ou começou a digitar: há tempo de trazer o modelo para a RAM
                 llm.wake()
-            elif kind in ("complete", "details", "rate"):
+            elif kind in ("complete", "details", "rate", "today"):
                 self._queries.put(message)
         self._close()
 
@@ -257,6 +260,10 @@ class Bridge:
                     self._send_details()
                 elif message["type"] == "rate":
                     self._rate(message)
+                elif message["type"] == "today":
+                    from skills.ktasks.skill import glance
+
+                    self.emit("today", **glance())
                 elif self._queries.empty():
                     self.emit("completions", id=message.get("id"), items=self._complete(str(message.get("text") or ""), bool(message.get("tab"))))
             except Exception as exc:

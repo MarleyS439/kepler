@@ -73,6 +73,33 @@ def _wake(arg: str) -> None:
     notice(config.set_wakeword(enabled))
 
 
+def _ktasks(arg: str) -> None:
+    """Liga ou desliga a integração com o KTasks; sem argumento, diz como está."""
+    from skills.ktasks import store
+
+    word = normalize_input(arg)
+    if word.startswith(("desativ", "deslig")) or word in ("off", "nao", "0"):
+        config.set_ktasks(False)
+        fast_cache.clear()
+        notice("Integração com o KTasks desligada. Tarefas voltam a ir para o Nextcloud, se conectado, ou para as notas.")
+        return
+    if word.startswith(("ativ", "lig")) or word in ("on", "sim", "1"):
+        if not store.installed():
+            notice(f"Não achei os dados do KTasks em {store.database_path()}. Abra o KTasks uma vez e tente de novo.", "warn", "·")
+            return
+        config.set_ktasks(True)
+        fast_cache.clear()
+    elif word:
+        notice("Use /ktasks on ou /ktasks off.", "warn", "·")
+        return
+    if not config.KTASKS:
+        found = "" if store.installed() else " (e o KTasks não foi encontrado neste computador)"
+        notice(f"Integração com o KTasks desligada{found}. Ligue com /ktasks on.")
+        return
+    notice("Integração com o KTasks ligada: pergunte \"como está meu dia?\", \"minha rotina de hoje\", \"minhas tarefas\" "
+           "ou peça \"crie a tarefa pagar boleto amanhã às 9h\". O diário fica de fora.")
+
+
 def _thinking(arg: str) -> None:
     """Liga ou desliga o raciocínio antes da resposta; sem argumento, diz como está."""
     word = normalize_input(arg)
@@ -710,6 +737,9 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/modelo", "/model"), "ver ou trocar o modelo de IA", _model, "Aparência e modelo", "[nome]",
             _model_names,
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar) (?:o |de )?modelo para (?:o )?(\S+)"),
+    Command(("/ktasks",), "integração com o KTasks: tarefas, rotina e agenda do dia", _ktasks, "Modo", "[on|off]",
+            lambda: (("on", "ligar a integração"), ("off", "desligar a integração")),
+            pattern=r"((?:ativ|lig|desativ|deslig)\w*) (?:a )?(?:integra[cç][aã]o (?:com |do )?(?:o )?)?k ?tasks"),
     Command(("/pensar", "/raciocinio", "/raciocínio", "/thinking"), "raciocinar antes de responder, nos modelos que têm esse modo",
             _thinking, "Aparência e modelo", "[on|off]", lambda: (("on", "pensar antes de responder"), ("off", "responder direto")),
             pattern=r"((?:ativ|lig|desativ|deslig)\w*) (?:o )?(?:modo de |modo )?(?:racioc[ií]nio|pensar|pensamento|thinking)"),

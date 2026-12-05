@@ -139,6 +139,8 @@ RICH_REPLIES: bool = False
 # Raciocínio antes de responder ("thinking"), nos modelos que têm esse modo. Desligado por padrão: na CPU,
 # pensar costuma custar de dezenas de segundos a minutos por resposta.
 THINKING: bool = settings.load().get("thinking") is True
+# Integração com o KTasks (tarefas, rotina e agenda). Desligada até o usuário ligar com /ktasks on.
+KTASKS: bool = settings.load().get("ktasks") is True
 
 
 def set_cpu_profile(name: str) -> str:
@@ -273,6 +275,13 @@ def set_gemini_mode(mode: str) -> str:
     return GEMINI_MODES[mode]
 
 
+def set_ktasks(enabled: bool) -> None:
+    """Liga ou desliga a integração com o KTasks e guarda a escolha."""
+    global KTASKS
+    KTASKS = enabled
+    settings.save(ktasks=enabled)
+
+
 def set_thinking(enabled: bool) -> None:
     """Liga ou desliga o raciocínio e guarda a escolha."""
     global THINKING
@@ -373,6 +382,7 @@ TOOL_BRIEFS: Dict[str, str] = {
     "vision": "Lê e descreve imagens (arquivo ou pasta inteira) com OCR e modelo visual.",
     "memory": "Lembretes e notas pessoais: 'add' salva, 'list' mostra, 'clear' apaga tudo. Não serve para criar arquivos.",
     "nextcloud": "Tarefas e agenda do usuário no Nextcloud: 'add_task', 'add_event', 'list_tasks', 'list_events', 'complete_task'. Em when, copie a data como ele disse.",
+    "ktasks": "Tarefas, rotina e agenda do usuário no KTasks: 'day' resume o dia (rotina, tarefas e compromissos), 'list_tasks', 'list_routine', 'add_task', 'complete_task', 'open'. Em when, copie a data como ele disse.",
     "media": "Música e vídeo em reprodução: 'play', 'pause', 'next', 'previous', 'stop' e 'status' (o que está tocando).",
 }
 

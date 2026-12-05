@@ -97,6 +97,21 @@ FormCard.FormCardPage {
     }
 
     FormCard.FormHeader {
+        title: "Integrações"
+    }
+    FormCard.FormCard {
+        FormCard.FormSwitchDelegate {
+            text: "KTasks: tarefas, rotina e agenda"
+            description: page.details.ktasks_found === false
+                ? "O KTasks não foi encontrado neste computador"
+                : "Responde “como está meu dia?” e cria tarefas no KTasks. O diário fica de fora"
+            enabled: page.details.ktasks_found !== false || checked
+            checked: page.details.ktasks ?? false
+            onToggled: backend.command(`/ktasks ${checked ? "on" : "off"}`)
+        }
+    }
+
+    FormCard.FormHeader {
         title: "Janela e bandeja"
     }
     FormCard.FormCard {

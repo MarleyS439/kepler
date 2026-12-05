@@ -93,6 +93,26 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.backend.answerRef, "r1")
         self.assertIn("r1", changes, "a janela precisa saber qual é a última resposta mesmo sem o balão")
 
+    def test_tool_rows_show_the_name_people_know(self):
+        self.event("user", text="como está meu dia?")
+        self.event("reply", note="modelo")
+        self.event("tool", name="ktasks", detail="", ok=True, error="", title="KTasks", icon="view-task", action="Resumir o dia")
+        self.event("tool", name="antiga", detail="x", ok=False, error="falhou")
+        conversation = self.backend.conversation
+        rows = [conversation.index(row) for row in range(conversation.rowCount())]
+        tools = [(conversation.data(i, conversation.TEXT), conversation.data(i, conversation.DETAIL), conversation.data(i, conversation.ICON))
+                 for i in rows if conversation.data(i, conversation.KIND) == "tool"]
+        self.assertEqual(tools, [("KTasks", "Resumir o dia", "view-task"), ("antiga", "x\nfalhou", "")])
+        self.assertRegex(conversation.data(rows[0], conversation.TIME), r"^\d\d:\d\d$")
+
+    def test_today_summary_reaches_the_window(self):
+        sent = []
+        self.backend.engine.send = lambda kind, **data: sent.append(kind)
+        self.backend.loadToday()
+        self.assertEqual(sent, ["today"])
+        self.event("today", routine_done=1, routine_total=3, next="09:00 Estágio", now=False, tasks_today=2, overdue=0)
+        self.assertEqual(self.backend.today["routine_total"], 3)
+
     def test_qml_loads_without_errors(self):
         from PySide6.QtCore import QUrl
         from PySide6.QtQml import QQmlApplicationEngine

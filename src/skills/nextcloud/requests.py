@@ -40,7 +40,7 @@ _DONE = (
 )
 _PERIOD = (
     r"(?P<when>(?:\s*\b(?:de|da|do|para|pra|na|no|nos|em|as|pendentes|marcad[oa]s?|agendad[oa]s?|tenho|eu|fazer)\b)*\s*"
-    r"(?:\b(?:hoje|depois de amanha|amanha|(?:n?est|n?ess)[ae] (?:semana|mes)|semana|mes|semana que vem|proxima semana|mes que vem|proximo mes|fi(?:m|nal) de semana|"
+    r"(?:\b(?:hoje|depois de amanha|amanha|(?:[nd]?est|[nd]?ess)[ae] (?:semana|mes)|semana|mes|semana que vem|proxima semana|mes que vem|proximo mes|fi(?:m|nal) de semana|"
     r"proximos \w+ dias|(?:proxim[ao] )?(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:[- ]feira)?(?: que vem| da semana que vem)?|"
     r"dia \d{1,2}(?: de \w+)?|\d{1,2}/\d{1,2})\b)?)"
 )
