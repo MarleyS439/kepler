@@ -311,7 +311,8 @@ def mode_name() -> str:
 def banner() -> None:
     """Abertura compacta: estado atual e os atalhos que importam."""
     p = theme.palette()
-    art = ["  ╭───────╮", "  │ ◜ ◉ ◝ │", "  ╰───────╯"]
+    # O ícone do app em traço: planeta com anel, a estrela no centro e a lua na ponta do anel
+    art = ["    ╭─────╮  ●", "  ──┤  ✦  ├──╯", "    ╰─────╯"]
     hints = {
         "texto": "Digite sua mensagem. Tab completa comandos, caminhos e sugestões.",
         "híbrido": "Digite e ouça a resposta. Enter interrompe a fala.",
