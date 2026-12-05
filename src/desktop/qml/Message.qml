@@ -238,6 +238,11 @@ Item {
         id: footerRow
 
         RowLayout {
+            id: footer
+
+            // Continuar, refazer e resumir valem só para a resposta mais recente
+            readonly property bool latest: message.ref.length > 0 && message.ref === backend.answerRef
+
             spacing: Kirigami.Units.smallSpacing
 
             QQC2.ToolButton {
@@ -259,6 +264,33 @@ Item {
                 good: false
                 checked: message.rating === "ruim"
                 onClicked: message.rating === "ruim" ? backend.rate(message.ref, "") : backend.explainProblem(message.ref)
+            }
+            QQC2.ToolButton {
+                visible: footer.latest
+                icon.name: "view-refresh"
+                text: "Refazer a resposta"
+                display: QQC2.AbstractButton.IconOnly
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: text
+                onClicked: backend.send("/refazer")
+            }
+            QQC2.ToolButton {
+                visible: footer.latest && message.detail.length > 600
+                icon.name: "format-justify-left"
+                text: "Resumir a resposta"
+                display: QQC2.AbstractButton.IconOnly
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: text
+                onClicked: backend.send("Resuma sua última resposta em até 3 frases.")
+            }
+            QQC2.ToolButton {
+                visible: footer.latest && message.tone === "more"
+                icon.name: "go-next"
+                text: "Continuar"
+                display: QQC2.AbstractButton.TextBesideIcon
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: "Pedir o resto da resposta"
+                onClicked: backend.send("continue")
             }
             QQC2.Label {
                 Layout.fillWidth: true

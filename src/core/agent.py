@@ -31,6 +31,28 @@ MAX_TURNS = 5
 # Um script completo precisa caber nos argumentos da chamada, senão o JSON chega cortado.
 WRITING_TOKENS = 2048
 MAX_TOOL_RESULT_CHARS = 6000
+# Resposta simples: passando disto, a geração para no fim da frase e o resto fica para um "continue".
+# O modelo pequeno obedece pouco a "seja breve", e cada token custa cerca de 0,1 s na CPU.
+SHORT_ANSWER_CHARS = 700
+# Pedidos que pedem uma resposta longa: ficam só com o limite de tokens
+_DETAIL_RE = re.compile(
+    r"\b(?:expli\w*|detalh\w*|passo a passo|tutorial|list\w*|enumer\w*|compar\w*|tabela|diferenc\w*|codigo|script|"
+    r"programa|funcao|exemplos?|resum\w*|escrev\w*|redij\w*|redacao|text(?:o|inho)|crie|criar|gere|gerar|complet\w*|"
+    r"todos|todas|como (?:faco|fazer|funciona|instal\w*|configur\w*|usar|uso)|por ?que|continu\w*)\b"
+)
+# Ponto em que uma resposta pode parar: fim de frase ou de linha, mas não depois de dois-pontos
+_BOUNDARY_RE = re.compile(r"(?<!:)(?:[.!?…][\"')\]]?(?=\s)|\n)")
+
+
+def wants_detail(query: str) -> bool:
+    """Indica se o pedido pede uma resposta longa, que não deve ser encurtada."""
+    return bool(_DETAIL_RE.search(normalize_input(query)))
+
+
+def _cut_point(text: str) -> int:
+    """Posição logo depois do primeiro ponto de parada do trecho, ou -1."""
+    match = _BOUNDARY_RE.search(text)
+    return match.end() if match else -1
 
 _COMPOUND_RE = re.compile(
     r"\b(?:depois|tambem|alem disso|em seguida)\b|"
@@ -112,6 +134,8 @@ class Reply:
     # De onde veio a resposta: modelo, instantâneo, cache ou arquivos
     route: str = "modelo"
     truncated: bool = False
+    # Parou no fim de uma frase para ser breve; o resto vem com "continue"
+    shortened: bool = False
     error: bool = False
 
 
@@ -222,6 +246,7 @@ class Agent:
         turn_start = len(HISTORY) - 1
         offered = {t["function"]["name"] for t in tools}
         writes = bool(offered & {"filesystem", "clipboard", "document"})
+        brief = None if document or writes or active_context.is_query_related(query) or wants_detail(query) else SHORT_ANSWER_CHARS
         executed: Set[Tuple[str, str]] = set()
 
         if document:
@@ -261,7 +286,7 @@ class Agent:
             if turn_tools:
                 messages.insert(turn_start, {"role": "system", "content": render_tools(turn_tools)})
             out.thinking("Lendo o documento" if document and turn == 0 else "Pensando" if turn == 0 else "Analisando o resultado")
-            content, calls = self._generate(messages, turn_tools, out, reply, started, WRITING_TOKENS if writes else 700)
+            content, calls = self._generate(messages, turn_tools, out, reply, started, WRITING_TOKENS if writes else 700, brief)
 
             fresh = []
             for name, args in calls:
@@ -275,7 +300,7 @@ class Agent:
                     # O modelo insistiu em repetir a mesma chamada: pede a resposta sem ferramentas
                     messages = to_model_messages(HISTORY)
                     messages[turn_start]["content"] = question
-                    self._generate(messages, [], out, reply, started, 700)
+                    self._generate(messages, [], out, reply, started, 700, brief)
                 break
 
             HISTORY.append({
@@ -335,12 +360,17 @@ class Agent:
         reply: Reply,
         started: float,
         num_predict: int,
+        brief: Optional[int] = None,
     ) -> Tuple[str, List[ToolCall]]:
-        """Executa uma geração, transmitindo o texto visível e coletando as chamadas de ferramenta."""
+        """
+        Executa uma geração, transmitindo o texto visível e coletando as chamadas de ferramenta.
+        Com 'brief', passando desse número de caracteres a geração para no fim da frase seguinte.
+        """
         text_filter = ToolTextFilter()
         raw: List[str] = []
         calls: List[ToolCall] = []
         visible_before = len(reply.text)
+        stopped = False
 
         def emit(delta: str) -> None:
             if not delta:
@@ -352,16 +382,39 @@ class Agent:
             reply.text += delta
             out.text(delta)
 
-        for chunk in llm.stream_chat(messages, num_predict=num_predict):
-            if chunk.text:
-                raw.append(chunk.text)
-                emit(text_filter.feed(chunk.text))
-            if chunk.done:
-                reply.tokens += chunk.tokens
-                reply.tokens_per_second = chunk.tokens_per_second
-                reply.truncated = chunk.truncated
+        stream = llm.stream_chat(messages, num_predict=num_predict)
+        try:
+            for chunk in stream:
+                if chunk.text:
+                    raw.append(chunk.text)
+                    visible = text_filter.feed(chunk.text)
+                    written = reply.text[visible_before:]
+                    # Nunca para no meio de um bloco de código nem de uma chamada de ferramenta
+                    if brief and visible and len(written) + len(visible) >= brief and written.count("```") % 2 == 0 and not text_filter.suppressed:
+                        cut = _cut_point(visible)
+                        if cut >= 0:
+                            visible, stopped = visible[:cut], True
+                    emit(visible)
+                    if stopped:
+                        # Fechar o gerador encerra a conexão, e o Ollama para de gerar. Sem o resumo final
+                        # dele, cada fragmento recebido conta como um token.
+                        reply.shortened = True
+                        reply.tokens += len(raw)
+                        if reply.first_token_seconds is not None:
+                            writing = time.monotonic() - started - reply.first_token_seconds
+                            reply.tokens_per_second = len(raw) / writing if writing > 0 else 0.0
+                        break
+                if chunk.done:
+                    reply.tokens += chunk.tokens
+                    reply.tokens_per_second = chunk.tokens_per_second
+                    reply.truncated = chunk.truncated
+        finally:
+            stream.close()
 
         content = "".join(raw)
+        if stopped:
+            reply.text = reply.text.rstrip()
+            return reply.text[visible_before:].strip(), []
         if text_filter.suppressed and tools:
             resolved = (resolve_call(name, args, tools) for name, args in extract_text_tool_calls(content))
             calls = [call for call in resolved if call]

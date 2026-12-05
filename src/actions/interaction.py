@@ -87,7 +87,9 @@ class TerminalOutput(AgentOutput):
                 parts.append(f"{reply.tokens} tokens a {reply.tokens_per_second:.0f}/s")
             if reply.truncated:
                 parts.append("resposta cortada pelo limite, diga 'continue'")
-            footer(parts, ref)
+            elif reply.shortened:
+                parts.append("resumida, diga 'continue' para o resto")
+            footer(parts, ref, more=reply.truncated or reply.shortened)
         if self.speech:
             self.speech.finish()
             self._show_wave(self.speech)

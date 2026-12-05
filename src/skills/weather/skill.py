@@ -48,6 +48,9 @@ class WeatherSkill(Skill):
     Controlador de consultas de previsão do tempo e telemetria climática.
     """
 
+    # O resultado já é um texto pronto, com o tempo agora e a previsão; reescrevê-lo custaria uma rodada do modelo
+    direct_actions = frozenset({"*"})
+
     @property
     def name(self) -> str:
         """

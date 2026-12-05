@@ -79,6 +79,10 @@ class FastTTLCache:
 
         self._store[key] = (time.time(), response)
 
+    def forget(self, query: str) -> None:
+        """Descarta a resposta guardada para uma pergunta, para que ela seja respondida de novo."""
+        self._store.pop(normalize_input(query), None)
+
     def clear(self) -> None:
         """Limpa o cache em memória."""
         self._store.clear()

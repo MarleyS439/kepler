@@ -224,6 +224,7 @@ class Backend(QObject):
     optionsChanged = Signal()
     draftChanged = Signal()
     queueChanged = Signal()
+    answerRefChanged = Signal()
     completions = Signal(int, list)
     toast = Signal(str)
     openPage = Signal(str)
@@ -318,7 +319,7 @@ class Backend(QObject):
     def answer(self) -> str:
         return safe_document("\n\n".join(part for part in self._parts if part)) if self._balloon else ""
 
-    @Property(str, notify=balloonChanged)
+    @Property(str, notify=answerRefChanged)
     def answerRef(self) -> str:
         return self._ref
 
@@ -607,6 +608,7 @@ class Backend(QObject):
         elif kind == "user":
             self._heard, self._answered, self._parts = message["text"], False, []
             self._ref = self._rating = ""
+            self.answerRefChanged.emit()
             self._conversation.end_reply()
             self._conversation.add("user", message["text"])
             self._update_balloon()
@@ -633,7 +635,10 @@ class Backend(QObject):
         elif kind == "footer":
             self._conversation.end_reply()
             self._ref, self._rating = message.get("ref", ""), ""
-            self._conversation.add("footer", message["text"], self._conversation.reply, ref=self._ref)
+            self.answerRefChanged.emit()
+            # A resposta parou antes do fim: o rodapé mostra o botão de continuar
+            more = "more" if message.get("more") else ""
+            self._conversation.add("footer", message["text"], self._conversation.reply, style=more, ref=self._ref)
             self._refresh_balloon()
         elif kind == "rated":
             self._on_rated(message)
@@ -653,6 +658,7 @@ class Backend(QObject):
             self._conversation.clear()
             self._heard, self._answered, self._parts = "", False, []
             self._ref = self._rating = ""
+            self.answerRefChanged.emit()
             self._refresh_balloon()
         elif kind == "forget":
             self.forgotten.emit()

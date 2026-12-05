@@ -112,6 +112,7 @@ Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem t
 - **Palavra de ativação:** ligue em Configurações → Voz, ou no menu da bandeja, e diga "Kepler" mesmo com a janela fechada. Um balão no canto da tela mostra o que ele ouviu e a resposta.
 - **KRunner:** aperte `Alt+Espaço` e digite `kp:` seguido do pedido, como `kp: timer de 10 minutos`. A resposta aparece em um balão no alto da tela, onde dá para continuar perguntando.
 - **Habilidades:** mostra o que cada uma pode fazer e deixa escolher entre *livre*, *perguntar* e *desligada*, para a habilidade inteira ou para cada ação.
+- **Continuar, refazer e resumir:** abaixo da última resposta há botões para pedir o resto de uma resposta que parou antes do fim, para responder de novo a mesma pergunta e para resumir uma resposta longa.
 - **Avaliar as respostas:** use os botões abaixo de cada resposta, ou no balão, para dizer se ela funcionou. A página **Funcionamento** mostra as falhas e exporta um relatório.
 - **Excluir a conversa:** o botão com a lixeira, no alto da janela.
 - **Início automático:** em Configurações → Janela e bandeja. O modelo de IA só vai para a memória quando você usar.
@@ -182,6 +183,7 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | `/tema [nome]` | No terminal: `kepler`, `ambar`, `matrix`, `dracula`, `nord` ou `claro` ✱ |
 | `/nome [novo nome]` | Troca o nome do assistente ✱ |
 | `/copiar` | Copia a última resposta |
+| `/refazer` | Responde de novo a última pergunta, sem usar a resposta guardada |
 | `/salvar [arquivo]` | Salva a conversa em Markdown |
 | `/doc [limpar]` | Mostra ou fecha o documento aberto |
 | `/compact` | Resume a conversa com o modelo, para liberar contexto |
@@ -266,6 +268,8 @@ O projeto foi feito para computadores sem placa de vídeo e com pouca RAM.
 - **Respostas instantâneas:** hora, volume, timers, contas, programas, clima, mapas e outros pedidos comuns não passam pelo modelo.
 - **Só as ferramentas necessárias:** cada ferramenta enviada ao modelo custa segundos. Perguntas conceituais não enviam nenhuma.
 - **Resposta em tempo real:** o texto aparece e a voz começa enquanto o restante ainda é gerado.
+- **Respostas breves:** numa pergunta simples, a resposta para no fim da frase depois de uns 700 caracteres e avisa que tem mais; "continue" traz o resto. Pedidos de explicação, passo a passo, comparação, listas ou código ficam inteiros. Na CPU, cada palavra a menos é tempo a menos.
+- **Sem reescrever o que já está pronto:** o resultado de clima, notícias, mapas, timers e outras ações vai direto para a resposta, sem uma segunda passada pelo modelo.
 - **Memória devolvida:** a voz e a transcrição saem da RAM após 3 minutos parados, e o modelo de IA após 10 minutos ou ao encerrar. Voltam quando você começa a digitar ou falar.
 
 - **Janela separada:** a interface roda em outro processo e não trava enquanto o modelo trabalha. Escondida por um minuto e meio, ela sai da memória; na bandeja, o Kepler ocupa cerca de 150 MB, e mais 180 MB e um décimo de um núcleo com a palavra de ativação ligada.

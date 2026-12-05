@@ -396,6 +396,22 @@ def _copy(_: str) -> None:
         notice("Última resposta copiada.")
 
 
+def _redo(_: str) -> None:
+    """Descarta a última resposta e faz a mesma pergunta de novo."""
+    from actions.interaction import Interaction
+    from ui.render import user_line
+
+    starts = [i for i, message in enumerate(HISTORY) if message["role"] == "user"]
+    if not starts:
+        notice("Ainda não há pergunta para refazer.", "dim2", "·")
+        return
+    question = str(HISTORY[starts[-1]].get("content") or "")
+    del HISTORY[starts[-1]:]
+    fast_cache.forget(question)
+    user_line(question)
+    Interaction.ask(question)
+
+
 def _export(arg: str) -> None:
     turns = [m for m in HISTORY if m["role"] in ("user", "assistant") and m.get("content")]
     if not turns:
@@ -594,6 +610,8 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/nome", "/name"), "ver ou trocar o nome do assistente", _name, "Aparência e modelo", "[nome]",
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar|que) (?:o )?(?:seu nome|nome do assistente) para (.+)"),
     Command(("/copiar", "/copy"), "copiar a última resposta", _copy, "Conversa", phrases=("copie a resposta", "copia a resposta", "copiar a resposta")),
+    Command(("/refazer", "/redo"), "responder de novo a última pergunta", _redo, "Conversa",
+            phrases=("refaca a resposta", "responda de novo", "refazer a resposta")),
     Command(("/salvar", "/export"), "salvar a conversa em Markdown", _export, "Conversa", "[arquivo]"),
     Command(("/doc", "/documento"), "ver ou fechar o documento ativo", _document, "Conversa", "[limpar]", lambda: (("limpar", "fechar documento"),)),
     Command(("/compact", "/compactar"), "resumir o que já foi conversado", _compact, "Conversa", phrases=("compactar contexto",)),
