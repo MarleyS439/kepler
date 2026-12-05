@@ -207,6 +207,18 @@ class Eyes:
             raise EyesError(self._snapshot_reply.get("error") or "Não consegui a imagem da câmera.")
         return path
 
+    def note(self) -> str:
+        """O que contar ao modelo de IA sobre os olhos; vazio com eles desligados."""
+        state = self.summary()
+        if not state["on"]:
+            return ""
+        if state.get("paused"):
+            seeing = f"pausados porque {state['paused']}"
+        else:
+            seeing = f"vendo agora {state['sentence']}" if state.get("sentence") else "sem reconhecer nenhum objeto agora"
+        return (f"Seus olhos (a webcam do usuário) estão ligados, {seeing}. A pessoa diante da câmera costuma ser o próprio usuário. "
+                "Você sabe que há uma pessoa, mas não reconhece rostos nem quem ela é, e não guarda imagens.")
+
     def summary(self) -> Dict[str, Any]:
         with self._lock:
             return dict(self.state)

@@ -311,6 +311,32 @@ class SkillTest(unittest.TestCase):
             self.assertEqual(requests.handle("não", lambda *a, **k: "x"), "Tudo bem, a câmera continua desligada.")
             self.assertIsNone(requests.handle("sim", lambda *a, **k: "x"), "a pergunta vale uma vez")
 
+    def test_its_me_and_the_follow_up(self):
+        from skills.eyes import requests
+
+        calls = []
+        fake = MagicMock(on=True)
+        fake.summary.return_value = {"sentence": "uma pessoa e um celular"}
+        with patch.object(requests, "eyes", fake):
+            self.assertIn("é você que estou vendo", requests.handle("Essa pessoa sou eu.", lambda *a, **k: "x"))
+            requests.handle("sim", lambda skill, **args: calls.append(args) or "ok")
+            fake.summary.return_value = {"sentence": "um copo"}
+            self.assertIsNone(requests.handle("sou eu", lambda *a, **k: "x"), "sem pessoa à vista, não é com os olhos")
+        self.assertEqual(calls, [{"action": "identify"}])
+
+    def test_the_model_is_told_what_the_eyes_see(self):
+        from core import agent
+
+        messages = [{"role": "system", "content": "prompt"}, {"role": "user", "content": "essa pessoa sou eu"}]
+        with patch.object(manager.eyes, "summary", return_value={"on": True, "sentence": "uma pessoa", "paused": ""}):
+            agent._add_senses(messages, 1)
+        self.assertEqual(messages[0]["content"], "prompt", "o início da conversa não muda")
+        self.assertIn("vendo agora uma pessoa", messages[1]["content"])
+        self.assertEqual(messages[2]["role"], "user")
+        with patch.object(manager.eyes, "summary", return_value={"on": False}):
+            agent._add_senses(messages, 1)
+        self.assertEqual(len(messages), 3)
+
     def test_identify_names_the_object_in_portuguese(self):
         from skills.eyes import skill
 
@@ -375,6 +401,13 @@ class RequestsTest(unittest.TestCase):
             ("o que você acha disso?", True, None),
             ("veja o tempo amanhã", True, None),
             ("olha o que eu tenho na agenda", True, None),
+            ("O que é isso que estou exibindo?", False, "identify"),
+            ("O que essa pessoa nos seus olhos está fazendo?", False, "describe"),
+            ("o que eu estou fazendo?", True, "describe"),
+            ("o que eu estou fazendo?", False, None),
+            ("o que estou mostrando para a câmera?", False, "identify"),
+            ("o que está exibindo na tela?", True, None),
+            ("o que estou exibindo na tela?", True, None),
         ]
         for text, on, action in cases:
             self.assertEqual(self.route(text, on), [action] if action else [], text)
@@ -413,6 +446,21 @@ class RequestsTest(unittest.TestCase):
                 patch("ui.render.notice", lambda text, *args: notices.append(text)), patch("sys.stderr"):
             self.assertTrue(main._run_command("/eyes on"))
         self.assertIn("quebrou", notices[0])
+
+class ScreenOrCameraTest(unittest.TestCase):
+    def test_screen_requests_never_get_the_eyes(self):
+        from skills.registry import registry
+
+        def tools(text):
+            return [t["function"]["name"] for t in registry.to_ollama_tools(text)]
+
+        with patch.object(manager.eyes, "_wanted", True):
+            for text in ("o que está exibindo na tela?", "veja o que está na minha tela", "olha a minha tela", "leia o que está na tela"):
+                self.assertNotIn("eyes", tools(text), text)
+                self.assertIn("desktop", tools(text), text)
+            for text in ("o que você vê na câmera?", "o que estou segurando na mão?"):
+                self.assertNotIn("desktop", tools(text), text)
+
 
 class WorkerFilesTest(unittest.TestCase):
     def test_snapshots_are_private_and_atomic(self):

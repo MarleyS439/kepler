@@ -288,6 +288,7 @@ class Agent:
             messages[turn_start]["content"] = question
             if turn_tools:
                 messages.insert(turn_start, {"role": "system", "content": render_tools(turn_tools)})
+            _add_senses(messages, turn_start)
             out.thinking("Lendo o documento" if document and turn == 0 else "Pensando" if turn == 0 else "Analisando o resultado")
             content, calls = self._generate(messages, turn_tools, out, reply, started, WRITING_TOKENS if writes else 700, brief)
 
@@ -303,6 +304,7 @@ class Agent:
                     # O modelo insistiu em repetir a mesma chamada: pede a resposta sem ferramentas
                     messages = to_model_messages(HISTORY)
                     messages[turn_start]["content"] = question
+                    _add_senses(messages, turn_start)
                     self._generate(messages, [], out, reply, started, 700, brief)
                 break
 
@@ -467,6 +469,18 @@ class Agent:
             if not skill or not skill.is_direct(str(args.get("action") or "")) or result.startswith("Erro"):
                 return False
         return True
+
+
+def _add_senses(messages: List[Dict[str, Any]], position: int) -> None:
+    """
+    Com os olhos ligados, uma nota logo antes da pergunta diz o que a câmera vê. Ela vale só para esta
+    chamada: não entra no histórico nem no início da conversa, para não desfazer o cache do modelo.
+    """
+    from eyes.manager import eyes
+
+    note = eyes.note()
+    if note:
+        messages.insert(position, {"role": "system", "content": note})
 
 
 agent = Agent()

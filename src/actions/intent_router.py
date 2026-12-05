@@ -60,6 +60,10 @@ _COLLOQUIAL = {
 _COLLOQUIAL_RE = re.compile(rf"\b({'|'.join(_COLLOQUIAL)})\b")
 
 
+_SCREEN_RE = re.compile(r"\b(?:tela|telas|monitor|monitores|screen|print|captura|desktop|area de trabalho|janela|janelas|wallpaper|papel de parede)\b")
+_CAMERA_RE = re.compile(r"\b(?:camera|webcam|olhos|eyes|segurando|na minha mao|na mao)\b")
+
+
 class RobustIntentRouter:
     """
     Roteador léxico de alta precisão com suporte a pontuação cumulativa,
@@ -460,6 +464,13 @@ class RobustIntentRouter:
         for skill, rule in cls.SKILL_RULES.items():
             if scores.get(skill) is not None and not (is_offline and skill in cls._OFFLINE_BLOCKED):
                 scores[skill] += rule["weight"] * sum(1 for k in rule["keywords"] if " " in k and k in norm_q)
+
+        # Tela é captura de tela, câmera é olhos: "o que está exibindo na tela" nunca vai para a webcam
+        screen, camera = _SCREEN_RE.search(norm_q), _CAMERA_RE.search(norm_q)
+        if screen and not camera and "eyes" in scores:
+            scores["eyes"] = 0
+        elif camera and not screen and "desktop" in scores:
+            scores["desktop"] = 0
 
         positive_skills = [(s, score) for s, score in scores.items() if score > 0]
 

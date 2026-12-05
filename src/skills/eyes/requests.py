@@ -24,14 +24,15 @@ _PREFIX = re.compile(
     r"|(?:use|usa|usando) (?:a |as )?(?:sua |seus |suas )?(?:habilidades? |funcao |ferramenta )?(?:de |dos |da )?(?:olhos|camera|visao|eyes) (?:e |para |pra )?"
     r"|com (?:os )?(?:seus )?olhos,? |(?:agora|entao|e),? )+"
 )
-_SUFFIX = re.compile(r"(?:,? (?:aqui|agora|ai|para ti|para voce|pra voce|pra ti|pra mim|para mim|na camera|na minha mao|por favor|kepler|rapidinho))+$")
+_SUFFIX = re.compile(r"(?:,? (?:aqui|agora|ai|para ti|para voce|pra voce|pra ti|pra mim|para mim|na camera|para a camera|pra camera|para camera"
+                     r"|a camera|na frente da camera|na minha mao|nos seus olhos|por favor|kepler|rapidinho))+$")
 
 _YOU = r"(?:voce |vc |tu )?"
 _LOOK_VERB = r"(?:veja|vejo|ve|ver|olhe|olha|olhar|observe|repare|me diga|diga|me fala|fala|identifique|identifica)"
 # O que a pessoa mostra à câmera: o detector conhece só 80 tipos de objeto, então vai para o modelo visual
 _SHOWING = r"(?:o que|que|oque) (?:eu )?(?:estou|to|tou|esta|ta) (?:te |lhe )?(?:mostrando|exibindo|segurando|apontando|apresentando)"
 _IDENTIFY = re.compile(
-    rf"(?:{_LOOK_VERB} )?{_SHOWING}|(?:{_LOOK_VERB} )?(?:o que|que) (?:objeto|coisa) (?:e|eh) (?:essa|esse|este|esta|isso|isto)"
+    rf"(?:{_LOOK_VERB} )?{_SHOWING}|(?:o que|que) (?:e|eh|seria) (?:isso|isto|esse|essa|este|esta)(?: (?:objeto|coisa))? que {_SHOWING.split(' ', 2)[2]}|(?:{_LOOK_VERB} )?(?:o que|que) (?:objeto|coisa) (?:e|eh) (?:essa|esse|este|esta|isso|isto)"
 )
 _IDENTIFY_WHEN_ON = re.compile(rf"(?:{_LOOK_VERB} )?(?:isso|isto)|o que (?:e|eh|seria|sera) (?:isso|isto|essa coisa|esse objeto|este objeto)")
 _LOOK = re.compile(
@@ -41,11 +42,20 @@ _LOOK = re.compile(
     rf"|{_YOU}(?:esta|ta) me vendo|(?:olhe|olha|de uma olhada) (?:ao redor|em volta|pela camera|na camera)"
 )
 _DESCRIBE = re.compile(
+    r"(?:o que|que) (?:essa|esta|a|aquela) pessoa(?: (?:nos seus olhos|na camera|na minha frente|ai))? (?:esta|ta) fazendo"
+    r"|"
     rf"(?:descrev[ae]|descricao d[oa])(?: para mim| pra mim)? (?:o que {_YOU}(?:esta |ta )?(?:vendo|ve|enxerga)|a cena|o ambiente|o lugar"
     r"|o que (?:tem|ha) na (?:minha )?frente|o que aparece na camera)"
 )
+# Só com os olhos ligados: desligados, são perguntas comuns
+_DESCRIBE_WHEN_ON = re.compile(
+    r"(?:o que|que) (?:eu )?(?:estou|to|tou) fazendo|(?:como|o que) (?:eu )?(?:estou|to) vestid[oa]|(?:o que|que roupa) (?:eu )?(?:estou|to) vestindo"
+    r"|(?:o que|que) (?:essa|esta|a) pessoa (?:esta|ta) fazendo"
+)
 _READ = re.compile(r"(?:le|leia|ler)(?: para mim| pra mim)? (?:o que (?:eu )?(?:estou|to) (?:mostrando|exibindo)|o que (?:esta|ta) na camera|o texto na camera)")
 _READ_WHEN_ON = re.compile(r"(?:le|leia)(?: para mim| pra mim)? (?:isso|isto|esse texto|este texto|esse papel|o papel|o que esta escrito)")
+# "Essa pessoa sou eu", logo depois de os olhos verem alguém
+_ITS_ME = re.compile(r"(?:(?:essa|esta|esse|a) (?:pessoa|ai) (?:sou|e) eu|(?:sou|e|eh) eu|quem (?:voce |vc )?(?:esta|ta) vendo sou eu)(?: mesmo| mesma)?")
 _YES = re.compile(r"(?:sim|pode|pode sim|pode ligar|liga|ligue|ligar|claro|ok|beleza|quero|por favor|isso|vai|manda ver|bora)(?: (?:sim|pode|ligar|liga|ligue|por favor|kepler|a camera|os olhos))*")
 _NO = re.compile(r"(?:nao|nem|deixa|esquece|cancela|agora nao)(?: .*)?")
 
@@ -72,13 +82,13 @@ def offer(action: str) -> str:
 def _answer_offer(folded: str, run: Run) -> Optional[str]:
     global _pending
     waiting, _pending = _pending, None
-    if not waiting or time.monotonic() > waiting[1] or eyes.on:
+    if not waiting or time.monotonic() > waiting[1]:
         return None
     folded = " ".join(re.sub(r"[,;!.]", " ", folded).split())
     if _YES.fullmatch(folded):
-        return run("eyes", action="start", then=waiting[0])
+        return run("eyes", action=waiting[0]) if eyes.on else run("eyes", action="start", then=waiting[0])
     if _NO.fullmatch(folded):
-        return "Tudo bem, a câmera continua desligada."
+        return "Tudo bem." if eyes.on else "Tudo bem, a câmera continua desligada."
     return None
 
 
@@ -88,7 +98,13 @@ def handle(text: str, run: Run) -> Optional[str]:
     answer = _answer_offer(folded, run)
     if answer:
         return answer
-    if _DESCRIBE.fullmatch(folded):
+    if eyes.on and _ITS_ME.fullmatch(folded) and "pessoa" in (eyes.summary().get("sentence") or ""):
+        global _pending
+        eyes.touch()
+        _pending = ("identify", time.monotonic() + CONFIRM_SECONDS)
+        return ("Oi! Então é você que estou vendo. Eu só sei que há uma pessoa diante da câmera: não reconheço rostos nem guardo "
+                "imagens. Quer que eu diga o que você está segurando?")
+    if _DESCRIBE.fullmatch(folded) or (eyes.on and _DESCRIBE_WHEN_ON.fullmatch(folded)):
         return run("eyes", action="describe")
     if _READ.fullmatch(folded) or (eyes.on and _READ_WHEN_ON.fullmatch(folded)):
         return run("eyes", action="read")
