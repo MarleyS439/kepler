@@ -2,13 +2,15 @@
 Kepler Eyes: o que a câmera está vendo, ao vivo, e uma descrição ou leitura sob demanda.
 
 - look: o que o detector confirmou, na hora e sem modelo de linguagem.
-- identify: o que a pessoa mostra ou segura, pelo modelo visual; o detector só conhece 80 tipos de objeto.
+- identify: o que a pessoa mostra ou segura. Primeiro o reconhecimento aberto (CLIP, centenas de nomes, menos de
+  1 s); se ele não tiver certeza, o modelo visual, que demora mais. O detector só conhece 80 tipos de objeto.
 - describe: um quadro vai para o modelo visual (moondream); a resposta é traduzida.
 - read: OCR (Tesseract) num quadro da câmera.
 """
 
 import os
 import re
+import threading
 import time
 from typing import Any, Callable, Dict
 
@@ -137,7 +139,54 @@ def look() -> str:
     return f"Estou vendo {state['sentence']}."
 
 
+_download_lock = threading.Lock()
+_downloading = False
+
+
+def _quick_identify() -> str:
+    """O nome pelo reconhecimento aberto; vazio se ele não estiver pronto ou não tiver certeza."""
+    from eyes import open_vocab
+
+    if not open_vocab.model_ready():
+        _download_in_background()
+        return ""
+    found = eyes.identify()
+    name = found.get("name") or ""
+    if not name:
+        return ""
+    others = [other for other in found.get("others") or [] if other != name]
+    maybe = f", ou talvez {others[0]}" if others else ""
+    return f"Parece {name}{maybe}."
+
+
+def _download_in_background() -> None:
+    """Baixa o modelo do reconhecimento aberto (352 MB, uma vez só) sem fazer a pessoa esperar."""
+    global _downloading
+    from config import config
+
+    with _download_lock:
+        if _downloading or config.OFFLINE_MODE:
+            return
+        _downloading = True
+
+    def run() -> None:
+        global _downloading
+        from eyes import open_vocab
+
+        try:
+            open_vocab.download()
+        except RuntimeError:
+            pass
+        finally:
+            _downloading = False
+
+    threading.Thread(target=run, daemon=True, name="baixa-clip").start()
+
+
 def identify() -> str:
+    quick = _quick_identify()
+    if quick:
+        return quick
     english = _look_closely()
     if english.startswith(("Erro", "Para descrever")):
         return english

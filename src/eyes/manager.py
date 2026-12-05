@@ -89,6 +89,8 @@ class Eyes:
         self._restarts: List[float] = []
         self._snapshot = threading.Event()
         self._snapshot_reply: Dict[str, Any] = {}
+        self._identified = threading.Event()
+        self._identified_reply: Dict[str, Any] = {}
         self._wanted = False
         self._preview = False
         self._touched = 0.0
@@ -207,6 +209,23 @@ class Eyes:
             raise EyesError(self._snapshot_reply.get("error") or "Não consegui a imagem da câmera.")
         return path
 
+    def identify(self, timeout: float = 10.0) -> Dict[str, Any]:
+        """O que o reconhecimento aberto vê no centro: name (vazio se nada), score e others. Raises EyesError."""
+        if not self._wanted:
+            raise EyesError("Os olhos estão desligados. Diga \"ligue os olhos\" ou use /eyes on.")
+        if self._paused:
+            raise EyesError(f"Os olhos estão pausados: {self._pause_text()}.")
+        self.touch()
+        self._identified.clear()
+        self._send({"cmd": "identify"})
+        # A primeira vez inclui carregar o modelo do disco (uns 2 s)
+        if not self._identified.wait(timeout):
+            raise EyesError("O reconhecimento não respondeu a tempo.")
+        reply = dict(self._identified_reply)
+        if reply.get("error"):
+            raise EyesError(str(reply["error"]))
+        return reply
+
     def note(self) -> str:
         """O que contar ao modelo de IA sobre os olhos; vazio com eles desligados."""
         state = self.summary()
@@ -303,6 +322,10 @@ class Eyes:
             elif kind == "snapshot":
                 self._snapshot_reply = event
                 self._snapshot.set()
+                return
+            elif kind == "identified":
+                self._identified_reply = event
+                self._identified.set()
                 return
             elif kind == "frame":
                 if self.frame_listener:

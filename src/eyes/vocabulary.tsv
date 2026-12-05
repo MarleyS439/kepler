@@ -1,0 +1,632 @@
+# Vocabulário do reconhecimento aberto dos Olhos (CLIP): nome em inglês (o que o modelo entende) e em português,
+# com artigo. Linhas com "!" no começo do português são fundo ou pessoa: servem para o modelo não inventar um
+# objeto quando não há nenhum, e nunca são anunciadas. Depois de editar, rode tools/clip_vocabulary.py.
+#
+# Fundo, pessoa e cena
+wall	!parede
+ceiling	!teto
+floor	!chão
+empty room	!quarto vazio
+door	!porta
+window	!janela
+curtain	!cortina
+bookshelf	!estante
+person's face	!rosto
+person	!pessoa
+open hand	!mão aberta
+empty hand	!mão vazia
+fist	!punho fechado
+finger	!dedo
+human arm	!braço
+hair	!cabelo
+blurry image	!imagem borrada
+dark image	!imagem escura
+desk	!mesa
+office chair	!cadeira
+bed	!cama
+sofa	!sofá
+# Escritório e escola
+stapler	um grampeador
+staple remover	um extrator de grampos
+paper clip	um clipe de papel
+binder clip	um prendedor de papel
+pen	uma caneta
+ballpoint pen	uma caneta esferográfica
+fountain pen	uma caneta-tinteiro
+pencil	um lápis
+mechanical pencil	uma lapiseira
+colored pencils	lápis de cor
+crayon	um giz de cera
+marker pen	uma caneta marcadora
+highlighter	um marca-texto
+whiteboard marker	um pincel atômico
+eraser	uma borracha
+pencil sharpener	um apontador
+ruler	uma régua
+protractor	um transferidor
+compass for drawing	um compasso
+calculator	uma calculadora
+notebook	um caderno
+spiral notebook	um caderno espiral
+notepad	um bloco de notas
+sticky notes	notas adesivas
+book	um livro
+open book	um livro aberto
+magazine	uma revista
+newspaper	um jornal
+envelope	um envelope
+letter	uma carta
+sheet of paper	uma folha de papel
+cardboard box	uma caixa de papelão
+folder	uma pasta
+ring binder	um fichário
+scissors	uma tesoura
+glue stick	uma cola em bastão
+glue bottle	um tubo de cola
+tape dispenser	um suporte de fita adesiva
+roll of tape	um rolo de fita adesiva
+duct tape	uma fita silver tape
+hole punch	um furador de papel
+rubber band	um elástico
+stamp	um carimbo
+business card	um cartão de visita
+calendar	um calendário
+clipboard	uma prancheta
+backpack	uma mochila
+pencil case	um estojo
+globe	um globo terrestre
+map	um mapa
+# Eletrônicos
+smartphone	um celular
+mobile phone	um celular
+tablet computer	um tablet
+laptop	um notebook
+computer keyboard	um teclado
+computer mouse	um mouse
+mouse pad	um mousepad
+computer monitor	um monitor
+television	uma televisão
+remote control	um controle remoto
+video game controller	um controle de videogame
+joystick	um joystick
+headphones	fones de ouvido
+earbuds	fones de ouvido sem fio
+earphones	fones de ouvido
+microphone	um microfone
+webcam	uma webcam
+camera	uma câmera
+action camera	uma câmera de ação
+camera lens	uma lente de câmera
+tripod	um tripé
+speaker	uma caixa de som
+smart speaker	um alto-falante inteligente
+radio	um rádio
+smartwatch	um relógio inteligente
+fitness band	uma pulseira inteligente
+usb flash drive	um pendrive
+usb cable	um cabo USB
+charging cable	um cabo de carregador
+phone charger	um carregador de celular
+power bank	um carregador portátil
+power strip	uma régua de tomadas
+extension cord	uma extensão elétrica
+plug adapter	um adaptador de tomada
+battery	uma pilha
+batteries	pilhas
+hard drive	um HD externo
+memory card	um cartão de memória
+sd card	um cartão SD
+circuit board	uma placa de circuito
+raspberry pi	um Raspberry Pi
+router	um roteador
+printer	uma impressora
+scanner	um scanner
+projector	um projetor
+light bulb	uma lâmpada
+flashlight	uma lanterna
+desk lamp	uma luminária
+electric fan	um ventilador
+air conditioner	um ar-condicionado
+drone	um drone
+e-reader	um leitor de livros digitais
+graphics card	uma placa de vídeo
+computer	um computador
+cd	um CD
+dvd	um DVD
+vinyl record	um disco de vinil
+cassette tape	uma fita cassete
+floppy disk	um disquete
+game cartridge	um cartucho de videogame
+calculator watch	um relógio calculadora
+# Cozinha e casa
+coffee mug	uma caneca
+cup	uma xícara
+teacup	uma xícara de chá
+glass of water	um copo de água
+drinking glass	um copo
+wine glass	uma taça
+plastic cup	um copo de plástico
+water bottle	uma garrafa de água
+plastic bottle	uma garrafa plástica
+glass bottle	uma garrafa de vidro
+thermos	uma garrafa térmica
+can of soda	uma lata de refrigerante
+beer can	uma lata de cerveja
+beer bottle	uma garrafa de cerveja
+wine bottle	uma garrafa de vinho
+plate	um prato
+bowl	uma tigela
+fork	um garfo
+knife	uma faca
+spoon	uma colher
+chopsticks	hashi
+spatula	uma espátula
+ladle	uma concha
+whisk	um batedor de ovos
+rolling pin	um rolo de massa
+cutting board	uma tábua de cortar
+frying pan	uma frigideira
+cooking pot	uma panela
+pressure cooker	uma panela de pressão
+kettle	uma chaleira
+teapot	um bule
+coffee maker	uma cafeteira
+french press	uma prensa francesa
+blender	um liquidificador
+toaster	uma torradeira
+microwave	um micro-ondas
+can opener	um abridor de latas
+bottle opener	um abridor de garrafas
+corkscrew	um saca-rolhas
+grater	um ralador
+peeler	um descascador
+strainer	um escorredor
+measuring cup	um copo medidor
+oven mitt	uma luva de cozinha
+apron	um avental
+napkin	um guardanapo
+paper towel	um papel-toalha
+aluminum foil	um papel-alumínio
+plastic bag	uma sacola plástica
+paper bag	um saco de papel
+lunch box	uma marmita
+food container	um pote
+jar	um pote de vidro
+salt shaker	um saleiro
+pepper grinder	um moedor de pimenta
+sugar bowl	um açucareiro
+tray	uma bandeja
+dish soap	um detergente
+sponge	uma esponja
+dish rack	um escorredor de louça
+trash can	uma lixeira
+broom	uma vassoura
+dustpan	uma pá de lixo
+mop	um esfregão
+bucket	um balde
+vacuum cleaner	um aspirador de pó
+spray bottle	um borrifador
+cleaning cloth	um pano de limpeza
+laundry basket	um cesto de roupa
+clothes hanger	um cabide
+clothespin	um prendedor de roupa
+iron	um ferro de passar
+towel	uma toalha
+pillow	um travesseiro
+cushion	uma almofada
+blanket	um cobertor
+candle	uma vela
+lighter	um isqueiro
+matches	fósforos
+vase	um vaso
+flower pot	um vaso de planta
+picture frame	um porta-retratos
+mirror	um espelho
+wall clock	um relógio de parede
+alarm clock	um despertador
+key	uma chave
+keys	chaves
+keychain	um chaveiro
+padlock	um cadeado
+doorknob	uma maçaneta
+umbrella	um guarda-chuva
+wallet	uma carteira
+purse	uma bolsa
+handbag	uma bolsa
+suitcase	uma mala
+coin	uma moeda
+coins	moedas
+banknote	uma nota de dinheiro
+credit card	um cartão de crédito
+id card	um documento de identidade
+passport	um passaporte
+ticket	um ingresso
+receipt	um recibo
+# Ferramentas
+screwdriver	uma chave de fenda
+hammer	um martelo
+wrench	uma chave inglesa
+pliers	um alicate
+tape measure	uma trena
+level tool	um nível
+saw	um serrote
+drill	uma furadeira
+cordless drill	uma parafusadeira
+utility knife	um estilete
+pocket knife	um canivete
+multitool	um canivete multiuso
+allen key	uma chave allen
+nail	um prego
+screw	um parafuso
+nut and bolt	uma porca e um parafuso
+soldering iron	um ferro de solda
+multimeter	um multímetro
+paintbrush	um pincel
+paint roller	um rolo de pintura
+paint can	uma lata de tinta
+sandpaper	uma lixa
+glue gun	uma pistola de cola quente
+zip tie	uma abraçadeira
+rope	uma corda
+chain	uma corrente
+ladder	uma escada
+toolbox	uma caixa de ferramentas
+shovel	uma pá
+rake	um rastelo
+garden hose	uma mangueira
+watering can	um regador
+gloves	luvas
+work gloves	luvas de trabalho
+safety goggles	óculos de proteção
+helmet	um capacete
+# Roupas e acessórios
+eyeglasses	óculos
+sunglasses	óculos de sol
+glasses case	um estojo de óculos
+wristwatch	um relógio de pulso
+ring	um anel
+necklace	um colar
+bracelet	uma pulseira
+earrings	brincos
+hat	um chapéu
+cap	um boné
+beanie	uma touca
+scarf	um cachecol
+tie	uma gravata
+bow tie	uma gravata-borboleta
+belt	um cinto
+shirt	uma camisa
+t-shirt	uma camiseta
+sweater	um suéter
+hoodie	um moletom
+jacket	uma jaqueta
+coat	um casaco
+dress	um vestido
+skirt	uma saia
+jeans	uma calça jeans
+shorts	um short
+sock	uma meia
+socks	meias
+shoe	um sapato
+sneaker	um tênis
+boot	uma bota
+sandal	uma sandália
+flip flops	chinelos
+slippers	pantufas
+glove	uma luva
+mask	uma máscara
+face mask	uma máscara de proteção
+hair clip	uma presilha de cabelo
+hair tie	um elástico de cabelo
+headband	uma tiara
+# Higiene e saúde
+toothbrush	uma escova de dentes
+toothpaste	uma pasta de dente
+dental floss	um fio dental
+hairbrush	uma escova de cabelo
+comb	um pente
+hair dryer	um secador de cabelo
+razor	um barbeador
+electric shaver	um barbeador elétrico
+soap	um sabonete
+liquid soap	um sabonete líquido
+shampoo bottle	um frasco de xampu
+deodorant	um desodorante
+perfume	um perfume
+lotion	um hidratante
+sunscreen	um protetor solar
+lipstick	um batom
+makeup brush	um pincel de maquiagem
+nail polish	um esmalte
+nail clippers	um cortador de unhas
+tweezers	uma pinça
+cotton swab	um cotonete
+toilet paper	um papel higiênico
+tissue box	uma caixa de lenços
+tissue	um lenço de papel
+medicine box	uma caixa de remédio
+pill bottle	um frasco de remédio
+pills	comprimidos
+blister pack of pills	uma cartela de comprimidos
+syringe	uma seringa
+thermometer	um termômetro
+bandage	um curativo
+first aid kit	um kit de primeiros socorros
+inhaler	uma bombinha de asma
+hand sanitizer	um álcool em gel
+contact lens case	um estojo de lentes de contato
+hearing aid	um aparelho auditivo
+cane	uma bengala
+# Comida e bebida
+apple	uma maçã
+banana	uma banana
+orange	uma laranja
+lemon	um limão
+lime	um limão
+grapes	uvas
+strawberry	um morango
+watermelon	uma melancia
+pineapple	um abacaxi
+mango	uma manga
+papaya	um mamão
+avocado	um abacate
+pear	uma pera
+peach	um pêssego
+cherry	uma cereja
+coconut	um coco
+kiwi	um kiwi
+tomato	um tomate
+potato	uma batata
+onion	uma cebola
+garlic	um alho
+carrot	uma cenoura
+cucumber	um pepino
+lettuce	uma alface
+broccoli	um brócolis
+corn	uma espiga de milho
+bell pepper	um pimentão
+chili pepper	uma pimenta
+mushroom	um cogumelo
+egg	um ovo
+eggs	ovos
+bread	um pão
+loaf of bread	um pão de forma
+sandwich	um sanduíche
+hamburger	um hambúrguer
+hot dog	um cachorro-quente
+pizza	uma pizza
+slice of pizza	uma fatia de pizza
+cake	um bolo
+slice of cake	uma fatia de bolo
+cupcake	um cupcake
+donut	uma rosquinha
+cookie	um biscoito
+cookies	biscoitos
+cracker	uma bolacha
+chocolate bar	uma barra de chocolate
+candy	uma bala
+lollipop	um pirulito
+ice cream	um sorvete
+popsicle	um picolé
+popcorn	uma pipoca
+french fries	batatas fritas
+potato chips	batatas chips
+bag of chips	um pacote de salgadinho
+cheese	um queijo
+butter	uma manteiga
+yogurt	um iogurte
+milk carton	uma caixa de leite
+cereal box	uma caixa de cereal
+rice	arroz
+beans	feijão
+pasta	macarrão
+noodles	macarrão instantâneo
+soup	uma sopa
+salad	uma salada
+steak	um bife
+chicken	um frango
+fish	um peixe
+sushi	um sushi
+coffee	um café
+cup of coffee	uma xícara de café
+tea	um chá
+juice	um suco
+orange juice	um suco de laranja
+soda	um refrigerante
+water	água
+wine	um vinho
+beer	uma cerveja
+honey	um mel
+jam	uma geleia
+ketchup bottle	um frasco de ketchup
+olive oil bottle	um azeite
+spice jar	um pote de tempero
+nuts	castanhas
+peanuts	amendoins
+# Brinquedos, jogos e lazer
+teddy bear	um ursinho de pelúcia
+stuffed animal	um bicho de pelúcia
+doll	uma boneca
+action figure	um boneco
+toy car	um carrinho de brinquedo
+lego bricks	peças de Lego
+rubik's cube	um cubo mágico
+puzzle	um quebra-cabeça
+board game	um jogo de tabuleiro
+chess piece	uma peça de xadrez
+chessboard	um tabuleiro de xadrez
+playing cards	cartas de baralho
+dice	dados
+yo-yo	um ioiô
+balloon	um balão
+kite	uma pipa
+ball	uma bola
+soccer ball	uma bola de futebol
+basketball	uma bola de basquete
+volleyball	uma bola de vôlei
+tennis ball	uma bola de tênis
+baseball	uma bola de beisebol
+tennis racket	uma raquete de tênis
+ping pong paddle	uma raquete de pingue-pongue
+baseball bat	um taco de beisebol
+skateboard	um skate
+roller skates	patins
+bicycle helmet	um capacete de bicicleta
+frisbee	um frisbee
+dumbbell	um haltere
+yoga mat	um tapete de yoga
+jump rope	uma corda de pular
+fishing rod	uma vara de pescar
+tent	uma barraca
+sleeping bag	um saco de dormir
+binoculars	um binóculo
+telescope	um telescópio
+magnifying glass	uma lupa
+compass	uma bússola
+trophy	um troféu
+medal	uma medalha
+# Instrumentos musicais
+acoustic guitar	um violão
+electric guitar	uma guitarra
+bass guitar	um baixo
+ukulele	um ukulele
+cavaquinho	um cavaquinho
+violin	um violino
+cello	um violoncelo
+piano	um piano
+electronic keyboard	um teclado musical
+drum	um tambor
+drumsticks	baquetas
+tambourine	um pandeiro
+flute	uma flauta
+recorder flute	uma flauta doce
+harmonica	uma gaita
+saxophone	um saxofone
+trumpet	um trompete
+accordion	uma sanfona
+guitar pick	uma palheta
+headphone amplifier	um amplificador
+music sheet	uma partitura
+# Arte e artesanato
+paint palette	uma paleta de tintas
+watercolor paints	aquarelas
+canvas	uma tela de pintura
+sketchbook	um caderno de desenho
+knitting needles	agulhas de tricô
+ball of yarn	um novelo de lã
+sewing needle	uma agulha de costura
+thread spool	um carretel de linha
+button	um botão
+thimble	um dedal
+sewing machine	uma máquina de costura
+clay	massinha de modelar
+origami	um origami
+# Animais
+dog	um cachorro
+puppy	um filhote de cachorro
+cat	um gato
+kitten	um filhote de gato
+bird	um pássaro
+parrot	um papagaio
+chicken bird	uma galinha
+fish in an aquarium	um peixe no aquário
+hamster	um hamster
+rabbit	um coelho
+turtle	uma tartaruga
+lizard	um lagarto
+snake	uma cobra
+frog	um sapo
+butterfly	uma borboleta
+bee	uma abelha
+spider	uma aranha
+ant	uma formiga
+cockroach	uma barata
+mosquito	um mosquito
+fly	uma mosca
+horse	um cavalo
+cow	uma vaca
+pig	um porco
+sheep	uma ovelha
+goat	uma cabra
+duck	um pato
+# Plantas e natureza
+potted plant	uma planta no vaso
+cactus	um cacto
+succulent	uma suculenta
+flower	uma flor
+rose	uma rosa
+sunflower	um girassol
+bouquet of flowers	um buquê de flores
+leaf	uma folha
+tree	uma árvore
+rock	uma pedra
+seashell	uma concha do mar
+pine cone	uma pinha
+feather	uma pena
+# Veículos (de brinquedo ou ao fundo)
+car	um carro
+motorcycle	uma moto
+bicycle	uma bicicleta
+bus	um ônibus
+truck	um caminhão
+airplane	um avião
+boat	um barco
+train	um trem
+scooter	um patinete
+car key	uma chave de carro
+license plate	uma placa de carro
+# Diversos
+bag	uma bolsa
+gift box	uma caixa de presente
+wrapped present	um presente embrulhado
+shopping bag	uma sacola de compras
+basket	uma cesta
+box	uma caixa
+plastic container	um recipiente de plástico
+crate	um engradado
+bottle cap	uma tampinha
+cigarette	um cigarro
+electronic cigarette	um cigarro eletrônico
+ashtray	um cinzeiro
+sign	uma placa
+poster	um pôster
+sticker	um adesivo
+photograph	uma fotografia
+painting	um quadro
+statue	uma estátua
+figurine	uma estatueta
+light switch	um interruptor
+electrical outlet	uma tomada
+smoke detector	um detector de fumaça
+fire extinguisher	um extintor de incêndio
+air freshener	um purificador de ar
+humidifier	um umidificador
+heater	um aquecedor
+pet bowl	uma tigela de ração
+dog leash	uma coleira de cachorro
+cat toy	um brinquedo de gato
+baby bottle	uma mamadeira
+pacifier	uma chupeta
+diaper	uma fralda
+rosary	um terço
+bible	uma bíblia
+cross	um crucifixo
+flag	uma bandeira
+hourglass	uma ampulheta
+dice cup	um copo de dados
+chalk	um giz
+blackboard	um quadro-negro
+whiteboard	um quadro branco
+paper airplane	um avião de papel
+fidget spinner	um fidget spinner
+mate gourd	uma cuia de chimarrão
+thermos for mate	uma garrafa térmica de chimarrão
+pacoca candy	uma paçoca
+brigadeiro	um brigadeiro
+coxinha	uma coxinha
+pao de queijo	um pão de queijo
+cassava	uma mandioca
+acai bowl	uma tigela de açaí
+guarana soda	um guaraná
+caipirinha	uma caipirinha
+havaianas flip flops	chinelos Havaianas

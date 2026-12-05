@@ -120,6 +120,8 @@ FAKE_WORKER = textwrap.dedent('''
         if command["cmd"] == "snapshot":
             open(command["path"], "wb").write(b"jpeg")
             emit("snapshot", path=command["path"])
+        elif command["cmd"] == "identify":
+            emit("identified", name="uma caneca", score=0.62, others=["um copo"])
         elif command["cmd"] == "stop":
             break
 ''')
@@ -195,6 +197,14 @@ class ManagerTest(unittest.TestCase):
     def test_snapshot_needs_eyes_on(self):
         with self.assertRaises(EyesError):
             self.eyes.snapshot()
+        with self.assertRaises(EyesError):
+            self.eyes.identify()
+
+    def test_identify_asks_the_worker(self):
+        self.eyes.start()
+        self.assertTrue(self.wait(lambda: self.eyes.summary()["ready"]))
+        found = self.eyes.identify()
+        self.assertEqual((found["name"], found["others"]), ("uma caneca", ["um copo"]))
 
 
     def test_pause_frees_the_camera_and_resume_brings_it_back(self):
@@ -348,10 +358,36 @@ class SkillTest(unittest.TestCase):
             "A girl is holding a picture of a cat.": "Parece uma foto.",
         }
         for description, expected in cases.items():
-            with patch.object(skill, "_look_closely", return_value=description):
+            with patch.object(skill, "_look_closely", return_value=description), patch.object(skill, "_quick_identify", return_value=""):
                 self.assertEqual(skill.identify(), expected)
         self.assertEqual(skill.held_object("A man is holding his hand up to the camera."), "")
         self.assertEqual(skill.held_object("A dog sits on a porch."), "")
+
+    def test_identify_tries_the_quick_recognizer_first(self):
+        from eyes import open_vocab
+        from skills.eyes import skill
+
+        slow = MagicMock(return_value="A person is holding up a spiral notebook in front of the camera.")
+        with patch.object(open_vocab, "model_ready", return_value=True), patch.object(skill, "_look_closely", slow):
+            with patch.object(manager.eyes, "identify", return_value={"name": "uma caneca", "others": ["um copo"]}):
+                self.assertEqual(skill.identify(), "Parece uma caneca, ou talvez um copo.")
+            with patch.object(manager.eyes, "identify", return_value={"name": "um grampeador", "others": []}):
+                self.assertEqual(skill.identify(), "Parece um grampeador.")
+            slow.assert_not_called()
+            # Sem certeza, quem responde é o modelo visual
+            with patch.object(manager.eyes, "identify", return_value={"name": "", "others": []}):
+                self.assertEqual(skill.identify(), "Parece um caderno.")
+        slow.assert_called_once()
+
+    def test_missing_recognizer_downloads_in_the_background(self):
+        from eyes import open_vocab
+        from skills.eyes import skill
+
+        with patch.object(open_vocab, "model_ready", return_value=False), patch.object(skill, "_download_in_background") as download, \
+                patch.object(manager.eyes, "identify") as quick:
+            self.assertEqual(skill._quick_identify(), "")
+        download.assert_called_once()
+        quick.assert_not_called()
 
     def test_visual_model_always_gets_the_long_question(self):
         # Perguntas curtas fazem o moondream responder só "urn"
@@ -466,6 +502,79 @@ class ScreenOrCameraTest(unittest.TestCase):
                 self.assertIn("desktop", tools(text), text)
             for text in ("o que você vê na câmera?", "o que estou segurando na mão?"):
                 self.assertNotIn("desktop", tools(text), text)
+
+
+class OpenVocabularyTest(unittest.TestCase):
+    NAMES = ["uma caneca", "um copo", "parede"]
+    BACKGROUND = np.array([False, False, True])
+
+    def test_center_needs_confidence_and_ignores_the_background(self):
+        from eyes import open_vocab
+
+        center = open_vocab.Center(self.NAMES, self.BACKGROUND)
+        self.assertTrue(center.update(np.array([0.7, 0.2, 0.1])))
+        self.assertEqual(center.current[0], "uma caneca")
+        self.assertEqual(center.current[2], ["um copo"])
+        # Uma leitura diferente não basta para trocar: as últimas são somadas
+        self.assertFalse(center.update(np.array([0.3, 0.6, 0.1])))
+        self.assertEqual(center.current[0], "uma caneca")
+        # A parede ganhando com folga: nada no centro
+        center = open_vocab.Center(self.NAMES, self.BACKGROUND)
+        center.update(np.array([0.1, 0.05, 0.85]))
+        self.assertIsNone(center.current)
+
+    def test_vocabulary_and_vectors_match(self):
+        from eyes import open_vocab
+
+        rows = open_vocab.read_vocabulary()
+        data = np.load(open_vocab.VOCABULARY_VECTORS)
+        self.assertEqual([name for _, name, _ in rows], list(data["names"]))
+        self.assertEqual(data["vectors"].shape, (len(rows), 512))
+        self.assertEqual(str(data["model"]), open_vocab.MODEL_ID)
+
+
+class WorkerIdentifyTest(unittest.TestCase):
+    def make(self):
+        from PIL import Image
+
+        from eyes import worker
+
+        eyes = object.__new__(worker.Eyes)
+        eyes.emit = MagicMock()
+        eyes.camera = MagicMock()
+        eyes.camera.next.side_effect = lambda after, timeout: (None, after + 1)
+        eyes.camera.latest_color.return_value = Image.new("RGB", (64, 48))
+        eyes._recognizer, eyes._release = None, None
+        eyes._recognizer_lock = __import__("threading").Lock()
+        self.addCleanup(lambda: eyes._release and eyes._release.cancel())
+        return worker, eyes
+
+    def test_identify_loads_once_reads_a_few_frames_and_lets_go(self):
+        from eyes import open_vocab
+
+        worker, eyes = self.make()
+        recognizer = MagicMock(names=["uma caneca", "um copo", "parede"], background=np.array([False, False, True]))
+        recognizer.probabilities.return_value = np.array([0.8, 0.15, 0.05])
+        with patch.object(open_vocab, "Recognizer", return_value=recognizer) as load:
+            eyes._identify()
+            eyes._identify()
+        load.assert_called_once()
+        self.assertEqual(recognizer.probabilities.call_count, 2 * open_vocab.WINDOW)
+        kind, data = eyes.emit.call_args.args[0], eyes.emit.call_args.kwargs
+        self.assertEqual((kind, data["name"], data["others"]), ("identified", "uma caneca", []))
+        self.assertTrue(eyes._release.is_alive(), "o modelo sai da memória depois de um tempo")
+        eyes._release.cancel()
+        eyes._drop_recognizer()
+        self.assertIsNone(eyes._recognizer)
+
+    def test_identify_reports_a_broken_model(self):
+        from eyes import open_vocab
+
+        worker, eyes = self.make()
+        with patch.object(open_vocab, "Recognizer", side_effect=OSError("arquivo ruim")):
+            eyes._identify()
+        self.assertEqual(eyes.emit.call_args.args[0], "identified")
+        self.assertIn("não abriu", eyes.emit.call_args.kwargs["error"])
 
 
 class WorkerFilesTest(unittest.TestCase):

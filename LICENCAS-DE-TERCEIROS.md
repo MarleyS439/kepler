@@ -2,7 +2,7 @@
 
 O assistente usa programas, bibliotecas, modelos e vozes de outros autores. Cada um continua sob a própria licença, que prevalece sobre a do projeto no que diz respeito a ele.
 
-Só a pasta `piper-worker/` e os modelos `kepler.onnx` e `jarvis.onnx` vêm neste repositório. O restante é baixado das fontes originais durante a instalação ou o uso.
+Só a pasta `piper-worker/`, os modelos `kepler.onnx` e `jarvis.onnx`, os vetores `src/eyes/vocabulary.npz` (calculados com o CLIP) e o tokenizador `tools/clip_tokenizer.py` (adaptado do CLIP) vêm neste repositório. O restante é baixado das fontes originais durante a instalação ou o uso.
 
 ## Programa de voz (GPL)
 
@@ -36,6 +36,7 @@ As dependências delas usam licenças permissivas (MIT, BSD, Apache-2.0, PSF) ou
 | Qwen2.5 1.5B, usado com pouca RAM | Apache-2.0 | Sim |
 | Whisper `base` e `small`, transcrição | MIT | Sim |
 | [YOLOX-Nano](https://github.com/Megvii-BaseDetection/YOLOX), detector do Kepler Eyes, baixado no primeiro uso | Apache-2.0, © 2021 Megvii | Sim. O Kepler só executa o modelo, sem modificá-lo |
+| [CLIP ViT-B/32](https://github.com/openai/CLIP), reconhecimento aberto do Kepler Eyes, na [conversão ONNX de Xenova](https://huggingface.co/Xenova/clip-vit-base-patch32), baixado no primeiro uso. Os vetores de `src/eyes/vocabulary.npz` saem do modelo de texto dele, e `tools/clip_tokenizer.py` é adaptado do tokenizador original | MIT, © 2021 OpenAI | Sim, mantendo o aviso de copyright e de licença, que está no tokenizador |
 | Moondream, descrição de imagens, opcional | Apache-2.0 | Sim |
 | Voz `pt_BR-cadu-medium` | Gravações em CC0. [O Piper não licencia as vozes](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md) | Confira a versão: cópias antigas partiram de uma voz com restrições |
 | Modelos de áudio que acompanham o openWakeWord | CC BY-NC-SA 4.0 | **Não** |

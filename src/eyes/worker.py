@@ -1,6 +1,10 @@
 """
 Processo dos olhos do Kepler: lê a câmera em tons de cinza e diz o que está à vista.
 
+Sob demanda ("o que estou segurando?"), o reconhecimento aberto (CLIP, open_vocab.py) diz o que está no centro da
+imagem entre centenas de nomes. Ele só é carregado no primeiro pedido e sai da memória depois de RECOGNIZER_KEEP
+segundos sem uso, para os olhos ligados continuarem leves.
+
 Roda à parte do assistente, com prioridade baixa e um núcleo: se travar, o Kepler continua. Conversa por linhas JSON:
 recebe comandos na entrada e escreve eventos na saída. Ao perder a entrada (o Kepler fechou), encerra e solta a câmera.
 
@@ -36,6 +40,8 @@ EXIT_LOST = 4
 CAMERA_BUSY = "A câmera está em uso por outro programa. Feche-o e ligue os olhos de novo."
 CAMERA_MISSING = "Não achei a câmera ({device})."
 CAMERA_LOST = "A câmera parou de responder."
+# Quanto o reconhecimento aberto fica na memória (uns 480 MB) depois do último pedido
+RECOGNIZER_KEEP = 120
 
 
 class Output:
@@ -165,6 +171,9 @@ class Eyes:
         self.running = True
         self.motion = Motion()
         self.stable = Stable()
+        self._recognizer: Any = None
+        self._release: Optional[threading.Timer] = None
+        self._recognizer_lock = threading.Lock()
 
     # ---- comandos vindos do Kepler
 
@@ -179,6 +188,8 @@ class Eyes:
                 self.preview = bool(command.get("on"))
             elif name == "snapshot":
                 self._snapshot(str(command.get("path") or ""))
+            elif name == "identify":
+                self._identify()
             elif name == "stop":
                 break
         # Sem entrada, o Kepler fechou: solta a câmera
@@ -191,6 +202,44 @@ class Eyes:
             return
         _save_private(frame, Path(path), quality=90)
         self.emit("snapshot", path=path)
+
+    def _identify(self) -> None:
+        """O que está no centro da imagem, somando leituras de quadros seguidos."""
+        from eyes import open_vocab
+
+        with self._recognizer_lock:
+            if self._release:
+                self._release.cancel()
+            try:
+                if self._recognizer is None:
+                    self._recognizer = open_vocab.Recognizer()
+                recognizer = self._recognizer
+            except Exception as exc:  # modelo ausente, corrompido ou onnxruntime com problema
+                self.emit("identified", name="", error=f"o reconhecimento aberto não abriu ({exc.__class__.__name__})")
+                return
+            center = open_vocab.Center(recognizer.names, recognizer.background)
+            number, readings = 0, 0
+            for _ in range(open_vocab.WINDOW):
+                _, number = self.camera.next(number, timeout=2)
+                image = self.camera.latest_color()
+                if image is None:
+                    break
+                center.update(recognizer.probabilities(image))
+                readings += 1
+            self._release = threading.Timer(RECOGNIZER_KEEP, self._drop_recognizer)
+            self._release.daemon = True
+            self._release.start()
+        if not readings:
+            self.emit("identified", name="", error="Ainda não chegou nenhuma imagem da câmera.")
+            return
+        found = center.current
+        self.emit("identified", name=found[0] if found else "", score=round(found[1], 2) if found else 0.0,
+                  others=found[2] if found else [])
+
+    def _drop_recognizer(self) -> None:
+        with self._recognizer_lock:
+            self._recognizer = None
+        _return_memory()
 
     # ---- laço principal
 
@@ -270,6 +319,18 @@ def _rss_mb() -> float:
     except OSError:
         pass
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+
+
+def _return_memory() -> None:
+    """Devolve ao sistema a memória que o modelo liberou; sem isso, o processo continua grande."""
+    import ctypes
+    import gc
+
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
 
 
 def _save_private(image: Image.Image, path: Path, quality: int) -> None:
