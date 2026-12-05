@@ -38,6 +38,7 @@ from skills.nextcloud.skill import NextcloudSkill
 from skills.ktasks.skill import KTasksSkill
 from skills.eyes.skill import EyesSkill
 from skills.song.skill import SongSkill
+from skills.image.skill import ImageSkill
 
 
 class SkillRegistry:
@@ -219,6 +220,7 @@ class SkillRegistry:
         self.register(KTasksSkill())
         self.register(EyesSkill())
         self.register(SongSkill())
+        self.register(ImageSkill())
         self.register(MapsSkill())
 
 

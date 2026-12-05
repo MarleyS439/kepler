@@ -112,6 +112,46 @@ FormCard.FormCardPage {
     }
 
     FormCard.FormHeader {
+        title: "Gerar imagens"
+    }
+    FormCard.FormCard {
+        FormCard.FormTextDelegate {
+            text: page.details.images ? `Cloudflare (FLUX.1), conta ${page.details.images}` : "Pollinations, sem conta"
+            description: page.details.images
+                ? "Melhor qualidade, de graça até a cota do dia. O Pollinations fica de reserva"
+                : "Funciona sem cadastro, mas uma imagem a cada 45 s, até 768×768 e com a marca dele. A Cloudflare é gratuita e bem melhor: veja o README"
+        }
+        FormCard.FormTextFieldDelegate {
+            id: imageAccount
+            visible: !page.details.images
+            label: "ID da conta da Cloudflare"
+            placeholderText: "32 letras e números"
+        }
+        FormCard.FormTextFieldDelegate {
+            id: imageToken
+            visible: !page.details.images
+            label: "Token do Workers AI"
+            echoMode: TextInput.Password
+        }
+        FormCard.FormButtonDelegate {
+            visible: !page.details.images
+            text: "Conferir e salvar"
+            icon.name: "document-save"
+            enabled: imageAccount.text.length > 0 && imageToken.text.length > 0
+            onClicked: {
+                backend.saveImageAccount(imageAccount.text, imageToken.text);
+                imageToken.text = "";
+            }
+        }
+        FormCard.FormButtonDelegate {
+            visible: !!page.details.images
+            text: "Remover a conta da Cloudflare"
+            icon.name: "edit-delete"
+            onClicked: backend.command("/imagens sair")
+        }
+    }
+
+    FormCard.FormHeader {
         title: "Janela e bandeja"
     }
     FormCard.FormCard {

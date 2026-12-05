@@ -291,8 +291,17 @@ def tool_line(name: str, args: Dict[str, Any], result: str, seconds: float) -> N
         console.print(Text(f"{_GUTTER}  {result.splitlines()[0][:200]}", "dim2"))
 
 
+_SECRET_RE = re.compile(r"^(/imagens\s+cloudflare\s+\S+\s+)\S+", re.IGNORECASE)
+
+
+def mask_secrets(text: str) -> str:
+    """Esconde o token de comandos como "/imagens cloudflare <conta> <token>" antes de mostrar ou guardar."""
+    return _SECRET_RE.sub(lambda match: match[1] + "••••••", text)
+
+
 def user_line(text: str) -> None:
     """Mostra o que foi entendido da fala do usuário."""
+    text = mask_secrets(text)
     if events.emit("user", text=text):
         return
     line = Text("\n")

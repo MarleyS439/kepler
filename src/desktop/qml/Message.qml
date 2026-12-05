@@ -150,9 +150,41 @@ Item {
     Component {
         id: textRow
 
-        Selectable {
-            text: message.body
-            textFormat: TextEdit.MarkdownText
+        ColumnLayout {
+            // Imagem gerada pelo Kepler (pasta Kepler das imagens): aparece como miniatura no lugar do Markdown
+            readonly property var picture: message.body.match(/!\[[^\]]*\]\((file:\/\/[^)\s]*\/Kepler\/[^)\s\/]+\.(?:jpg|jpeg|png|webp))\)/i)
+
+            spacing: Kirigami.Units.smallSpacing
+
+            Selectable {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: parent.picture ? message.body.replace(parent.picture[0], "").trim() : message.body
+                textFormat: TextEdit.MarkdownText
+            }
+            Image {
+                id: picture
+
+                visible: !!parent.picture
+                Layout.preferredWidth: Math.min(parent.width, Kirigami.Units.gridUnit * 22)
+                Layout.preferredHeight: visible && implicitWidth > 0 ? Layout.preferredWidth * implicitHeight / implicitWidth : 0
+                source: parent.picture ? parent.picture[1] : ""
+                sourceSize.width: Kirigami.Units.gridUnit * 44
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+
+                TapHandler {
+                    onTapped: backend.openImage(picture.source)
+                }
+                QQC2.ToolTip.visible: hovered.hovered
+                QQC2.ToolTip.text: "Abrir a imagem"
+
+                HoverHandler {
+                    id: hovered
+
+                    cursorShape: Qt.PointingHandCursor
+                }
+            }
         }
     }
 

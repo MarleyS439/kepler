@@ -150,6 +150,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `memory` | Notas e lembretes | *"Quais são minhas notas?"* |
 | Preferências | Lembra o que você pedir em todas as conversas, como o estilo de resposta ou os programas que usa. Veja com `/preferencias` | *"Lembre que eu prefiro respostas em tópicos"* |
 | `song` 🌐 | Reconhece a música que está tocando no computador ou no ambiente (TV, rádio, celular), de graça e sem chave. Com um player tocando, responde pelo player, sem internet | *"Que música é essa?"*, *"Quem canta essa?"* |
+| `image` 🌐 | Gera imagens a partir de uma descrição, de graça: pela Cloudflare (FLUX.1) com uma conta gratuita, ou pelo Pollinations sem conta. A imagem aparece na conversa e fica em `~/Imagens/Kepler` | *"Gere uma imagem de um farol na tempestade"*, *"Faz outra"*, *"Agora em estilo aquarela"* |
 | `media` | Controla música e vídeo de qualquer player | *"Pausa a música"* |
 | `clipboard` | Lê e escreve na área de transferência | *"O que está copiado?"* |
 | `notify` | Envia notificações na área de trabalho | *"Me mande uma notificação dizendo oi"* |
@@ -202,6 +203,28 @@ Medido com prévias de pop, sertanejo, funk e eletrônica: 5 segundos bastam, me
 
 O SongRec usa o serviço do Shazam de forma não oficial: funciona há anos, mas pode parar sem aviso, e aí o Kepler diz que o serviço não respondeu. O trecho gravado fica na pasta temporária da sessão e é apagado logo depois.
 
+### Gerar imagens
+
+*"Gere uma imagem de um gato astronauta"*, *"desenhe uma paisagem ao pôr do sol"* ou *"me faz um wallpaper de uma cidade cyberpunk"*. Depois, *"faz outra"* gera outra versão e *"agora em estilo aquarela"* ou *"mude o céu para roxo"* altera a última (por 15 minutos).
+
+O modelo local reescreve o pedido como um prompt em inglês, que os geradores entendem bem melhor. A imagem aparece na conversa (um clique abre no visualizador), sai uma notificação com o botão **Abrir**, e o arquivo fica em `~/Imagens/Kepler`. Sempre de graça, por um destes serviços:
+
+| Serviço | Precisa de | Qualidade | Limite gratuito |
+|---|---|---|---|
+| **Cloudflare Workers AI** (FLUX.1 schnell) | Conta gratuita e um token | Boa, 1024×1024, uns 5 s | 10.000 "neurons" por dia, o bastante para dezenas de imagens; passando disso, falha até 21h (00:00 UTC) e nunca cobra |
+| **Pollinations** | Nada | Menor, até 768×768, com a marca dele num canto | Uma imagem a cada 45 segundos; o Kepler espera sozinho quando falta pouco |
+
+Sem a Cloudflare configurada, usa o Pollinations. Com ela, o Pollinations fica de reserva para quando a cota do dia acaba ou o token falha.
+
+**Configurar a Cloudflare (uns 3 minutos, sem cartão):**
+
+1. Crie uma conta em [dash.cloudflare.com](https://dash.cloudflare.com/sign-up) (só e-mail e senha).
+2. Abra **AI → Workers AI** e clique em **Use REST API**. Ali aparece o **ID da conta** (32 letras e números).
+3. Na mesma página, em **Create a Workers AI API Token**, crie o token. Ele vem com as permissões **Workers AI: Read** e **Edit**, e só serve para isso.
+4. No Kepler, coloque os dois em **Configurações → Gerar imagens** e clique em **Conferir e salvar**. No terminal: `/imagens cloudflare <ID da conta> <token>`.
+
+O token é conferido antes de ser salvo, fica em `~/.voice_assistant/cloudflare.json` com permissão só para o seu usuário, e não aparece na conversa nem no histórico das setas. `/imagens` mostra qual serviço está em uso; `/imagens sair` apaga a conta. Também dá para usar as variáveis `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`.
+
 ### Mapas e localização
 
 O jeito mais confiável é salvar seu endereço: `/local Rua Exemplo 100, Santos`.
@@ -231,6 +254,7 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | `/modelo [nome]` | Lista ou troca o modelo de IA ✱ |
 | `/desempenho [perfil]` | `economico`, `equilibrado` (padrão) ou `maximo` ✱ |
 | `/pensar [on\|off]` | Raciocinar antes de responder, nos modelos que têm esse modo (como o qwen3). Desligado por padrão |
+| `/imagens [cloudflare <conta> <token>\|sair]` | Por onde as imagens são geradas: Pollinations, sem conta, ou Cloudflare, com uma conta gratuita |
 | `/eyes [on\|off]` | Kepler Eyes: a webcam reconhece objetos ao vivo. Sem argumento, mostra o que está vendo e quanto consome. Também `/olhos` |
 | `/ktasks [on\|off]` | Liga ou desliga a integração com o KTasks: tarefas, rotina e agenda do dia |
 | `/transcricao [modelo]` | `base` (padrão, mais leve) ou `small` (entende melhor, três vezes mais lento) ✱ |
@@ -285,6 +309,7 @@ No terminal:
 | Localização automática | Identificadores e sinal dos roteadores próximos, sem os nomes das redes | BeaconDB |
 | Gemini | Só o texto da pergunta, sem a conversa nem os documentos | Google |
 | Reconhecer música | Uma assinatura calculada do trecho ouvido (não o áudio) | Shazam, pelo SongRec |
+| Gerar imagens | O prompt em inglês escrito a partir do pedido | Cloudflare Workers AI, se configurada, ou Pollinations |
 | Nextcloud | As tarefas e os eventos que você criar ou consultar. Com ele conectado, "me lembra de..." também vira tarefa | Só o seu servidor |
 | IP e teste de conexão | Uma consulta do seu IP público e o ping | ipify e o endereço testado |
 
@@ -362,6 +387,8 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 | `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
 | `GEMINI_API_KEY` | nenhuma | Chave do Gemini, no lugar do arquivo `gemini.key` ou do `.env` da pasta do projeto |
 | `KEPLER_SONG_SECONDS` | `6` | Segundos ouvidos em cada tentativa de reconhecer música |
+| `KEPLER_IMAGE_STEPS` | `6` | Passos do FLUX.1 na Cloudflare (1 a 8): mais passos, mais detalhe e mais gasto da cota |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | — | Conta e token da Cloudflare para gerar imagens, no lugar de **Configurações → Gerar imagens** |
 | `KEPLER_EYES_DEVICE` | `/dev/video0` | Câmera do Kepler Eyes |
 | `KEPLER_EYES_MINUTES` | `10` | Minutos sem uso até os olhos desligarem sozinhos |
 | `KEPLER_EYES_VLM_KEEP` | `2m` | Quanto o modelo visual fica na memória depois de descrever a cena |

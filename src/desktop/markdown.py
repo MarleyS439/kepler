@@ -18,6 +18,9 @@ class Segment(NamedTuple):
     language: str = ""
 
 
+_KEPLER_IMAGE_RE = re.compile(r"!\[[^\]\n]{0,80}\]\(file:///[^()\s]*/Kepler/[\w.-]+\.(?:jpg|jpeg|png|webp)\)", re.IGNORECASE)
+
+
 def split_segments(text: str) -> List[Segment]:
     """Separa os blocos de código do texto. Um bloco ainda sem fechamento (a resposta está chegando) já conta como código."""
     segments: List[Segment] = []
@@ -46,10 +49,16 @@ def safe_markdown(text: str) -> str:
     Markdown para o Qt, sem HTML nem imagens: o texto pode vir de uma página ou de um arquivo, e carregar uma imagem
     remota bastaria para enviar dados para fora. As quebras de linha simples são mantidas.
     """
+    # A exceção: imagens geradas pelo Kepler, arquivos locais da pasta Kepler; a mensagem as mostra como miniatura
+    kept = _KEPLER_IMAGE_RE.findall(text)
+    text = _KEPLER_IMAGE_RE.sub("\x00", text)
     parts = _CODE_SPAN_RE.split(text)
     for index in range(0, len(parts), 2):
         parts[index] = parts[index].replace("&", "&amp;").replace("<", "&lt;").replace("![", "[")
-    lines = "".join(parts).split("\n")
+    joined = "".join(parts)
+    for image in kept:
+        joined = joined.replace("\x00", image, 1)
+    lines = joined.split("\n")
     result = []
     for line, following in zip(lines, [*lines[1:], ""]):
         plain = _BLOCK_RE.match(line) or _BLOCK_RE.match(following)

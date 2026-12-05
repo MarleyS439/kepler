@@ -310,6 +310,18 @@ class Backend(QObject):
         """Último quadro da prévia: arquivo (na pasta temporária da sessão), número e caixas."""
         return self._eyes_frame
 
+    @Slot(str, str)
+    def saveImageAccount(self, account: str, token: str) -> None:
+        """Conta e token da Cloudflare para gerar imagens; vão direto ao assistente, fora da conversa."""
+        self.engine.send("image_account", account=account, token=token)
+
+    @Slot(str)
+    def openImage(self, link: str) -> None:
+        """Abre uma imagem gerada pelo Kepler. Só arquivos da pasta Kepler das imagens."""
+        path = Path(QUrl(link).toLocalFile()).resolve()
+        if path.parent.name == "Kepler" and path.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp") and path.is_file():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
     @Slot(bool)
     def setEyes(self, enabled: bool) -> None:
         self.command("/eyes on" if enabled else "/eyes off")
@@ -764,6 +776,8 @@ class Backend(QObject):
         # A próxima da fila só sai quando o assistente termina de verdade, voz incluída
         QTimer.singleShot(0, self._next_in_queue)
         if quiet:
+            # Comando das telas de configuração: elas mostram o estado novo
+            self.loadDetails()
             return
         if self._balloon:
             self.balloonChanged.emit()

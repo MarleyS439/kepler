@@ -131,7 +131,7 @@ AUDIO_PLAYER: str = (
 SPEAK_ENABLED: bool = True     # Se True, fala as respostas e mostra a onda da voz
 LISTEN_ENABLED: bool = True    # Se True, microfone escuta ativamente; se False, digitação no teclado
 # Ferramentas que dependem da internet e ficam desligadas no modo offline
-ONLINE_SKILLS = frozenset({"browser", "news", "weather", "gemini", "maps", "nextcloud"})
+ONLINE_SKILLS = frozenset({"browser", "news", "weather", "gemini", "maps", "nextcloud", "image"})
 OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e clima
 WAKEWORD_ENABLED: bool = False # Se True, aguarda a palavra de ativação antes de abrir o microfone
 # A resposta aparece numa janela que mostra Markdown (src/desktop); definido pela ponte com a janela
@@ -384,6 +384,7 @@ TOOL_BRIEFS: Dict[str, str] = {
     "nextcloud": "Tarefas e agenda do usuário no Nextcloud: 'add_task', 'add_event', 'list_tasks', 'list_events', 'complete_task'. Em when, copie a data como ele disse.",
     "eyes": "Câmera do usuário (funciona também com os olhos desligados: a ferramenta pergunta se pode ligar): 'look' diz o que está à vista agora, 'identify' diz o que o usuário mostra ou segura (caderno, caneta, remédio), 'describe' descreve a cena, 'read' lê um texto mostrado à câmera, 'stop' desliga.",
     "ktasks": "Tarefas, rotina e agenda do usuário no KTasks: 'day' resume o dia (rotina, tarefas e compromissos), 'list_tasks', 'list_routine', 'add_task', 'complete_task', 'open'. Em when, copie a data como ele disse.",
+    "image": "Gera imagens: 'generate' com a descrição nas palavras do usuário; 'again' faz outra versão da última; 'change' altera a última (estilo, cores, detalhes).",
     "song": "Reconhece a música que está tocando (no computador ou no ambiente) ouvindo uns segundos: use para 'que música é essa?', 'quem canta essa?'.",
     "media": "Música e vídeo em reprodução: 'play', 'pause', 'next', 'previous', 'stop' e 'status' (o que está tocando).",
 }

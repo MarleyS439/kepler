@@ -120,6 +120,26 @@ class Bridge:
 
     # ---- envio
 
+    @staticmethod
+    def _image_account() -> str:
+        """Final da conta da Cloudflare usada para gerar imagens; vazio quando é o Pollinations."""
+        from skills.image import providers
+
+        keys = providers.credentials()
+        return f"…{keys[0][-4:]}" if keys else ""
+
+    def _save_image_account(self, account: str, token: str) -> None:
+        """Confere e salva a conta da Cloudflare vinda da tela de configurações; o token nunca passa pela conversa."""
+        from skills.image import providers
+
+        problem = providers.verify(account.strip().lower(), token.strip())
+        if problem:
+            self.emit("notice", text=f"Não salvei: {problem}.", style="error")
+        else:
+            providers.save_credentials(account.strip().lower(), token.strip())
+            self.emit("notice", text="Cloudflare configurada. As imagens passam a sair do FLUX.1.", style="ok")
+        self._send_details()
+
     def _attach_eyes(self) -> None:
         """Os olhos avisam a janela do que veem, de cada quadro da prévia e de quando desligam sozinhos."""
         from eyes.manager import eyes
@@ -168,6 +188,7 @@ class Bridge:
             thinking=config.THINKING,
             ktasks=config.KTASKS,
             ktasks_found=ktasks_store.installed(),
+            images=self._image_account(),
             thinking_supported=llm.supports_thinking(),
             cpu_profiles=[{"name": name, "text": f"{cores} núcleos, {text}"} for name, (cores, text) in config.CPU_PROFILES.items()],
             gemini=config.GEMINI_MODE,
@@ -242,6 +263,9 @@ class Bridge:
                 from eyes.manager import eyes
 
                 eyes.set_preview(message.get("on") is True)
+            elif kind == "image_account":
+                threading.Thread(target=self._save_image_account, args=(str(message.get("account") or ""), str(message.get("token") or "")),
+                                 daemon=True, name="imagens-conta").start()
             elif kind == "eyes_ping":
                 from eyes.manager import eyes
 

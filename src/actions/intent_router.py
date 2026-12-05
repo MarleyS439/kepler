@@ -304,6 +304,11 @@ class RobustIntentRouter:
             ],
             "weight": 3,
         },
+        "image": {
+            "keywords": {"imagem", "imagens", "desenhe", "desenha", "desenho", "ilustracao", "ilustre", "wallpaper", "logo", "pinte", "pintura", "gere", "gerar"},
+            "patterns": [re.compile(r"\b(gere|gera|crie|cria|faca|faz|desenhe|desenha) (uma? )?(imagem|foto|figura|ilustracao|desenho|arte|logo)\b")],
+            "weight": 4,
+        },
         "song": {
             "keywords": {"reconhecer", "reconheca", "shazam", "canta", "cantor", "cantora", "banda"},
             "patterns": [re.compile(r"\b(que|qual) (musica|cancao|som) (e|eh) (essa|esta)\b|\bquem canta\b|\breconhec\w* (essa|a) musica\b")],
@@ -368,6 +373,7 @@ class RobustIntentRouter:
         "vision": "imagem foto print screenshot captura tela ocr figura png jpg webp descrever analisar",
         "memory": "lembrete lembrar anotar nota guardar recado",
         "nextcloud": "nextcloud tarefa pendencia agenda calendario evento compromisso reuniao marcar agendar",
+        "image": "imagem gerar criar desenhar desenho ilustracao foto arte wallpaper logo pintura estilo",
         "song": "musica cancao reconhecer identificar shazam quem canta tocando ouvir nome artista banda",
         "eyes": "camera webcam olhos ver vendo enxergar objeto frente segurando mostrando cena descrever ler",
         "ktasks": "ktasks tarefa pendencia rotina agenda dia planejamento compromisso prioridade lista lembrete",

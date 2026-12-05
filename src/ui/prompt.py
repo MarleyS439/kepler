@@ -171,6 +171,13 @@ class InputBar:
         finally:
             screen._loop.call_soon_threadsafe(end)
 
+    def forget_secret(self, secret: str) -> None:
+        """Tira do histórico as linhas digitadas que contêm um segredo, como um comando com um token."""
+        lines = [typed for typed in self._typed if secret in typed]
+        self._typed = [typed for typed in self._typed if secret not in typed]
+        self.buffer.history.forget(lines)
+        self._call(lambda: self.buffer.reset(self.buffer.document))
+
     def new_conversation(self, forget: bool) -> None:
         """Começa a contar outra conversa; com forget, o que foi digitado na atual sai do histórico."""
         typed, self._typed = self._typed, []
@@ -553,6 +560,12 @@ def skip_requested() -> bool:
     if _bar:
         return _bar.skip_requested()
     return sys.stdin.isatty() and poll() is not None
+
+
+def forget_secret(secret: str) -> None:
+    """Esquece as linhas digitadas com um segredo (no histórico das setas e no arquivo). Sem a barra, não há o que esquecer."""
+    if _bar and secret:
+        _bar.forget_secret(secret)
 
 
 def new_conversation(forget: bool = False) -> None:

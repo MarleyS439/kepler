@@ -73,6 +73,40 @@ def _wake(arg: str) -> None:
     notice(config.set_wakeword(enabled))
 
 
+def _images(arg: str) -> None:
+    """Mostra por onde as imagens são geradas, configura a Cloudflare ou volta ao Pollinations."""
+    from skills.image import providers
+
+    words = arg.split()
+    if words and normalize_input(words[0]) == "cloudflare":
+        if len(words) != 3:
+            notice("Use /imagens cloudflare <ID da conta> <token>. O passo a passo está no README, em Gerar imagens.", "warn", "·")
+            return
+        account, token = words[1].lower(), words[2]
+        from ui import prompt
+
+        # O token não fica no histórico das setas nem no arquivo dele
+        prompt.forget_secret(token)
+        problem = providers.verify(account, token)
+        if problem:
+            notice(f"Não salvei: {problem}.", "error", "✗")
+            return
+        providers.save_credentials(account, token)
+        notice("Cloudflare configurada. As imagens passam a sair do FLUX.1, de graça até a cota do dia.")
+    elif words and normalize_input(words[0]) in ("sair", "off", "remover", "apagar"):
+        notice("Apaguei a conta da Cloudflare. As imagens voltam a sair do Pollinations." if providers.forget_credentials()
+               else "Não havia conta da Cloudflare configurada.")
+    elif not words:
+        keys = providers.credentials()
+        if keys:
+            notice(f"Gerando pela Cloudflare (FLUX.1, conta …{keys[0][-4:]}); o Pollinations fica de reserva. Para remover: /imagens sair.")
+        else:
+            notice("Gerando pelo Pollinations, sem conta (uma imagem a cada 45 s, até 768×768, com a marca dele). Para mais qualidade, de graça: "
+                   "/imagens cloudflare <ID da conta> <token>.", "warn", "·")
+    else:
+        notice("Use /imagens, /imagens cloudflare <ID da conta> <token> ou /imagens sair.", "warn", "·")
+
+
 def _eyes(arg: str) -> None:
     """Liga, desliga ou mostra os olhos (webcam)."""
     from eyes.manager import EyesError, eyes
@@ -769,6 +803,8 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/modelo", "/model"), "ver ou trocar o modelo de IA", _model, "Aparência e modelo", "[nome]",
             _model_names,
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar) (?:o |de )?modelo para (?:o )?(\S+)"),
+    Command(("/imagens",), "por onde as imagens são geradas (Pollinations ou Cloudflare, de graça)", _images, "Modo",
+            "[cloudflare <conta> <token>|sair]"),
     Command(("/eyes", "/olhos"), "Kepler Eyes: a câmera reconhece objetos ao vivo", _eyes, "Modo", "[on|off]",
             lambda: (("on", "ligar os olhos"), ("off", "desligar os olhos")),
             pattern=r"((?:lig|abr|ativ|deslig|fech|desativ)\w*) (?:os (?:seus |teus )?olhos|o kepler eyes|kepler eyes)"),
