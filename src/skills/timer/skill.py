@@ -12,7 +12,7 @@ import subprocess
 import threading
 import time
 from typing import Any, Dict, List
-from config import config
+from core import notifications
 from skills.base import Skill
 
 
@@ -230,22 +230,17 @@ class TimerSkill(Skill):
 
     def _notify_completion(self, label: str, duration: str) -> None:
         """Emite notificação desktop no Linux e alerta sonoro."""
-        # 1. Notificação nativa via notify-send
-        if shutil.which("notify-send"):
-            try:
-                subprocess.Popen(
-                    [
-                        "notify-send",
-                        f"⏰ {config.ASSISTANT_NAME}: temporizador concluído",
-                        f"O tempo de {duration} para '{label}' chegou ao fim!",
-                        "-u", "critical",
-                        "-i", "alarm",
-                    ],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-            except Exception:
-                pass
+        # 1. Notificação com a identidade do Kepler e um botão para adiar
+        def chosen(action: str) -> None:
+            if action == "snooze":
+                self.execute(action="set", duration="5m", label=label)
+
+        notifications.send(
+            f"Temporizador concluído: {label}",
+            f"Os {duration} de \"{label}\" terminaram.",
+            icon="alarm-symbolic", urgency="critical", category="x-kde.alarm",
+            actions={"snooze": "Mais 5 minutos", "dismiss": "Dispensar"}, on_action=chosen,
+        )
 
         # 2. Tenta tocar um bip suave do sistema
         for sound_player, sound_file in [

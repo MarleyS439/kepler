@@ -5,10 +5,9 @@ Envia alertas visuais na bandeja do sistema operacional utilizando o utilitário
 'notify-send' do freedesktop, permitindo avisar o usuário mesmo quando o terminal não estiver focado.
 """
 
-import shutil
-import subprocess
 from typing import Any
 from config import config
+from core import notifications
 from skills.base import Skill
 
 
@@ -80,27 +79,15 @@ class NotifySkill(Skill):
         Returns:
             str: Confirmação do disparo da notificação.
         """
-        if not shutil.which("notify-send"):
+        if not notifications.available():
             return "Erro: O utilitário 'notify-send' não está disponível no sistema."
 
         title = kwargs.get("title") or config.ASSISTANT_NAME
         message = kwargs.get("message") or ""
-        urgency = kwargs.get("urgency", "normal").lower()
+        urgency = str(kwargs.get("urgency") or "normal").lower()
 
         if not message:
             return "Nenhuma mensagem informada para a notificação."
-
-        cmd = [
-            "notify-send",
-            title,
-            message,
-            "-u", urgency,
-            "-i", "dialog-information",
-            "-a", config.ASSISTANT_NAME,
-        ]
-
-        try:
-            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return f"🔔 Notificação enviada para a tela: '{title}: {message}'"
-        except Exception as e:
-            return f"Erro ao disparar notificação: {e}"
+        if not notifications.send(title, message, urgency=urgency):
+            return "Erro ao disparar notificação."
+        return f"🔔 Notificação enviada para a tela: '{title}: {message}'"

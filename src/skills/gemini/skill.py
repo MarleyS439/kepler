@@ -251,11 +251,9 @@ class GeminiSkill(Skill):
                 subprocess.Popen(["xdg-open", gemini_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
             # Notificação no desktop
-            if shutil.which("notify-send"):
-                subprocess.run(
-                    ["notify-send", "-a", config.ASSISTANT_NAME, "-i", "chromium", "Gemini Aberto no Chromium", "O prompt já foi copiado para a sua área de transferência (Ctrl+V)!"],
-                    timeout=3
-                )
+            from core import notifications
+
+            notifications.send("Gemini aberto no navegador", "A pergunta já está copiada: cole com Ctrl+V.", transient=True)
 
             return (
                 f"🌐 Gemini aberto no Chromium!\n"
