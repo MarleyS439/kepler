@@ -61,6 +61,8 @@ CATALOG: Dict[str, Info] = {
     "memory": Info("Notas", "knotes", "Dia a dia", "Apagar todas as notas", (("add", "Anotar"), ("list", "Ver as notas"), ("clear", "Apagar tudo"))),
     "media": Info("Música e vídeo", "media-playback-start", "Dia a dia", "", (
         ("play pause toggle stop", "Tocar e pausar"), ("next previous", "Trocar de faixa"), ("status", "Ver o que está tocando"))),
+    "song": Info("Reconhecer música", "media-optical-audio", "Dia a dia", "", (
+        ("recognize", "Ouvir e dizer que música está tocando"),)),
     "clipboard": Info("Área de transferência", "edit-paste", "Dia a dia", "", (("read", "Ler o que está copiado"), ("write", "Copiar textos"))),
     "notify": Info("Notificações", "notifications", "Dia a dia", ""),
     "eyes": Info("Kepler Eyes", "camera-web", "Computador", "", (

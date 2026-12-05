@@ -304,6 +304,11 @@ class RobustIntentRouter:
             ],
             "weight": 3,
         },
+        "song": {
+            "keywords": {"reconhecer", "reconheca", "shazam", "canta", "cantor", "cantora", "banda"},
+            "patterns": [re.compile(r"\b(que|qual) (musica|cancao|som) (e|eh) (essa|esta)\b|\bquem canta\b|\breconhec\w* (essa|a) musica\b")],
+            "weight": 4,
+        },
         "media": {
             "keywords": {"musica", "musicas", "faixa", "tocando", "player", "spotify"},
             "patterns": [
@@ -363,6 +368,7 @@ class RobustIntentRouter:
         "vision": "imagem foto print screenshot captura tela ocr figura png jpg webp descrever analisar",
         "memory": "lembrete lembrar anotar nota guardar recado",
         "nextcloud": "nextcloud tarefa pendencia agenda calendario evento compromisso reuniao marcar agendar",
+        "song": "musica cancao reconhecer identificar shazam quem canta tocando ouvir nome artista banda",
         "eyes": "camera webcam olhos ver vendo enxergar objeto frente segurando mostrando cena descrever ler",
         "ktasks": "ktasks tarefa pendencia rotina agenda dia planejamento compromisso prioridade lista lembrete",
         "browser": "pesquisar buscar procurar internet web site pagina link url preco wikipedia como fazer",

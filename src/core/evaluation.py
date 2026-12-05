@@ -44,6 +44,7 @@ _FAKE_RESULTS: Dict[str, str] = {
     "nextcloud": "Tarefa criada no Nextcloud.",
     "ktasks": "Tarefa criada no KTasks.",
     "eyes": "Estou vendo uma pessoa e um celular.",
+    "song": "É \"Garota de Ipanema\", de Tom Jobim.",
     "maps": "Rota encontrada: 12 km, cerca de 25 minutos de carro.",
 }
 _TERMINAL_RESULTS: Dict[str, str] = {

@@ -236,7 +236,8 @@ _RULES: List[_Rule] = _rules(
     (r"(?:(?:to(?:ca|car|que)|pul(?:a|ar|e)|pass(?:a|ar|e)) )?(?:(?:a |para a |pra )?proxima (?:musica|faixa)|(?:a |de |essa )musica)",
      _skill("media", action="next")),
     (r"(?:(?:to(?:ca|car|que)|volt(?:a|ar|e)) )?(?:a |para a |pra )?(?:musica|faixa) anterior", _skill("media", action="previous")),
-    (r"(?:o que|que musica|qual musica|qual a musica que)(?: e que)? (?:esta|ta) tocando|que musica e essa", _skill("media", action="status")),
+    # "Que música é essa?" fica com o reconhecimento de música (skills/song), que pergunta ao player antes de ouvir
+    (r"o que (?:esta|ta) tocando", _skill("media", action="status")),
     # Computador
     (r"(?:(?:quanto|como (?:esta|ta)|qual|nivel|status)(?: tem| e)?(?: o nivel)? ?(?:de |da |a )*)?bateria", _battery),
     (rf"(?:(?:qual (?:e )?)?(?:como (?:esta|ta) )?(?:o )?(?:status|uso|consumo)|como (?:esta|ta)|quanto de) {_PC}", _skill("terminal", action="status")),
@@ -331,9 +332,10 @@ def handle_deterministic_command(query: str) -> Optional[str]:
     # Com a integração ligada, os pedidos de tarefas vão para o KTasks, a não ser que a frase cite o Nextcloud
     tasks_run = ktasks.router_for(text, _run)
     from skills.eyes import requests as eyes_requests
+    from skills.song import requests as song_requests
 
-    answer = (agenda.answer_pending(text, tasks_run) or eyes_requests.handle(text, _run) or ktasks.handle(text, _run)
-              or news.handle(text, _run))
+    answer = (agenda.answer_pending(text, tasks_run) or eyes_requests.handle(text, _run) or song_requests.handle(text, _run)
+              or ktasks.handle(text, _run) or news.handle(text, _run))
     if answer:
         return answer
     for pattern, handler in _RULES:

@@ -11,6 +11,8 @@ Só a pasta `piper-worker/` e os modelos `kepler.onnx` e `jarvis.onnx` vêm nest
 | `piper-worker/`, incluído neste repositório | GPL-3.0-or-later, em [`piper-worker/LICENSE`](piper-worker/LICENSE) |
 | [piper-tts](https://github.com/OHF-Voice/piper1-gpl), com o espeak-ng | GPL-3.0-or-later |
 
+O [SongRec](https://github.com/marin-m/SongRec) (GPL-3.0), usado para reconhecer músicas, também é um programa à parte: vem do sistema (`pacman -S songrec`), não acompanha o Kepler e é executado em outro processo, recebendo só um arquivo de áudio. Ele consulta o serviço do Shazam de forma não oficial, sujeita aos termos de uso desse serviço.
+
 O `piper-worker` é um programa independente. O assistente o executa em outro processo e troca com ele apenas texto e arquivos de áudio. Nenhum outro código do projeto importa o Piper, e um teste automático confere isso.
 
 ## Bibliotecas usadas diretamente

@@ -68,6 +68,7 @@ Com `curl`, as opções vão no fim: `... | bash -s -- --text`.
 | Ler páginas da web e consultar o Gemini sem chave | Chromium, Google Chrome, Brave ou Edge |
 | Descrever fotos, além de ler o texto delas, e a cena da câmera no Kepler Eyes | `ollama pull moondream` |
 | Kepler Eyes (a webcam reconhece objetos) | `ffmpeg` e uma webcam |
+| Reconhecer músicas | `songrec` (no Arch: `sudo pacman -S songrec`) |
 | Capturar a tela fora do KDE | `gnome-screenshot`, `xfce4-screenshooter`, `grim` (Sway, Hyprland) ou `scrot` (X11) |
 
 ### Atualizar e remover
@@ -148,6 +149,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `nextcloud` 🌐 | Cria, lista e conclui tarefas, e cria e lista eventos na sua agenda. Conecte com `/nextcloud` | *"Marque dentista sexta às 15h"* |
 | `memory` | Notas e lembretes | *"Quais são minhas notas?"* |
 | Preferências | Lembra o que você pedir em todas as conversas, como o estilo de resposta ou os programas que usa. Veja com `/preferencias` | *"Lembre que eu prefiro respostas em tópicos"* |
+| `song` 🌐 | Reconhece a música que está tocando no computador ou no ambiente (TV, rádio, celular), de graça e sem chave. Com um player tocando, responde pelo player, sem internet | *"Que música é essa?"*, *"Quem canta essa?"* |
 | `media` | Controla música e vídeo de qualquer player | *"Pausa a música"* |
 | `clipboard` | Lê e escreve na área de transferência | *"O que está copiado?"* |
 | `notify` | Envia notificações na área de trabalho | *"Me mande uma notificação dizendo oi"* |
@@ -187,6 +189,18 @@ Com `/eyes on`, a frase *"ligue os olhos"*, o botão **Olhos** da conversa ou a 
 - **Privado:** nenhuma imagem é gravada em disco nem sai do computador. A prévia da janela e o quadro para descrever ficam na pasta temporária da sessão (em memória, só do seu usuário) e são apagados logo depois. Os olhos sabem que há uma pessoa, não quem ela é. Desligados, não ocupam memória, e a ferramenta só é mostrada ao modelo de IA quando o pedido fala de ver, câmera ou olhos.
 
 O modelo do detector é baixado na primeira vez que os olhos ligam e conferido pelo SHA-256. Outra câmera vai em `KEPLER_EYES_DEVICE`. Por enquanto o Eyes foi feito e medido para webcams comuns; câmeras infravermelhas ficam para depois.
+
+### Reconhecer música
+
+*"Que música é essa?"*, *"quem canta essa?"* ou *"reconheça essa música"*:
+
+1. **Player primeiro:** se o Spotify, o Elisa ou outro player estiver tocando, a resposta vem dele, na hora e sem internet. Navegadores ficam de fora, porque mostram o título do vídeo, não o da música.
+2. **Senão, ele ouve:** grava 6 segundos ao mesmo tempo do som que sai do computador (YouTube, jogos, vídeos) e do microfone (TV, rádio, celular), e tenta primeiro o mais alto. Sem reconhecer, ouve mais 6 segundos e tenta com os dois trechos juntos.
+3. **Reconhece com o [SongRec](https://github.com/marin-m/SongRec):** ele calcula no computador a assinatura do áudio e manda só ela ao serviço do Shazam; o som não sai do computador. Não tem custo nem chave. A resposta traz título, artista, álbum e ano, e uma notificação com a capa e os botões **YouTube** e **Spotify**.
+
+Medido com prévias de pop, sertanejo, funk e eletrônica: 5 segundos bastam, mesmo com ruído forte por cima, e a consulta leva menos de meio segundo. Música clássica com muito ruído falha. Do pedido à resposta são uns 7 segundos.
+
+O SongRec usa o serviço do Shazam de forma não oficial: funciona há anos, mas pode parar sem aviso, e aí o Kepler diz que o serviço não respondeu. O trecho gravado fica na pasta temporária da sessão e é apagado logo depois.
 
 ### Mapas e localização
 
@@ -270,6 +284,7 @@ No terminal:
 | Mapas | O lugar buscado e a sua posição | OpenStreetMap e Photon |
 | Localização automática | Identificadores e sinal dos roteadores próximos, sem os nomes das redes | BeaconDB |
 | Gemini | Só o texto da pergunta, sem a conversa nem os documentos | Google |
+| Reconhecer música | Uma assinatura calculada do trecho ouvido (não o áudio) | Shazam, pelo SongRec |
 | Nextcloud | As tarefas e os eventos que você criar ou consultar. Com ele conectado, "me lembra de..." também vira tarefa | Só o seu servidor |
 | IP e teste de conexão | Uma consulta do seu IP público e o ping | ipify e o endereço testado |
 
@@ -346,6 +361,7 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 | `WHISPER_LANG` | `pt` | Idioma da transcrição |
 | `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
 | `GEMINI_API_KEY` | nenhuma | Chave do Gemini, no lugar do arquivo `gemini.key` ou do `.env` da pasta do projeto |
+| `KEPLER_SONG_SECONDS` | `6` | Segundos ouvidos em cada tentativa de reconhecer música |
 | `KEPLER_EYES_DEVICE` | `/dev/video0` | Câmera do Kepler Eyes |
 | `KEPLER_EYES_MINUTES` | `10` | Minutos sem uso até os olhos desligarem sozinhos |
 | `KEPLER_EYES_VLM_KEEP` | `2m` | Quanto o modelo visual fica na memória depois de descrever a cena |
