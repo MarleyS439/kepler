@@ -73,6 +73,27 @@ def _wake(arg: str) -> None:
     notice(config.set_wakeword(enabled))
 
 
+def _thinking(arg: str) -> None:
+    """Liga ou desliga o raciocínio antes da resposta; sem argumento, diz como está."""
+    word = normalize_input(arg)
+    if word.startswith(("desativ", "deslig")) or word in ("off", "nao", "0"):
+        config.set_thinking(False)
+    elif word.startswith(("ativ", "lig")) or word in ("on", "sim", "1"):
+        config.set_thinking(True)
+    elif word:
+        notice("Use /pensar on ou /pensar off.", "warn", "·")
+        return
+    supported = llm.supports_thinking()
+    if not config.THINKING:
+        notice("Raciocínio desligado: as respostas começam logo." + ("" if supported else f" O modelo atual ({config.OLLAMA_MODEL}) nem tem esse modo."))
+    elif supported:
+        notice("Raciocínio ligado: o modelo pensa antes de responder. Acerta mais em problemas difíceis, mas cada resposta "
+               "pode levar de dezenas de segundos a minutos na CPU.")
+    else:
+        notice(f"Raciocínio ligado, mas o modelo atual ({config.OLLAMA_MODEL}) não tem esse modo; vale quando você usar "
+               "um que tenha, como o qwen3. Veja com /modelo.", "warn", "·")
+
+
 _models_cache: Tuple[float, Dict[str, float]] = (0.0, {})
 
 
@@ -689,6 +710,9 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/modelo", "/model"), "ver ou trocar o modelo de IA", _model, "Aparência e modelo", "[nome]",
             _model_names,
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar) (?:o |de )?modelo para (?:o )?(\S+)"),
+    Command(("/pensar", "/raciocinio", "/raciocínio", "/thinking"), "raciocinar antes de responder, nos modelos que têm esse modo",
+            _thinking, "Aparência e modelo", "[on|off]", lambda: (("on", "pensar antes de responder"), ("off", "responder direto")),
+            pattern=r"((?:ativ|lig|desativ|deslig)\w*) (?:o )?(?:modo de |modo )?(?:racioc[ií]nio|pensar|pensamento|thinking)"),
     Command(("/desempenho", "/cpu"), "quanto da CPU o modelo pode usar", _performance, "Aparência e modelo", "[perfil]",
             lambda: [(name, text) for name, (_, text) in config.CPU_PROFILES.items()]),
     Command(("/transcricao", "/transcrição"), "modelo que entende a sua fala", _transcription, "Aparência e modelo", "[base|small]",

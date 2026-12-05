@@ -189,7 +189,9 @@ def run_evaluation(models: List[str]) -> int:
     models = models or [config.OLLAMA_MODEL]
     cases = evaluation.load_cases()
     waiting = len(evaluation.load_cases(include_review=True)) - len(cases)
-    console.print(f"\n  {len(cases)} casos em {', '.join(models)}, com {config.NUM_THREAD} núcleos. As ferramentas são simuladas.")
+    thinking = "ligado, nos modelos que têm" if config.THINKING else "desligado"
+    console.print(f"\n  {len(cases)} casos em {', '.join(models)}, com {config.NUM_THREAD} núcleos e raciocínio {thinking}. "
+                  "As ferramentas são simuladas.")
     if waiting:
         console.print(f"  [dim2]{waiting} casos importados esperam revisão em {evaluation.USER_CASES}[/]")
 

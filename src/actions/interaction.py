@@ -84,6 +84,8 @@ class TerminalOutput(AgentOutput):
             footer([], ref)
         elif reply:
             parts: List[str] = [f"{reply.seconds:.1f}s"]
+            if reply.thinking_seconds >= 0.5:
+                parts.append(f"raciocinou {reply.thinking_seconds:.0f}s")
             if reply.tokens:
                 parts.append(f"{reply.tokens} tokens a {reply.tokens_per_second:.0f}/s")
             if reply.truncated:

@@ -236,6 +236,7 @@ def evaluate(models: List[str], cases: List[Case], on_result: Callable[[str, Res
             RESULTS_DIR.mkdir(parents=True, exist_ok=True)
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
             report = {"model": model, "threads": config.NUM_THREAD, "context": config.NUM_CTX, "version": _version(),
+                      "thinking": llm.thinking_active(),
                       "time": stamp, "summary": summary, "results": [asdict(r) for r in results]}
             (RESULTS_DIR / f"{stamp}-{re.sub(r'[^\w.-]+', '_', model)}.json").write_text(
                 json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -136,6 +136,9 @@ OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e c
 WAKEWORD_ENABLED: bool = False # Se True, aguarda a palavra de ativação antes de abrir o microfone
 # A resposta aparece numa janela que mostra Markdown (src/desktop); definido pela ponte com a janela
 RICH_REPLIES: bool = False
+# Raciocínio antes de responder ("thinking"), nos modelos que têm esse modo. Desligado por padrão: na CPU,
+# pensar costuma custar de dezenas de segundos a minutos por resposta.
+THINKING: bool = settings.load().get("thinking") is True
 
 
 def set_cpu_profile(name: str) -> str:
@@ -268,6 +271,13 @@ def set_gemini_mode(mode: str) -> str:
     GEMINI_MODE = mode
     settings.save(gemini=mode)
     return GEMINI_MODES[mode]
+
+
+def set_thinking(enabled: bool) -> None:
+    """Liga ou desliga o raciocínio e guarda a escolha."""
+    global THINKING
+    THINKING = enabled
+    settings.save(thinking=enabled)
 
 
 def set_wakeword(enabled: bool = True) -> str:

@@ -12,7 +12,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, Iterator, List, Tuple
+from typing import Any, Dict, FrozenSet, Iterator, List, Tuple
 
 import requests
 
@@ -22,12 +22,16 @@ from config import config
 KEEP_ALIVE = int(os.getenv("KEPLER_KEEP_ALIVE", "600"))
 # Leitura generosa: a primeira chamada inclui carregar o modelo do disco.
 TIMEOUT = (4, 300)
+# O raciocínio sai do mesmo limite de tokens da resposta: sem esta folga, o modelo pensa e não chega a responder
+THINKING_TOKENS = int(os.getenv("KEPLER_THINKING_TOKENS", "2048"))
 
 _session = requests.Session()
 _last_used = 0.0
 # Até quando o modelo está na RAM com certeza, e com qual configuração foi carregado
 _ready_until = 0.0
 _ready_setup: Tuple[Any, ...] = ()
+# O que cada modelo sabe fazer, segundo o Ollama ("tools", "thinking", "vision"...)
+_capabilities: Dict[str, FrozenSet[str]] = {}
 
 
 class LLMError(RuntimeError):
@@ -39,6 +43,8 @@ class Chunk:
     """Fragmento de uma resposta em streaming."""
 
     text: str = ""
+    # Trecho do raciocínio, quando ele está ligado; não faz parte da resposta
+    thinking: str = ""
     done: bool = False
     truncated: bool = False
     tokens: int = 0
@@ -72,14 +78,39 @@ def is_loading() -> bool:
     return time.monotonic() > _ready_until or _ready_setup != _setup()
 
 
-def _payload(messages: List[Dict[str, Any]], stream: bool, **opts: Any) -> Dict[str, Any]:
+def capabilities(model: str = "") -> FrozenSet[str]:
+    """O que o modelo sabe fazer, segundo o Ollama. Vazio se o servidor não responder; a resposta fica guardada."""
+    model = model or config.OLLAMA_MODEL
+    if model not in _capabilities:
+        try:
+            response = _session.post(f"{config.OLLAMA_BASE}/api/show", json={"model": model}, timeout=5)
+            found = response.json().get("capabilities") if response.ok else None
+        except (requests.exceptions.RequestException, ValueError):
+            return frozenset()
+        _capabilities[model] = frozenset(found or ())
+    return _capabilities[model]
+
+
+def supports_thinking(model: str = "") -> bool:
+    return "thinking" in capabilities(model)
+
+
+def thinking_active() -> bool:
+    """O raciocínio está ligado e o modelo atual tem esse modo. Pedir a um modelo sem ele dá erro no Ollama."""
+    return config.THINKING and supports_thinking()
+
+
+def _payload(messages: List[Dict[str, Any]], stream: bool, think: Any = None, **opts: Any) -> Dict[str, Any]:
     global _last_used
     _last_used = time.monotonic()
+    think = thinking_active() if think is None else think
+    if think and "num_predict" in opts:
+        opts["num_predict"] += THINKING_TOKENS
     return {
         "model": config.OLLAMA_MODEL,
         "messages": messages,
         "stream": stream,
-        "think": False,
+        "think": think,
         "keep_alive": KEEP_ALIVE,
         "options": options(**opts),
     }
@@ -126,7 +157,7 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
                     raise LLMError(f"O Ollama interrompeu a resposta: {data['error']}")
                 _mark_ready(setup)
                 message = data.get("message") or {}
-                chunk = Chunk(text=message.get("content") or "")
+                chunk = Chunk(text=message.get("content") or "", thinking=message.get("thinking") or "")
                 if data.get("done"):
                     seconds = (data.get("eval_duration") or 0) / 1e9
                     chunk.done = True
@@ -157,7 +188,7 @@ def warmup() -> None:
     setup = _setup()
     try:
         response = _session.post(
-            config.OLLAMA_URL, json=_payload(messages, stream=False, num_predict=1), timeout=TIMEOUT
+            config.OLLAMA_URL, json=_payload(messages, stream=False, think=False, num_predict=1), timeout=TIMEOUT
         )
         if response.ok:
             _mark_ready(setup)

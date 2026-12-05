@@ -81,6 +81,14 @@ FormCard.FormCardPage {
             onActivated: index => backend.command(`/desempenho ${items[index].name}`)
         }
         FormCard.FormSwitchDelegate {
+            text: "Raciocinar antes de responder"
+            description: page.details.thinking_supported
+                ? "Acerta mais em problemas difíceis, mas cada resposta pode levar de dezenas de segundos a minutos"
+                : "O modelo atual não tem esse modo; vale para modelos como o qwen3"
+            checked: page.details.thinking ?? false
+            onToggled: backend.command(`/pensar ${checked ? "on" : "off"}`)
+        }
+        FormCard.FormSwitchDelegate {
             text: "Trabalhar sem internet"
             description: "Bloqueia pesquisa, mapas, clima, Nextcloud e Gemini"
             checked: backend.state.offline

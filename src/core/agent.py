@@ -136,6 +136,9 @@ class Reply:
     truncated: bool = False
     # Parou no fim de uma frase para ser breve; o resto vem com "continue"
     shortened: bool = False
+    # Raciocínio do modelo, quando ligado: quanto tempo levou e quantos fragmentos teve
+    thinking_seconds: float = 0.0
+    thinking_tokens: int = 0
     error: bool = False
 
 
@@ -318,7 +321,13 @@ class Agent:
                 break
 
         if not reply.text.strip():
-            reply.text = "Não consegui concluir esse pedido. Pode reformular?"
+            if reply.truncated and reply.thinking_tokens:
+                reply.text = (
+                    "O raciocínio usou todo o limite antes de chegar à resposta. Tente uma pergunta mais direta, "
+                    "ou desligue o raciocínio com /pensar off."
+                )
+            else:
+                reply.text = "Não consegui concluir esse pedido. Pode reformular?"
             out.text(reply.text)
         HISTORY.append({"role": "assistant", "content": reply.text})
 
@@ -383,8 +392,18 @@ class Agent:
             out.text(delta)
 
         stream = llm.stream_chat(messages, num_predict=num_predict)
+        thinking_since = None
         try:
             for chunk in stream:
+                if chunk.thinking:
+                    # O raciocínio não entra na resposta: só avisa que o modelo está pensando
+                    if thinking_since is None:
+                        thinking_since = time.monotonic()
+                        out.thinking("Raciocinando")
+                    reply.thinking_tokens += 1
+                if chunk.text and thinking_since is not None:
+                    reply.thinking_seconds += time.monotonic() - thinking_since
+                    thinking_since = None
                 if chunk.text:
                     raw.append(chunk.text)
                     visible = text_filter.feed(chunk.text)
@@ -410,6 +429,8 @@ class Agent:
                     reply.truncated = chunk.truncated
         finally:
             stream.close()
+            if thinking_since is not None:
+                reply.thinking_seconds += time.monotonic() - thinking_since
 
         content = "".join(raw)
         if stopped:

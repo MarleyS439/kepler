@@ -155,6 +155,8 @@ class Bridge:
             "details",
             models=[{"name": name, "size": f"{size:.1f} GB".replace(".", ",")} for name, size in config.get_model_sizes().items()],
             cpu=config.CPU_PROFILE,
+            thinking=config.THINKING,
+            thinking_supported=llm.supports_thinking(),
             cpu_profiles=[{"name": name, "text": f"{cores} núcleos, {text}"} for name, (cores, text) in config.CPU_PROFILES.items()],
             gemini=config.GEMINI_MODE,
             gemini_modes=[{"name": name, "text": text} for name, text in config.GEMINI_MODES.items()],

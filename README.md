@@ -181,6 +181,7 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | `/nextcloud [endereço\|sair]` | Conecta suas tarefas e sua agenda. `/nextcloud tarefas <lista>` e `/nextcloud agenda <calendário>` escolhem onde salvar |
 | `/modelo [nome]` | Lista ou troca o modelo de IA ✱ |
 | `/desempenho [perfil]` | `economico`, `equilibrado` (padrão) ou `maximo` ✱ |
+| `/pensar [on\|off]` | Raciocinar antes de responder, nos modelos que têm esse modo (como o qwen3). Desligado por padrão |
 | `/transcricao [modelo]` | `base` (padrão, mais leve) ou `small` (entende melhor, três vezes mais lento) ✱ |
 | `/tema [nome]` | No terminal: `kepler`, `ambar`, `matrix`, `dracula`, `nord` ou `claro` ✱ |
 | `/nome [novo nome]` | Troca o nome do assistente ✱ |
@@ -280,6 +281,8 @@ O projeto foi feito para computadores sem placa de vídeo e com pouca RAM.
 
 - **Janela separada:** a interface roda em outro processo e não trava enquanto o modelo trabalha. Escondida por um minuto e meio, ela sai da memória; na bandeja, o Kepler ocupa cerca de 150 MB, e mais 180 MB e um décimo de um núcleo com a palavra de ativação ligada.
 
+**Raciocínio:** `/pensar on`, a frase *"ativar raciocínio"* ou a chave em Configurações fazem o modelo pensar antes de responder. Só vale para modelos que têm esse modo (o `qwen2.5:3b-instruct` padrão não tem). Ajuda em contas e problemas de vários passos, mas na CPU cada resposta passa a levar de dezenas de segundos a minutos: num teste com o `qwen3:1.7b`, a mesma pergunta levou 1,2 s sem raciocínio e 12,8 s com ele. O raciocínio não aparece na resposta, e o rodapé mostra quanto tempo ele levou.
+
 `/desempenho` define quantos núcleos o modelo usa. O padrão é o `equilibrado`, que chega perto da velocidade do `maximo` e deixa um núcleo livre para o resto do computador. Medido em um i5-1035G1 (4 núcleos) com `qwen2.5:3b-instruct`:
 
 | Perfil | Núcleos | CPU da máquina | Leitura do pedido | Escrita |
@@ -306,6 +309,7 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 | `WHISPER_LANG` | `pt` | Idioma da transcrição |
 | `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
 | `GEMINI_API_KEY` | nenhuma | Chave do Gemini, no lugar do arquivo `gemini.key` ou do `.env` da pasta do projeto |
+| `KEPLER_THINKING_TOKENS` | `2048` | Tokens extras para o raciocínio, além dos da resposta |
 | `GEMINI_MODEL` | `gemini-flash-latest` | Modelo da API do Gemini, tentado antes dos padrões |
 
 ## Desenvolvimento
