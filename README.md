@@ -20,6 +20,8 @@ O modelo de IA ([Ollama](https://ollama.com)), a transcrição ([Faster-Whisper]
   híbrido · qwen2.5:3b-instruct · online · contexto 3%   / comandos  Tab completa
 ```
 
+**Site:** [marleys439.github.io/kepler](https://marleys439.github.io/kepler/) · **Segurança:** [SECURITY.md](SECURITY.md)
+
 **Conteúdo:** [Instalação](#instalação) · [Como usar](#como-usar) · [O que ele faz](#o-que-ele-faz) · [Comandos e teclas](#comandos-e-teclas) · [Privacidade e segurança](#privacidade-e-segurança) · [Desempenho](#desempenho) · [Configuração](#configuração) · [Desenvolvimento](#desenvolvimento) · [Licença](#licença)
 
 ## Instalação
@@ -234,7 +236,7 @@ O áudio do microfone nunca sai do computador. O teste de ping é o único que f
 - **Comandos:** só os de leitura rodam sem perguntar. Os destrutivos são bloqueados.
 - **Arquivos:** chaves e `.env` são bloqueados. Outros arquivos ocultos pedem autorização.
 - **Páginas:** passam por um proxy local que recusa endereços da rede interna. Links que você não escreveu e que não vieram de uma busca pedem autorização.
-- **Registro:** as ações sensíveis ficam em `~/.voice_assistant/audit.log`.
+- **Registro:** as ações sensíveis ficam em `~/.voice_assistant/audit.log`. Veja também a [política de segurança](SECURITY.md).
 - **Funcionamento:** cada pedido gera uma linha com as habilidades usadas, o tempo e as falhas, sem o texto da conversa. O pedido só é guardado quando você avalia a resposta; se a avaliação for ruim, vão junto a resposta e o que as habilidades devolveram. Nada é enviado, e `/avaliacoes off` desliga o registro.
 
 **Onde ficam seus dados:**
