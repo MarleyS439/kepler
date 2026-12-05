@@ -1,10 +1,10 @@
 """
 Skill de Consulta ao Google Gemini.
 
-Três caminhos:
-1. API REST, se houver chave (ambiente, KWallet, ~/.voice_assistant/gemini.key ou .env). É o mais rápido.
-2. Sem chave, a página do Gemini em um Chromium headless (ver headless.py).
-3. 'open' abre a página na tela, com a pergunta copiada para a área de transferência.
+Dois caminhos:
+1. 'ask' usa a API oficial, com a chave da pessoa (ambiente, KWallet, ~/.voice_assistant/gemini.key ou .env).
+   Sem chave, não consulta: automatizar a página do Gemini contraria os termos de uso do Google.
+2. 'open' abre a página na tela, com a pergunta copiada para a área de transferência.
 """
 
 import os
@@ -18,16 +18,23 @@ import requests
 from config import config
 from config.paths import BASE_DIR
 from skills.base import Skill
-from skills.gemini import headless
+from skills.chromium import find_chromium
 from skills.guardrails import audit_log
 
 # Pasta do projeto (src/skills/gemini/skill.py → quatro níveis acima)
 PROJECT_DIR = Path(__file__).resolve().parents[3]
 
 
+NO_KEY = (
+    "Para perguntar ao Gemini, preciso de uma chave gratuita do Google AI Studio "
+    "(aistudio.google.com/apikey): guarde com /chave gemini <chave> ou em Configurações → Cérebro. "
+    "Sem chave, posso abrir o Gemini na tela com a pergunta copiada: peça \"abra o Gemini\"."
+)
+
+
 class GeminiSkill(Skill):
     """
-    Consultor sênior via Google Gemini (API de alta velocidade ou interface web via Chromium).
+    Consultor sênior via Google Gemini (API oficial com a chave da pessoa, ou a página aberta na tela).
     """
 
     direct_actions = frozenset({"*"})
@@ -116,19 +123,10 @@ class GeminiSkill(Skill):
         api_key = self._get_api_key()
         if api_key:
             return self._query_gemini_api(prompt, api_key, style=style)
-        return self._query_page(prompt, style)
+        return NO_KEY
 
-    def _query_page(self, prompt: str, style: str) -> str:
-        """Consulta a página do Gemini em segundo plano."""
-        size = "em no máximo 3 frases" if style == "direto" else "com os detalhes necessários"
-        try:
-            answer = headless.ask(f"Responda em português do Brasil, {size}, sem introdução:\n{prompt}")
-        except headless.GeminiPageError as exc:
-            return (
-                f"Erro ao consultar o Gemini: {exc} Você pode pedir \"abra o Gemini\" para usá-lo na tela, ou salvar "
-                f"uma chave gratuita do Google AI Studio em {self.KEY_FILE}."
-            )
-        return f"✨ Gemini:\n{answer}"
+    def has_key(self) -> bool:
+        return bool(self._get_api_key())
 
     def _get_api_key(self) -> Optional[str]:
         """Recupera a chave da API do Gemini do ambiente, do KWallet, de ~/.voice_assistant/gemini.key ou do .env."""
@@ -245,7 +243,7 @@ class GeminiSkill(Skill):
         # Lança Chromium
         gemini_url = "https://gemini.google.com/app"
         try:
-            browser = headless.find_chromium()
+            browser = find_chromium()
             if browser:
                 cmd = [browser, f"--app={gemini_url}"]
                 subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -263,5 +263,33 @@ class McpTest(unittest.TestCase):
         self.assertEqual(client.content_text({"structuredContent": {"x": 1}}), '{"x": 1}')
 
 
+
+class GeminiWithoutKeyTest(unittest.TestCase):
+    """Sem chave, o Gemini não é consultado: nem pela API, nem automatizando a página."""
+
+    def test_ask_without_key_explains_and_sends_nothing(self):
+        from skills.gemini import skill as gemini
+
+        with patch.object(gemini.GeminiSkill, "_get_api_key", return_value=None), \
+             patch.object(gemini, "requests") as http, patch.object(gemini, "subprocess") as process:
+            answer = gemini.GeminiSkill().execute(action="ask", prompt="quem descobriu o Brasil?")
+        self.assertEqual(answer, gemini.NO_KEY)
+        http.post.assert_not_called()
+        process.Popen.assert_not_called()
+
+    def test_unsure_answer_is_not_escalated_without_key(self):
+        from core import agent
+        from skills.gemini import skill as gemini
+
+        reply = MagicMock(text="Não sei responder.", tools=[])
+        with patch.object(config, "GEMINI_MODE", "auto"), patch.object(config, "OFFLINE_MODE", False), \
+             patch.object(agent, "is_unsure", return_value=True), \
+             patch.object(agent.active_context, "is_query_related", return_value=False), \
+             patch.object(gemini.GeminiSkill, "_get_api_key", return_value=None), \
+             patch.object(agent.Agent, "_ask_gemini") as ask:
+            agent.Agent._escalate(MagicMock(), "pergunta", MagicMock(), reply)
+        ask.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

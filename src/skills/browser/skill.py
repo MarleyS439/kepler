@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, List, Optional
 import requests
 from bs4 import BeautifulSoup
 from skills.base import Skill
-from skills.gemini.headless import find_chromium
+from skills.chromium import find_chromium
 from skills.guardrails import audit_log, confirm_user_action, is_expected_url, is_safe_url, note_found_urls
 from skills.safe_proxy import proxy_url
 

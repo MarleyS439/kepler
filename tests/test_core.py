@@ -1477,9 +1477,9 @@ class SecurityTest(unittest.TestCase):
 
     def test_reading_pages_accepts_any_chromium_name(self):
         from skills.browser.skill import BrowserSkill
-        from skills.gemini import headless
-        with patch.object(headless.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name == "google-chrome" else None):
-            self.assertEqual(headless.find_chromium(), "/usr/bin/google-chrome")
+        from skills import chromium
+        with patch.object(chromium.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name == "google-chrome" else None):
+            self.assertEqual(chromium.find_chromium(), "/usr/bin/google-chrome")
         with patch("skills.browser.skill.find_chromium", return_value=None), patch("skills.browser.skill.subprocess") as process:
             self.assertIn("nenhum está instalado", BrowserSkill().execute(action="visit", url="https://exemplo.com"))
             process.run.assert_not_called()
@@ -1493,7 +1493,8 @@ class SecurityTest(unittest.TestCase):
 
 class GeminiTest(AgentTest):
     def with_mode(self, mode, query, answer, confirm=True):
-        with patch.object(config, "GEMINI_MODE", mode), patch("core.agent.confirm_user_action", return_value=confirm) as self.confirm:
+        with patch.object(config, "GEMINI_MODE", mode), patch("core.agent.confirm_user_action", return_value=confirm) as self.confirm, \
+             patch("skills.gemini.skill.GeminiSkill.has_key", return_value=True):
             return self.ask(query, answer, results=["✨ Gemini:\n29,76 °C"])
 
     def test_auto_escalates_only_the_question(self):

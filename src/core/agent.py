@@ -344,6 +344,10 @@ class Agent:
             or not set(reply.tools) <= {"browser"} or active_context.is_query_related(query)
         ):
             return
+        from skills.gemini.skill import GeminiSkill
+
+        if not GeminiSkill().has_key():
+            return
         # Conclui a linha do texto já transmitido antes de uma pergunta ou de outra ferramenta
         out.thinking("Consultando o Gemini")
         if config.GEMINI_MODE == "perguntar" and not confirm_user_action("enviar ao Gemini", query):

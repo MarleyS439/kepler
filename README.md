@@ -65,7 +65,7 @@ Com `curl`, as opções vão no fim: `... | bash -s -- --text`.
 
 | Para | Instale |
 | :--- | :--- |
-| Ler páginas da web e consultar o Gemini sem chave | Chromium, Google Chrome, Brave ou Edge |
+| Ler páginas da web e abrir o Gemini na tela | Chromium, Google Chrome, Brave ou Edge |
 | Descrever fotos, além de ler o texto delas, e a cena da câmera no Kepler Eyes | `ollama pull moondream` |
 | Kepler Eyes (a webcam reconhece objetos) | `ffmpeg` e uma webcam |
 | Reconhecer músicas | `songrec` (no Arch: `sudo pacman -S songrec`) |
@@ -239,8 +239,8 @@ Os dados são do OpenStreetMap, um mapa colaborativo: pode faltar comércio em c
 
 Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é encaminhada ao Google Gemini. O padrão é `off`.
 
-- **Sem chave de API:** usa a página do Gemini em um navegador invisível, com perfil próprio e sem a sua conta. A página pode mudar, pedir verificação ou limitar o uso.
-- **Com chave:** para uso frequente, guarde uma chave do Google AI Studio com `/chave gemini <chave>` ou em **Configurações → Cérebro**. Ela fica no KWallet (o antigo `~/.voice_assistant/gemini.key` ainda funciona).
+- **Precisa de chave:** guarde uma chave gratuita do Google AI Studio com `/chave gemini <chave>` ou em **Configurações → Cérebro**. Ela fica no KWallet (o antigo `~/.voice_assistant/gemini.key` ainda funciona). Sem chave, nada é encaminhado: automatizar a página do Gemini contraria os termos de uso do Google.
+- **Na tela:** "abra o Gemini" abre a página no navegador com a pergunta já copiada, para você colar.
 - **Limite:** depende de o modelo admitir que não sabe. Uma resposta errada dada com confiança não é detectada.
 
 ### Cérebro na nuvem (opcional)
@@ -387,7 +387,6 @@ O Kepler Eyes é local: as imagens da câmera ficam só na memória e nunca vão
 ├── avaliacoes/       # Registro de funcionamento, avaliações e relatórios
 ├── audit.log         # Registro das ações sensíveis
 ├── nextcloud.json    # Endereço e senha de aplicativo do Nextcloud, se você conectar
-├── gemini-profile/   # Perfil do navegador invisível usado com o Gemini
 ├── mcp.json          # Servidores MCP (segredos ficam no KWallet)
 ├── mcp-logs/         # Saída de erro de cada servidor MCP
 └── cloudflare_uso.json  # Neurons gastos hoje na Cloudflare

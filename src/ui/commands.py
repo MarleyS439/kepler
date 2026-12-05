@@ -461,6 +461,10 @@ def _gemini(arg: str) -> None:
     mode = {"on": "auto", "ligar": "auto", "desligar": "off", "ask": "perguntar"}.get(normalize_input(arg), normalize_input(arg))
     if mode in config.GEMINI_MODES:
         notice(config.set_gemini_mode(mode))
+        from skills.gemini.skill import GeminiSkill
+
+        if mode != "off" and not GeminiSkill().has_key():
+            notice("Sem uma chave do Gemini, nada é encaminhado. Guarde uma com /chave gemini <chave>.", "warn", "·")
     elif arg:
         notice("Use /gemini auto, perguntar ou off. Para uma pergunta: \"pergunte ao Gemini ...\".", "warn", "·")
     else:
