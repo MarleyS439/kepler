@@ -9,6 +9,7 @@ from datetime import date
 from typing import Any, Dict
 import requests
 from skills.base import Skill
+from skills.maps import location
 
 # Mapeamento oficial dos códigos WMO de condição meteorológica
 WMO_CODES: Dict[int, str] = {
@@ -84,10 +85,10 @@ class WeatherSkill(Skill):
             "properties": {
                 "city": {
                     "type": "string",
-                    "description": "Nome da cidade para consultar o clima (ex: 'São Paulo', 'Curitiba', 'Rio de Janeiro').",
+                    "description": "Nome da cidade para consultar o clima (ex: 'Curitiba'). Vazio usa o local salvo do usuário.",
                 }
             },
-            "required": ["city"],
+            "required": [],
         }
 
     @staticmethod
@@ -114,20 +115,26 @@ class WeatherSkill(Skill):
         Returns:
             str: Texto formatado com as condições atuais ou mensagem de falha.
         """
-        city = kwargs.get("city", "São Paulo")
+        city = str(kwargs.get("city") or "").strip()
         try:
-            # Obtém coordenadas da cidade via Nominatim
-            geo_url = "https://nominatim.openstreetmap.org/search"
-            headers = {"User-Agent": "VoiceAssistant/1.0"}
-            params = {"q": city.strip(), "format": "json", "limit": 1}
-            resp = requests.get(geo_url, params=params, headers=headers, timeout=10)
-            data = resp.json()
-            if not data:
-                return f"Não foi possível encontrar a localização para a cidade '{city}'."
+            place = None if city else location.saved_place()
+            if place:
+                # Sem cidade no pedido, vale o local salvo: as coordenadas dispensam a busca do nome
+                lat, lon, display_name = place.lat, place.lon, place.name.split(",")[0]
+            else:
+                city = city or "São Paulo"
+                # Obtém coordenadas da cidade via Nominatim
+                geo_url = "https://nominatim.openstreetmap.org/search"
+                headers = {"User-Agent": "VoiceAssistant/1.0"}
+                params = {"q": city, "format": "json", "limit": 1}
+                resp = requests.get(geo_url, params=params, headers=headers, timeout=10)
+                data = resp.json()
+                if not data:
+                    return f"Não foi possível encontrar a localização para a cidade '{city}'."
 
-            lat = float(data[0]["lat"])
-            lon = float(data[0]["lon"])
-            display_name = data[0].get("display_name", city).split(",")[0]
+                lat = float(data[0]["lat"])
+                lon = float(data[0]["lon"])
+                display_name = data[0].get("display_name", city).split(",")[0]
 
             # Consulta Open-Meteo
             meteo_url = "https://api.open-meteo.com/v1/forecast"

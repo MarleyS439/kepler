@@ -19,7 +19,7 @@ from actions.intent_router import normalize_input
 from config import config
 from config.paths import BASE_DIR
 from core import feedback, llm, settings
-from memory import conversations
+from memory import conversations, preferences
 from memory.active_context import active_context
 from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, compact_history, get_history_token_estimate, reset_history
@@ -473,6 +473,32 @@ def _open_conversation(conversation: str) -> None:
     notice(f"Conversa de {data.get('started', '')[:10]} aberta. As próximas perguntas continuam nela.")
 
 
+def _preferences(arg: str) -> None:
+    """Lista, guarda e apaga as preferências que entram em todas as conversas."""
+    action, _, rest = arg.strip().partition(" ")
+    folded = normalize_input(action)
+    if folded in ("apagar", "esquecer") and rest.strip().isdigit():
+        removed = preferences.remove(int(rest))
+        notice("Preferência apagada." if removed else "Não há preferência com esse número.", "ok" if removed else "warn", "✓" if removed else "·")
+    elif folded in ("limpar", "esquecer") and not rest.strip():
+        preferences.clear()
+        notice("Esqueci todas as preferências.")
+    elif arg.strip() and folded not in ("lista", "listar", "ver"):
+        notice(preferences.add(rest if folded in ("adicionar", "guardar") else arg))
+    else:
+        items = preferences.load()
+        if not items:
+            notice("Nenhuma preferência guardada. Diga, por exemplo, \"lembre que eu prefiro respostas curtas\".", "dim2", "·")
+            return
+        for number, item in enumerate(items, 1):
+            console.print(Text(f"  {number}  {item}"))
+        console.print(Text("  /preferencias apagar N esquece uma; /preferencias limpar esquece todas.", "dim2"))
+        return
+    from memory.memory import refresh_system_prompt
+
+    refresh_system_prompt()
+
+
 def _export(arg: str) -> None:
     turns = [m for m in HISTORY if m["role"] in ("user", "assistant") and m.get("content")]
     if not turns:
@@ -677,6 +703,11 @@ COMMANDS: Tuple[Command, ...] = (
             "[buscar termo|abrir N|apagar N|on|off]",
             lambda: (("buscar", "procurar nas conversas"), ("abrir", "continuar uma conversa"), ("apagar", "apagar uma conversa"),
                      ("on", "guardar as conversas"), ("off", "não guardar mais")), phrases=("minhas conversas", "historico de conversas")),
+    Command(("/preferencias", "/preferências", "/lembrar"), "o que devo lembrar sobre você em todas as conversas", _preferences, "Conversa",
+            "[texto|apagar N|limpar]",
+            lambda: (("apagar ", "esquecer uma preferência"), ("limpar", "esquecer todas")),
+            phrases=("minhas preferencias", "o que voce sabe sobre mim"),
+            pattern=r"(?:lembr[ea](?:-se)?|guard[ea]|memoriz[ea]|saiba) (?:que |de que )((?:eu |meu |minha |meus |minhas ).{3,160})"),
     Command(("/refazer", "/redo"), "responder de novo a última pergunta", _redo, "Conversa",
             phrases=("refaca a resposta", "responda de novo", "refazer a resposta")),
     Command(("/salvar", "/export"), "salvar a conversa em Markdown", _export, "Conversa", "[arquivo]"),

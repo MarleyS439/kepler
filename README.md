@@ -130,7 +130,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `browser` 🌐 | Pesquisa na web, lê páginas e abre resultados no navegador | *"Pesquise as novidades do Linux 7"* |
 | `maps` 🌐 | Onde você está, lugares por perto, endereços e rotas; abre no Google Maps | *"Como chegar no MASP?"* |
 | `news` 🌐 | Últimas notícias, por assunto, tema ou site; conta mais sobre uma delas e abre sites de notícia | *"Quais são as últimas notícias?"*, *"Fala mais sobre a segunda"*, *"Abre o G1"* |
-| `weather` 🌐 | Clima atual e previsão dos próximos dias | *"Como está o tempo em Curitiba?"* |
+| `weather` 🌐 | Clima atual e previsão dos próximos dias. Sem cidade, usa o local salvo com `/local` | *"Como está o tempo em Curitiba?"* |
 | `gemini` 🌐 | Consulta o Google Gemini quando você pede ou autoriza | *"Pergunte ao Gemini como funciona X"* |
 | **Arquivos e estudo** | | |
 | `document` | Lê PDF, Word, planilha e texto pelo nome aproximado, sem precisar do formato. Edita planilhas e responde perguntas sobre o documento aberto | *"Analise o termo de aceite que está em Downloads"* |
@@ -141,6 +141,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `timer` | Temporizadores com som e notificação | *"Timer de 15 minutos para o café"* |
 | `nextcloud` 🌐 | Cria, lista e conclui tarefas, e cria e lista eventos na sua agenda. Conecte com `/nextcloud` | *"Marque dentista sexta às 15h"* |
 | `memory` | Notas e lembretes | *"Quais são minhas notas?"* |
+| Preferências | Lembra o que você pedir em todas as conversas, como o estilo de resposta ou os programas que usa. Veja com `/preferencias` | *"Lembre que eu prefiro respostas em tópicos"* |
 | `media` | Controla música e vídeo de qualquer player | *"Pausa a música"* |
 | `clipboard` | Lê e escreve na área de transferência | *"O que está copiado?"* |
 | `notify` | Envia notificações na área de trabalho | *"Me mande uma notificação dizendo oi"* |
@@ -185,6 +186,7 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | `/nome [novo nome]` | Troca o nome do assistente ✱ |
 | `/copiar` | Copia a última resposta |
 | `/refazer` | Responde de novo a última pergunta, sem usar a resposta guardada |
+| `/preferencias [texto\|apagar N\|limpar]` | O que ele deve lembrar sobre você em todas as conversas |
 | `/conversas [buscar termo\|abrir N\|apagar N\|on\|off]` | Lista, busca, reabre e apaga as conversas guardadas |
 | `/salvar [arquivo]` | Salva a conversa em Markdown |
 | `/doc [limpar]` | Mostra ou fecha o documento aberto |
@@ -250,7 +252,7 @@ O áudio do microfone nunca sai do computador. O teste de ping é o único que f
 
 ```
 ~/.voice_assistant/
-├── settings.json     # Tema, modelo, nome, local e outras preferências
+├── settings.json     # Tema, modelo, nome, local, preferências lembradas e outras opções
 ├── input_history     # O que você digitou
 ├── notes.txt         # Notas e lembretes
 ├── knowledge.json    # Índice dos materiais de estudo
