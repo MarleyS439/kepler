@@ -106,6 +106,7 @@ A primeira resposta do modelo demora mais, porque ele está sendo carregado na R
 
 Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem tudo o que o terminal tem, com as cores do seu sistema, e aceita arquivos arrastados.
 
+- **Respostas formatadas:** na janela, o Kepler responde em Markdown quando isso ajuda a leitura: listas para passos, **negrito** no essencial, `código` para comandos e caminhos, tabelas para comparar opções e blocos de código com botão de copiar. O balão de voz mostra a mesma formatação, e a fala e as notificações leem só o texto. Por segurança, HTML e imagens nunca são carregados. No terminal, as respostas continuam em texto simples.
 - **Bandeja:** ao fechar a janela, ele continua na bandeja. Clique no ícone para abrir ou esconder e use o botão do meio para falar. O botão direito mostra as outras opções.
 - **Palavra de ativação:** ligue em Configurações → Voz, ou no menu da bandeja, e diga "Kepler" mesmo com a janela fechada. Um balão no canto da tela mostra o que ele ouviu e a resposta.
 - **KRunner:** aperte `Alt+Espaço` e digite `kp:` seguido do pedido, como `kp: timer de 10 minutos`. A resposta aparece em um balão no alto da tela, onde dá para continuar perguntando.

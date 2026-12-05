@@ -64,7 +64,26 @@ def safe_document(text: str) -> str:
     )
 
 
+_PLAIN_RULES = (
+    (re.compile(r"```.*?(?:```|\Z)", re.DOTALL), " [código] "),
+    # Títulos, citações, marcadores de lista e linhas de tabela
+    (re.compile(r"^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?)", re.MULTILINE), ""),
+    (re.compile(r"^[ \t]*\|?[ \t]*:?-{3,}.*$", re.MULTILINE), ""),
+    (re.compile(r"!?\[([^\]]*)\]\([^)]*\)"), r"\1"),
+    (re.compile(r"(\*\*|__|~~)(.+?)\1"), r"\2"),
+    (re.compile(r"(?<![\w*])\*(?![\s*])(.+?)(?<![\s*])\*(?![\w*])"), r"\1"),
+    (re.compile(r"[ \t]*\|[ \t]*"), " "),
+)
+
+
+def plain_text(text: str) -> str:
+    """A resposta sem a marcação do Markdown, numa linha só."""
+    for pattern, replacement in _PLAIN_RULES:
+        text = pattern.sub(replacement, text)
+    return " ".join(text.replace("`", "").split())
+
+
 def excerpt(text: str, limit: int = 220) -> str:
     """Começo da resposta em texto simples, para notificações."""
-    text = " ".join(re.sub(r"```.*?(?:```|\Z)", " [código] ", text, flags=re.DOTALL).replace("**", "").replace("`", "").split())
+    text = plain_text(text)
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"

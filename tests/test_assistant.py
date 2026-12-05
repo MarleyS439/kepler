@@ -268,5 +268,47 @@ class TestOptimizations(unittest.TestCase):
         self.assertIn("Bloqueio de Segurança", b.execute(action="visit", url="file:///etc/passwd"))
 
 
+class TestMarkdownReplies(unittest.TestCase):
+    """Respostas em Markdown na janela do KDE, e só nela."""
+
+    def setUp(self):
+        from unittest.mock import patch
+        from config import config
+        self.config = config
+        patcher = patch.object(config, "RICH_REPLIES", False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_prompt_asks_for_markdown_only_in_the_window(self):
+        plain = self.config.build_system_prompt(is_offline=False)
+        self.assertNotIn("Markdown", plain)
+        self.config.RICH_REPLIES = True
+        rich = self.config.build_system_prompt(is_offline=False)
+        self.assertIn("Markdown", rich)
+        self.assertTrue(rich.startswith(plain))
+        self.assertLess(len(rich), 2400)
+        self.assertEqual(rich, self.config.build_system_prompt(is_offline=False))
+
+    def test_gemini_keeps_bold_only_in_the_window(self):
+        from unittest.mock import MagicMock, patch
+        from skills.gemini.skill import GeminiSkill
+        response = MagicMock(status_code=200)
+        response.json.return_value = {"candidates": [{"content": {"parts": [{"text": "Use **isto**."}]}}]}
+        skill = GeminiSkill()
+        with patch("skills.gemini.skill.requests.post", return_value=response) as post:
+            self.assertTrue(skill._query_gemini_api("p", "chave").endswith("Use isto."))
+            self.assertIn("asteriscos", post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"])
+            self.config.RICH_REPLIES = True
+            self.assertTrue(skill._query_gemini_api("p", "chave").endswith("Use **isto**."))
+            self.assertIn("Markdown", post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"])
+
+    def test_notification_excerpt_has_no_markup(self):
+        sys.path.insert(0, str(SRC_DIR / "desktop"))
+        self.addCleanup(sys.path.pop, 0)
+        import markdown
+        text = "## Passos\n\n- **Rode** `ls`\n- veja o [manual](https://x.y)\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\nls\n```\n2*3*4"
+        self.assertEqual(markdown.excerpt(text), "Passos Rode ls veja o manual a b 1 2 [código] 2*3*4")
+
+
 if __name__ == "__main__":
     unittest.main()

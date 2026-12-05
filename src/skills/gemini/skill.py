@@ -162,7 +162,12 @@ class GeminiSkill(Skill):
             "Responda estritamente de forma direta, concisa, objetiva e factual. "
             "PROIBIDO usar introduções vazias, saudações repetitivas ou rodeios. "
             "Vá direto ao ponto central na primeira frase. "
-            "Não utilize formatação com asteriscos duplos (**)."
+            + (
+                # A janela do KDE mostra Markdown; o terminal e a voz ficam melhores sem marcação
+                "Pode usar Markdown simples (listas, **negrito** e `código`), sem HTML nem imagens."
+                if config.RICH_REPLIES else
+                "Não utilize formatação com asteriscos duplos (**)."
+            )
         )
         if style == "direto":
             system_instruction += " Mantenha a resposta em no máximo 2 ou 3 frases claras e objetivas."
@@ -192,8 +197,8 @@ class GeminiSkill(Skill):
                     if candidates:
                         raw_text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
                         if raw_text:
-                            # Remove marcadores ** de negrito
-                            cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", raw_text).replace("**", "")
+                            # Remove marcadores ** de negrito, menos na janela, que mostra Markdown
+                            cleaned = raw_text if config.RICH_REPLIES else re.sub(r"\*\*([^*]+)\*\*", r"\1", raw_text).replace("**", "")
                             return f"✨ Gemini ({model_name}):\n{cleaned}"
                 elif resp.status_code in (400, 403):
                     # Erro de chave inválida

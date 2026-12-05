@@ -103,6 +103,8 @@ class Bridge:
     def start(self) -> None:
         """Passa a receber mensagens e envia o estado inicial."""
         events.attach(self.emit)
+        # A janela mostra Markdown: o modelo passa a formatar as respostas
+        config.RICH_REPLIES = True
         console.file = _Blocks()
         console.width = _BLOCK_COLUMNS
         self.send_state()
