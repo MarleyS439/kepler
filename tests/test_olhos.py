@@ -284,6 +284,30 @@ class RequestsTest(unittest.TestCase):
         self.assertEqual([w.lower() for w in words], ["ligue", "desligue", "ativar", "feche"])
         self.assertIsNone(re.fullmatch(command.pattern, "ligue a luz", re.IGNORECASE))
 
+    def test_eyes_command_runs_with_the_real_activity_indicator(self):
+        """/eyes on mostrava o indicador chamando 'activity' como função e derrubava o assistente."""
+        from skills.eyes import skill
+        from ui import commands
+
+        notices = []
+        with patch.object(skill, "start", return_value="Olhos ligados."), patch.object(skill, "stop", return_value="Olhos desligados."), \
+                patch.object(commands, "notice", lambda text, *args: notices.append(text)):
+            self.assertTrue(commands.handle_command("/eyes on"))
+            self.assertTrue(commands.handle_command("desligue os olhos"))
+        self.assertEqual(notices, ["Olhos ligados.", "Olhos desligados."])
+
+    def test_a_broken_command_does_not_close_kepler(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("kepler_main", SRC_DIR.parent / "main.py")
+        main = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(main)
+        notices = []
+        with patch("ui.commands.handle_command", side_effect=TypeError("quebrou")), \
+                patch("ui.render.notice", lambda text, *args: notices.append(text)), patch("sys.stderr"):
+            self.assertTrue(main._run_command("/eyes on"))
+        self.assertIn("quebrou", notices[0])
+
 class WorkerFilesTest(unittest.TestCase):
     def test_snapshots_are_private_and_atomic(self):
         from PIL import Image

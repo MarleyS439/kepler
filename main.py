@@ -114,11 +114,27 @@ def warm_audio() -> None:
     threading.Thread(target=_run, daemon=True).start()
 
 
+def _run_command(text: str) -> bool:
+    """Executa um comando interno. Um erro nele vira aviso, sem derrubar o assistente nem a janela."""
+    import traceback
+
+    from ui.commands import handle_command
+    from ui.render import notice
+
+    try:
+        return handle_command(text)
+    except Exception as exc:
+
+        traceback.print_exc(file=sys.stderr)
+        notice(f"O comando falhou ({exc.__class__.__name__}: {exc}). O Kepler continua funcionando.", "error", "✗")
+        return True
+
+
 def conversation_loop() -> None:
     """Lê mensagens e responde até o usuário encerrar."""
     from actions.interaction import Interaction
     from ui import events, prompt
-    from ui.commands import handle_command, is_exit
+    from ui.commands import is_exit
 
     while True:
         try:
@@ -130,7 +146,7 @@ def conversation_loop() -> None:
                     if not events.active():
                         Interaction.talk("Até logo!")
                     return
-                if not handle_command(text):
+                if not _run_command(text):
                     Interaction.ask(text)
         except KeyboardInterrupt:
             # Com a barra, Ctrl+C só chega aqui para cancelar o pedido atual; sair é com a linha vazia

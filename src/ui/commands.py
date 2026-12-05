@@ -85,8 +85,12 @@ def _eyes(arg: str) -> None:
         if word.startswith(("desativ", "deslig", "fech")) or word in ("off", "nao", "0"):
             notice(eyes_skill.stop())
         elif word.startswith(("ativ", "lig", "abr")) or word in ("on", "sim", "1"):
-            activity("Abrindo os olhos")
-            notice(eyes_skill.start())
+            activity.start("Abrindo os olhos")
+            try:
+                answer = eyes_skill.start()
+            finally:
+                activity.stop()
+            notice(answer)
         elif not word or word == "status":
             state = eyes.summary()
             if not state["on"]:
