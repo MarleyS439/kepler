@@ -26,6 +26,7 @@ from prompt_toolkit.document import Document
 
 from config import config
 from core import feedback, llm, settings
+from memory import conversations
 from memory.active_context import active_context
 from memory.memory import get_history_token_estimate
 from skills import policy
@@ -170,6 +171,8 @@ class Bridge:
             feedback=self._feedback(),
             reasons=[{"name": name, "text": text} for name, text in feedback.REASONS.items()],
             examples=[{"text": text, "kind": kind} for text, kind in SUGGESTIONS],
+            conversations=conversations.listing(),
+            conversations_enabled=conversations.enabled(),
         )
 
     @staticmethod

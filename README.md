@@ -112,6 +112,7 @@ Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem t
 - **Palavra de ativação:** ligue em Configurações → Voz, ou no menu da bandeja, e diga "Kepler" mesmo com a janela fechada. Um balão no canto da tela mostra o que ele ouviu e a resposta.
 - **KRunner:** aperte `Alt+Espaço` e digite `kp:` seguido do pedido, como `kp: timer de 10 minutos`. A resposta aparece em um balão no alto da tela, onde dá para continuar perguntando.
 - **Habilidades:** mostra o que cada uma pode fazer e deixa escolher entre *livre*, *perguntar* e *desligada*, para a habilidade inteira ou para cada ação.
+- **Conversas guardadas:** a página com o relógio lista as conversas anteriores, com busca pelas perguntas. Clique numa delas para continuar de onde parou.
 - **Continuar, refazer e resumir:** abaixo da última resposta há botões para pedir o resto de uma resposta que parou antes do fim, para responder de novo a mesma pergunta e para resumir uma resposta longa.
 - **Avaliar as respostas:** use os botões abaixo de cada resposta, ou no balão, para dizer se ela funcionou. A página **Funcionamento** mostra as falhas e exporta um relatório.
 - **Excluir a conversa:** o botão com a lixeira, no alto da janela.
@@ -184,6 +185,7 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | `/nome [novo nome]` | Troca o nome do assistente ✱ |
 | `/copiar` | Copia a última resposta |
 | `/refazer` | Responde de novo a última pergunta, sem usar a resposta guardada |
+| `/conversas [buscar termo\|abrir N\|apagar N\|on\|off]` | Lista, busca, reabre e apaga as conversas guardadas |
 | `/salvar [arquivo]` | Salva a conversa em Markdown |
 | `/doc [limpar]` | Mostra ou fecha o documento aberto |
 | `/compact` | Resume a conversa com o modelo, para liberar contexto |
@@ -241,6 +243,7 @@ O áudio do microfone nunca sai do computador. O teste de ping é o único que f
 - **Arquivos:** chaves e `.env` são bloqueados. Outros arquivos ocultos pedem autorização.
 - **Páginas:** passam por um proxy local que recusa endereços da rede interna. Links que você não escreveu e que não vieram de uma busca pedem autorização.
 - **Registro:** as ações sensíveis ficam em `~/.voice_assistant/audit.log`. Veja também a [política de segurança](SECURITY.md).
+- **Conversas guardadas:** as perguntas e respostas ficam em `~/.voice_assistant/historico`, legíveis só pelo seu usuário, para você reabrir depois. O que páginas, arquivos e outras habilidades devolveram não é guardado. Ficam as 200 conversas mais recentes; `/conversas apagar` ou **Excluir** apagam uma conversa, e `/conversas off` deixa de guardar.
 - **Funcionamento:** cada pedido gera uma linha com as habilidades usadas, o tempo e as falhas, sem o texto da conversa. O pedido só é guardado quando você avalia a resposta; se a avaliação for ruim, vão junto a resposta e o que as habilidades devolveram. Nada é enviado, e `/avaliacoes off` desliga o registro.
 
 **Onde ficam seus dados:**
@@ -252,6 +255,7 @@ O áudio do microfone nunca sai do computador. O teste de ping é o único que f
 ├── notes.txt         # Notas e lembretes
 ├── knowledge.json    # Índice dos materiais de estudo
 ├── conversas/        # Conversas salvas com /salvar
+├── historico/        # Conversas guardadas para reabrir (só perguntas e respostas)
 ├── screenshots/      # Capturas de tela
 ├── scratch/          # Arquivos temporários
 ├── avaliacoes/       # Registro de funcionamento, avaliações e relatórios

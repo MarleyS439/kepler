@@ -14,6 +14,7 @@ from audio.tts import WAVE_STEP, SpeechSession
 from config import config
 from core.agent import AgentOutput, Reply, agent, is_unsure
 from core import feedback, llm
+from memory import conversations
 from ui import prompt
 from ui.render import (
     StreamRenderer, activity, assistant_header, bars, clear_line, footer, notice, status_line, tool_line, user_line,
@@ -201,6 +202,8 @@ class Interaction:
         try:
             reply = agent.run(text, output)
             ref = feedback.record(text, reply, by_voice, unsure=is_unsure(reply.text))
+            if not reply.error:
+                conversations.record(text, reply.text)
             output.finish(reply, ref)
             return reply.text
         except KeyboardInterrupt:

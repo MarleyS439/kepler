@@ -17,7 +17,7 @@ Kirigami.ApplicationWindow {
         }
         current = name;
         pageStack.clear();
-        pageStack.push(Qt.resolvedUrl({ chat: "ChatPage.qml", skills: "SkillsPage.qml", feedback: "FeedbackPage.qml", settings: "SettingsPage.qml" }[name]));
+        pageStack.push(Qt.resolvedUrl({ chat: "ChatPage.qml", conversations: "ConversationsPage.qml", skills: "SkillsPage.qml", feedback: "FeedbackPage.qml", settings: "SettingsPage.qml" }[name]));
     }
 
     title: backend.state.name
@@ -43,6 +43,12 @@ Kirigami.ApplicationWindow {
                 icon.name: "dialog-messages"
                 checked: root.current === "chat"
                 onTriggered: root.openPage("chat")
+            },
+            Kirigami.Action {
+                text: "Conversas guardadas"
+                icon.name: "view-history"
+                checked: root.current === "conversations"
+                onTriggered: root.openPage("conversations")
             },
             Kirigami.Action {
                 text: "Habilidades"

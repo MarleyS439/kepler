@@ -19,6 +19,7 @@ from actions.intent_router import normalize_input
 from config import config
 from config.paths import BASE_DIR
 from core import feedback, llm, settings
+from memory import conversations
 from memory.active_context import active_context
 from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, compact_history, get_history_token_estimate, reset_history
@@ -408,8 +409,68 @@ def _redo(_: str) -> None:
     question = str(HISTORY[starts[-1]].get("content") or "")
     del HISTORY[starts[-1]:]
     fast_cache.forget(question)
+    conversations.drop_last()
     user_line(question)
     Interaction.ask(question)
+
+
+def _conversations(arg: str) -> None:
+    """Lista, busca, abre e apaga as conversas guardadas; on e off ligam e desligam o histórico."""
+    action, _, rest = arg.strip().partition(" ")
+    action, rest = normalize_input(action), rest.strip()
+    if action in ("on", "off"):
+        conversations.set_enabled(action == "on")
+        notice("As conversas serão guardadas." if action == "on" else "As conversas não serão mais guardadas. As que já estão continuam até você apagar.")
+        return
+    if action in ("abrir", "apagar"):
+        found = _find_conversation(rest)
+        if not found:
+            notice(f"Não achei a conversa \"{rest}\". Use /conversas para ver a lista.", "warn", "·")
+        elif action == "apagar":
+            conversations.delete(found)
+            notice("Conversa apagada.")
+        else:
+            _open_conversation(found)
+        return
+    query = rest if action == "buscar" else arg.strip()
+    items = conversations.listing(query, limit=15)
+    if not items:
+        notice("Nenhuma conversa encontrada." if query else "Ainda não há conversas guardadas.", "dim2", "·")
+        return
+    table = Table(box=None, padding=(0, 2), show_header=False)
+    for number, item in enumerate(items, 1):
+        when = item["updated"].replace("T", " ")[:16]
+        table.add_row(str(number), when, item["title"], ("1 pergunta" if item["questions"] == 1 else f"{item['questions']} perguntas") + (" · atual" if item["current"] else ""))
+    console.print(table)
+    console.print(Text("  /conversas abrir N continua uma delas; /conversas apagar N apaga.", "dim2"))
+
+
+def _find_conversation(reference: str) -> Optional[str]:
+    """Uma conversa pelo número na lista ou pelo identificador."""
+    items = conversations.listing(limit=conversations.MAX_CONVERSATIONS)
+    if reference.isdigit() and 1 <= int(reference) <= len(items):
+        return items[int(reference) - 1]["id"]
+    return next((item["id"] for item in items if item["id"] == reference), None)
+
+
+def _open_conversation(conversation: str) -> None:
+    """Põe a conversa no lugar da atual e mostra as perguntas e respostas dela."""
+    try:
+        data = conversations.open_conversation(conversation, HISTORY)
+    except (OSError, ValueError) as exc:
+        notice(str(exc), "error", "✗")
+        return
+    fast_cache.clear()
+    events.emit("clear")
+    turns = data.get("turns", [])
+    for question, answer in zip(turns[::2], turns[1::2]):
+        render.user_line(question["content"])
+        render.assistant_header("guardada")
+        writer = render.StreamRenderer()
+        writer.feed(answer["content"])
+        writer.close()
+        render.footer([])
+    notice(f"Conversa de {data.get('started', '')[:10]} aberta. As próximas perguntas continuam nela.")
 
 
 def _export(arg: str) -> None:
@@ -452,6 +513,7 @@ def _reset(_: str) -> None:
 
     reset_history()
     fast_cache.clear()
+    conversations.new_conversation()
     _saved_copies.clear()
     prompt.new_conversation()
     events.emit("clear")
@@ -467,6 +529,7 @@ def _delete(arg: str) -> None:
     ):
         notice("A conversa foi mantida.", "dim2", "·")
         return
+    conversations.delete_current()
     reset_history()
     fast_cache.clear()
     active_context.clear()
@@ -610,6 +673,10 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/nome", "/name"), "ver ou trocar o nome do assistente", _name, "Aparência e modelo", "[nome]",
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar|que) (?:o )?(?:seu nome|nome do assistente) para (.+)"),
     Command(("/copiar", "/copy"), "copiar a última resposta", _copy, "Conversa", phrases=("copie a resposta", "copia a resposta", "copiar a resposta")),
+    Command(("/conversas", "/historico", "/histórico"), "abrir, buscar ou apagar conversas guardadas", _conversations, "Conversa",
+            "[buscar termo|abrir N|apagar N|on|off]",
+            lambda: (("buscar", "procurar nas conversas"), ("abrir", "continuar uma conversa"), ("apagar", "apagar uma conversa"),
+                     ("on", "guardar as conversas"), ("off", "não guardar mais")), phrases=("minhas conversas", "historico de conversas")),
     Command(("/refazer", "/redo"), "responder de novo a última pergunta", _redo, "Conversa",
             phrases=("refaca a resposta", "responda de novo", "refazer a resposta")),
     Command(("/salvar", "/export"), "salvar a conversa em Markdown", _export, "Conversa", "[arquivo]"),
