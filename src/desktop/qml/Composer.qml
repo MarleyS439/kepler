@@ -16,6 +16,9 @@ QQC2.Pane {
     property int request: 0
     property var sentMessages: []
     property int recalled: -1
+    // Mensagem da fila em edição; -1 quando nenhuma
+    property int editing: -1
+    onEditingChanged: backend.pauseQueue(editing >= 0)
 
     function suggest(text: string): void {
         input.text = text;
@@ -77,6 +80,10 @@ QQC2.Pane {
             composer.sentMessages = [];
             composer.recalled = -1;
         }
+        function onQueueChanged(): void {
+            if (composer.editing >= 0 && !backend.queue.some(item => item.id === composer.editing))
+                composer.editing = -1;
+        }
     }
 
     padding: Kirigami.Units.largeSpacing
@@ -107,7 +114,7 @@ QQC2.Pane {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: composer.active && !popup.visible
+        enabled: composer.active && !popup.visible && composer.editing < 0
         onActivated: backend.stop()
     }
 
@@ -164,6 +171,131 @@ QQC2.Pane {
             }
         }
 
+        // Mensagens enviadas durante uma resposta, à espera da vez
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: backend.queue.length > 0
+            spacing: 0
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Kirigami.Icon {
+                    source: "view-list-symbolic"
+                    implicitWidth: Kirigami.Units.iconSizes.small
+                    implicitHeight: implicitWidth
+                    color: Kirigami.Theme.disabledTextColor
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: (backend.queue.length === 1 ? "1 mensagem na fila" : `${backend.queue.length} mensagens na fila`) + " · enviadas quando a resposta terminar"
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.disabledTextColor
+                }
+                QQC2.ToolButton {
+                    visible: backend.queue.length > 1
+                    text: "Limpar a fila"
+                    font: Kirigami.Theme.smallFont
+                    onClicked: {
+                        composer.editing = -1;
+                        backend.clearQueue();
+                    }
+                }
+            }
+
+            Repeater {
+                model: backend.queue
+
+                delegate: RowLayout {
+                    id: queued
+
+                    required property var modelData
+                    required property int index
+                    readonly property bool editing: composer.editing === modelData.id
+
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    function save(): void {
+                        backend.editQueued(modelData.id, editor.text);
+                        composer.editing = -1;
+                        input.forceActiveFocus();
+                    }
+
+                    function discard(): void {
+                        composer.editing = -1;
+                        input.forceActiveFocus();
+                    }
+
+                    QQC2.Label {
+                        Layout.alignment: queued.editing ? Qt.AlignVCenter : Qt.AlignTop
+                        Layout.preferredWidth: Kirigami.Units.gridUnit
+                        horizontalAlignment: Text.AlignRight
+                        text: `${queued.index + 1}.`
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.disabledTextColor
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        visible: !queued.editing
+                        text: queued.modelData.text
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+
+                        TapHandler {
+                            onDoubleTapped: composer.editing = queued.modelData.id
+                        }
+                    }
+                    QQC2.TextField {
+                        id: editor
+
+                        Layout.fillWidth: true
+                        visible: queued.editing
+                        onVisibleChanged: {
+                            if (visible) {
+                                text = queued.modelData.text;
+                                selectAll();
+                                forceActiveFocus();
+                            }
+                        }
+                        Keys.onReturnPressed: queued.save()
+                        Keys.onEnterPressed: queued.save()
+                        Keys.onEscapePressed: queued.discard()
+                    }
+                    QQC2.ToolButton {
+                        Layout.alignment: Qt.AlignTop
+                        icon.name: queued.editing ? "dialog-ok-apply" : "document-edit"
+                        text: queued.editing ? "Salvar (Enter)" : "Editar"
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: text
+                        onClicked: queued.editing ? queued.save() : composer.editing = queued.modelData.id
+                    }
+                    QQC2.ToolButton {
+                        Layout.alignment: Qt.AlignTop
+                        icon.name: queued.editing ? "edit-undo" : "edit-delete-remove"
+                        text: queued.editing ? "Desfazer a edição (Esc)" : "Tirar da fila"
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: text
+                        onClicked: {
+                            if (queued.editing) {
+                                queued.discard();
+                            } else {
+                                backend.unqueue(queued.modelData.id);
+                                input.forceActiveFocus();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         RowLayout {
             spacing: Kirigami.Units.smallSpacing
 
@@ -186,7 +318,7 @@ QQC2.Pane {
                 QQC2.TextArea {
                     id: input
 
-                    placeholderText: "Escreva uma mensagem, ou / para os comandos"
+                    placeholderText: backend.busy ? "Escreva a próxima: ela entra na fila" : "Escreva uma mensagem, ou / para os comandos"
                     wrapMode: TextEdit.Wrap
                     textFormat: TextEdit.PlainText
                     focus: true
@@ -302,7 +434,7 @@ QQC2.Pane {
             QQC2.Button {
                 Layout.alignment: Qt.AlignBottom
                 icon.name: "document-send"
-                text: "Enviar"
+                text: backend.busy || backend.queue.length > 0 ? "Pôr na fila" : "Enviar"
                 highlighted: true
                 enabled: input.text.trim().length > 0
                 onClicked: composer.submit()

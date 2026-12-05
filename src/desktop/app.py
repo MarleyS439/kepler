@@ -42,6 +42,8 @@ FLUSH_MS = 70
 # Tempo escondida até a interface sair da memória
 RELEASE_MS = 90_000
 BALLOON_MS = 9_000
+# Sem resposta do assistente a uma mensagem enviada, a fila volta a andar
+DISPATCH_MS = 4_000
 EXIT_MS = 7_000
 
 
@@ -221,6 +223,7 @@ class Backend(QObject):
     balloonChanged = Signal()
     optionsChanged = Signal()
     draftChanged = Signal()
+    queueChanged = Signal()
     completions = Signal(int, list)
     toast = Signal(str)
     openPage = Signal(str)
@@ -255,6 +258,15 @@ class Backend(QObject):
         # Última resposta que pode ser avaliada, e a avaliação dela
         self._ref = self._rating = ""
         self._exiting = False
+        # Mensagens digitadas durante uma resposta, à espera da vez: {"id", "text"}
+        self._queue: List[Dict[str, Any]] = []
+        self._queue_id = 0
+        # Uma mensagem foi enviada e o assistente ainda não avisou que começou
+        self._dispatching = False
+        # Uma mensagem da fila está sendo editada: nada sai até terminar
+        self._queue_paused = False
+        self._dispatch_timer = QTimer(self, singleShot=True, interval=DISPATCH_MS)
+        self._dispatch_timer.timeout.connect(self._dispatch_expired)
         # Definido pela aplicação: a janela está à vista e em uso
         self.window_active = False
         self._balloon_timer = QTimer(self, singleShot=True, interval=BALLOON_MS)
@@ -318,6 +330,10 @@ class Backend(QObject):
     def typed(self) -> bool:
         return self._typed
 
+    @Property(list, notify=queueChanged)
+    def queue(self) -> List[Dict[str, Any]]:
+        return list(self._queue)
+
     @Property(str, notify=draftChanged)
     def draft(self) -> str:
         return self._draft
@@ -368,10 +384,63 @@ class Backend(QObject):
 
     @Slot(str)
     def send(self, text: str) -> None:
-        """Envia uma mensagem ou um comando para a conversa."""
-        if text.strip():
-            self._by_voice = self._typed = False
-            self.engine.send("message", text=text.strip())
+        """Envia uma mensagem ou um comando para a conversa; com uma resposta em andamento, ela entra na fila."""
+        text = text.strip()
+        if not text:
+            return
+        if self._busy or self._dispatching or self._queue:
+            self._queue_id += 1
+            self._queue.append({"id": self._queue_id, "text": text})
+            self.queueChanged.emit()
+            return
+        self._dispatch(text)
+
+    @Slot(int)
+    def unqueue(self, item: int) -> None:
+        """Tira uma mensagem da fila."""
+        self._queue = [entry for entry in self._queue if entry["id"] != item]
+        self.queueChanged.emit()
+
+    @Slot(int, str)
+    def editQueued(self, item: int, text: str) -> None:
+        """Troca o texto de uma mensagem da fila, sem mudar a posição; vazio, ela sai da fila."""
+        if not text.strip():
+            self.unqueue(item)
+            return
+        for entry in self._queue:
+            if entry["id"] == item:
+                entry["text"] = text.strip()
+        self.queueChanged.emit()
+
+    @Slot(bool)
+    def pauseQueue(self, paused: bool) -> None:
+        """Segura a fila enquanto uma mensagem dela é editada, para não sair com o texto antigo."""
+        self._queue_paused = paused
+        if not paused:
+            self._next_in_queue()
+
+    @Slot()
+    def clearQueue(self) -> None:
+        if self._queue:
+            self._queue.clear()
+            self.queueChanged.emit()
+
+    def _dispatch(self, text: str) -> None:
+        self._by_voice = self._typed = False
+        self._dispatching = True
+        self._dispatch_timer.start()
+        self.engine.send("message", text=text)
+
+    def _dispatch_expired(self) -> None:
+        """A mensagem não gerou um pedido (vazia depois de limpa, por exemplo): segue a fila."""
+        self._dispatching = False
+        if not self._busy:
+            self._next_in_queue()
+
+    def _next_in_queue(self) -> None:
+        if self._queue and not self._busy and not self._dispatching and not self._queue_paused:
+            self._dispatch(self._queue.pop(0)["text"])
+            self.queueChanged.emit()
 
     @Slot(str)
     def askInBalloon(self, text: str) -> None:
@@ -404,12 +473,14 @@ class Backend(QObject):
 
     @Slot()
     def newConversation(self) -> None:
+        self.clearQueue()
         self.cancel()
         self.command("/limpar")
 
     @Slot()
     def deleteConversation(self) -> None:
         """Exclui a conversa; quem chama já pediu a confirmação."""
+        self.clearQueue()
         self.cancel()
         self.command("/excluir sim")
 
@@ -619,9 +690,13 @@ class Backend(QObject):
         self.busyChanged.emit()
         if value:
             self._started = time.monotonic()
+            self._dispatching = False
+            self._dispatch_timer.stop()
             return
         self._conversation.end_reply()
         self._requested_listen = False
+        # A próxima da fila só sai quando o assistente termina de verdade, voz incluída
+        QTimer.singleShot(0, self._next_in_queue)
         if quiet:
             return
         if self._balloon:
@@ -658,7 +733,8 @@ class Backend(QObject):
         if self._exiting:
             self.exited.emit()
             return
-        self._busy, self._ask = False, {}
+        self._busy, self._ask, self._dispatching = False, {}, False
+        self.clearQueue()
         self._activity = {"kind": "", "label": "", "reason": "", "speaking": False}
         for changed in (self.busyChanged, self.askChanged, self.activityChanged):
             changed.emit()
