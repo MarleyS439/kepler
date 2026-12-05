@@ -93,7 +93,7 @@
     cRowLangLabel: "Idioma",
     cRowLangVal: "O Kepler ouve, escreve e fala em português do Brasil.",
     cRowLicLabel: "Licença",
-    cRowLicVal: "Proprietária: livre para instalar, usar, estudar e modificar para uso pessoal e não comercial. Vender, redistribuir ou usar em empresas depende de autorização por escrito. A pasta <code>piper-worker/</code> é GPL-3.0-or-later.",
+    cRowLicVal: "Proprietária: livre para instalar, usar e estudar para uso pessoal e não comercial. Modificar, redistribuir, vender ou usar em empresas depende de autorização por escrito. A pasta <code>piper-worker/</code> é GPL-3.0-or-later.",
     instEyebrow: "Instalação",
     instTitle: "Um comando, e ele mostra o que vai fazer",
     instSub: "O instalador lista o que falta, pede confirmação, usa um Python próprio e cria os comandos kepler e kp e um item no menu. Para atualizar, execute de novo.",

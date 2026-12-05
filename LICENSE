@@ -23,9 +23,10 @@ significa aceitar esta licença.
    a) instalar e usar o Software em seus próprios computadores, para fins pessoais
       e não comerciais;
    b) ler o código-fonte para estudo e para avaliar a segurança do Software;
-   c) modificar o Software para o seu próprio uso pessoal ou para propor
-      contribuições ao repositório oficial;
-   d) fazer cópias de segurança.
+   c) fazer cópias de segurança;
+   d) preparar, numa cópia (fork) no GitHub, alterações destinadas exclusivamente a
+      serem propostas ao repositório oficial como contribuição, sem usá-las nem
+      distribuí-las de outra forma.
 
 3. O QUE NÃO É PERMITIDO SEM AUTORIZAÇÃO PRÉVIA E POR ESCRITO DO TITULAR
 
@@ -33,17 +34,24 @@ significa aceitar esta licença.
    b) vender, alugar, sublicenciar, distribuir ou publicar o Software, no todo ou em
       parte, modificado ou não;
    c) oferecer o Software a terceiros como serviço;
-   d) incorporar o código do Software em outros produtos;
-   e) remover ou alterar avisos de autoria e de licença.
+   d) modificar o Software, criar obras derivadas ou usar versões alteradas, salvo
+      o previsto no item 2 d;
+   e) copiar ou reaproveitar o código-fonte, ou trechos dele, em outros projetos ou
+      produtos;
+   f) remover ou alterar avisos de autoria e de licença.
 
    O armazenamento e a cópia (fork) feitos dentro do GitHub, na medida permitida pelos
    Termos de Serviço do GitHub, não são violação desta licença, e não concedem outros
-   direitos além dos previstos aqui.
+   direitos além dos previstos aqui. Nada nesta licença limita o que a lei permite
+   sem autorização do Titular, como as exceções do art. 6º da Lei nº 9.609/1998.
 
 4. COMPONENTES DE TERCEIROS
 
    Esta licença não se aplica aos Componentes de Terceiros nem restringe os direitos
-   que as licenças deles dão a você. Veja LICENCAS-DE-TERCEIROS.md.
+   que as licenças deles dão a você. Em especial, nada nesta licença impede
+   substituir ou modificar as bibliotecas LGPL usadas pelo Software, como o Qt e o
+   PySide6, nem a engenharia reversa necessária para depurar essas modificações, como
+   a LGPL permite. Veja LICENCAS-DE-TERCEIROS.md.
 
 5. CONTRIBUIÇÕES
 

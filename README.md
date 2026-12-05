@@ -509,6 +509,6 @@ Para criar uma habilidade, herde de `skills/base.py`, registre em `skills/regist
 
 Software proprietário, © 2026 MarleyS439. Todos os direitos reservados.
 
-Você pode instalar, usar, estudar e modificar para uso pessoal e não comercial. Vender, redistribuir, usar em empresas ou incorporar em outros produtos depende de autorização por escrito. Os termos completos estão em [LICENSE](LICENSE).
+Você pode instalar, usar e estudar o código para uso pessoal e não comercial. Modificar, redistribuir, vender, usar em empresas ou reaproveitar o código em outros produtos depende de autorização por escrito; a exceção são alterações feitas só para propor contribuições ao repositório oficial. Os termos completos estão em [LICENSE](LICENSE).
 
 A pasta `piper-worker/` é uma exceção: está sob a GPL-3.0-or-later. Bibliotecas, modelos e vozes têm as próprias licenças, listadas em [LICENCAS-DE-TERCEIROS.md](LICENCAS-DE-TERCEIROS.md). O modelo de IA padrão, por exemplo, não permite uso comercial.
