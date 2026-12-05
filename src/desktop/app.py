@@ -15,6 +15,8 @@ import shutil
 import signal
 import sys
 import time
+import unicodedata
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
@@ -31,7 +33,8 @@ except ImportError as error:
     sys.exit(f"Falta o PySide6 no Python do sistema ({error}). Execute o install.sh de novo para instalar a versão de janela.")
 
 import krunner
-from markdown import excerpt, safe_document, safe_markdown, split_segments
+from markdown import excerpt, highlight_code, safe_document, safe_markdown, split_tail
+from richtext import markdown_html
 
 ROOT = Path(__file__).resolve().parents[2]
 QML = Path(__file__).resolve().parent / "qml"
@@ -49,25 +52,39 @@ EXIT_MS = 7_000
 
 
 class Conversation(QAbstractListModel):
-    """Linhas da conversa: mensagens, trechos de resposta, ferramentas e avisos."""
+    """
+    Linhas da conversa: mensagens, trechos de resposta, ferramentas, avisos e o dia em que cada conversa aconteceu.
 
-    KIND, TEXT, DETAIL, STYLE, REF, RATING, ICON, TIME = range(Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 9)
+    Ferramentas usadas em sequência viram uma linha só ("items" traz cada uma), e uma resposta interrompida por
+    ferramentas continua sob o mesmo cabeçalho.
+    """
+
+    KIND, TEXT, DETAIL, STYLE, REF, RATING, ICON, TIME, DATE, ITEMS = range(Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 11)
+    _KEYS = {KIND: "kind", TEXT: "text", DETAIL: "detail", STYLE: "style", REF: "ref", RATING: "rating", ICON: "icon", TIME: "time",
+             DATE: "date", ITEMS: "items"}
     countChanged = Signal()
+    repliesChanged = Signal()
     flushed = Signal()
 
     def __init__(self, parent: QObject) -> None:
         super().__init__(parent)
-        self._rows: List[Dict[str, str]] = []
+        self._rows: List[Dict[str, Any]] = []
         self._raw = ""
         # Primeira linha da resposta em andamento; -1 quando não há
         self._start = -1
+        # Da resposta em andamento, o que já não muda: quantos trechos e até onde no texto
+        self._frozen = self._offset = 0
         self._dirty = False
+        self._day = ""
+        self._replies = 0
         self._timer = QTimer(self, singleShot=True, interval=FLUSH_MS)
         self._timer.timeout.connect(self.flush)
 
     def roleNames(self) -> Dict[int, QByteArray]:
-        return {self.KIND: QByteArray(b"kind"), self.TEXT: QByteArray(b"body"), self.DETAIL: QByteArray(b"detail"), self.STYLE: QByteArray(b"tone"),
-                self.REF: QByteArray(b"ref"), self.RATING: QByteArray(b"rating"), self.ICON: QByteArray(b"icon"), self.TIME: QByteArray(b"time")}
+        names = {role: key for role, key in self._KEYS.items()}
+        names[self.TEXT] = "body"
+        names[self.STYLE] = "tone"
+        return {role: QByteArray(name.encode()) for role, name in names.items()}
 
     def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
         return 0 if parent.isValid() else len(self._rows)
@@ -75,21 +92,30 @@ class Conversation(QAbstractListModel):
     def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if not index.isValid():
             return None
-        keys = {self.KIND: "kind", self.TEXT: "text", self.DETAIL: "detail", self.STYLE: "style", self.REF: "ref", self.RATING: "rating",
-                self.ICON: "icon", self.TIME: "time"}
-        return self._rows[index.row()].get(keys.get(role, "text"), "")
+        return self._rows[index.row()].get(self._KEYS.get(role, "text"), "")
 
     @Property(int, notify=countChanged)
     def count(self) -> int:
         return len(self._rows)
+
+    @Property(int, notify=repliesChanged)
+    def replies(self) -> int:
+        """Respostas concluídas desde que a conversa começou; a janela conta as que chegaram fora da vista."""
+        return self._replies
 
     @property
     def reply(self) -> str:
         """Texto da resposta em andamento ou da última."""
         return self._raw
 
-    def add(self, kind: str, text: str, detail: str = "", style: str = "", ref: str = "", icon: str = "") -> None:
-        """Acrescenta uma linha no fim."""
+    def add(self, kind: str, text: str, detail: str = "", style: str = "", ref: str = "", icon: str = "",
+            when: Optional[datetime] = None, items: Optional[List[Dict[str, str]]] = None) -> None:
+        """Acrescenta uma linha no fim; uma pergunta ou resposta de outro dia ganha antes a linha com a data."""
+        when = when or datetime.now()
+        day = when.strftime("%Y-%m-%d")
+        if kind in ("user", "header") and day != self._day:
+            self._day = day
+            self.add("day", day, when=when)
         if len(self._rows) >= MAX_ROWS and self._start < 0:
             cut = MAX_ROWS // 5
             self.beginRemoveRows(QModelIndex(), 0, cut - 1)
@@ -97,9 +123,12 @@ class Conversation(QAbstractListModel):
             self.endRemoveRows()
         self.beginInsertRows(QModelIndex(), len(self._rows), len(self._rows))
         self._rows.append({"kind": kind, "text": text, "detail": detail, "style": style, "ref": ref, "rating": "", "icon": icon,
-                           "time": time.strftime("%H:%M")})
+                           "time": when.strftime("%H:%M"), "date": day, "items": items or []})
         self.endInsertRows()
         self.countChanged.emit()
+        if kind == "footer":
+            self._replies += 1
+            self.repliesChanged.emit()
 
     def add_block(self, text: str) -> None:
         """Saída de um comando; as consecutivas formam um bloco só."""
@@ -110,6 +139,19 @@ class Conversation(QAbstractListModel):
         else:
             self.add("block", text)
 
+    def add_tool(self, title: str, detail: str, ok: bool, icon: str = "") -> None:
+        """Ferramenta usada; as seguidas formam um grupo, que a janela mostra recolhido."""
+        item = {"title": title, "detail": detail, "tone": "ok" if ok else "error", "icon": icon}
+        last = self._rows[-1] if self._rows else None
+        if not last or last["kind"] != "tool":
+            self.add("tool", title, detail, item["tone"], icon=icon, items=[item])
+            return
+        items = [*last["items"], item]
+        failed = sum(1 for one in items if one["tone"] != "ok")
+        self._rows[-1] = {**last, "items": items, "style": "error" if failed else "ok",
+                          "text": f"{len(items)} ferramentas" + (f", {failed} com erro" if failed else "")}
+        self.dataChanged.emit(self.index(len(self._rows) - 1), self.index(len(self._rows) - 1))
+
     def set_rating(self, ref: str, verdict: str) -> None:
         """Mostra como uma resposta foi avaliada."""
         for row, item in enumerate(self._rows):
@@ -117,11 +159,13 @@ class Conversation(QAbstractListModel):
                 item["rating"] = verdict
                 self.dataChanged.emit(self.index(row), self.index(row))
 
-    def begin_reply(self, note: str) -> None:
-        """Começa uma resposta."""
+    def begin_reply(self, note: str, when: Optional[datetime] = None) -> None:
+        """Começa uma resposta. Depois de uma ferramenta, a mesma resposta continua sem outro cabeçalho."""
         self.end_reply()
-        self.add("header", note)
-        self._raw, self._start = "", len(self._rows)
+        previous = next((row["kind"] for row in reversed(self._rows) if row["kind"] in ("user", "header", "footer", "day")), "")
+        if previous != "header" or note:
+            self.add("header", note, when=when)
+        self._raw, self._start, self._frozen, self._offset = "", len(self._rows), 0, 0
 
     def feed(self, delta: str) -> None:
         """Recebe um fragmento da resposta."""
@@ -131,17 +175,30 @@ class Conversation(QAbstractListModel):
             self._timer.start()
 
     def flush(self) -> None:
-        """Leva para a tela o que chegou: só o último trecho muda, os anteriores já estão prontos."""
+        """
+        Leva para a tela o que chegou. Só o trecho final da resposta é separado de novo: os anteriores já estão
+        prontos, e refazer a resposta inteira a cada fragmento pesaria cada vez mais numa resposta longa.
+        """
         if not self._dirty or self._start < 0:
             return
         self._dirty = False
-        shown = len(self._rows) - self._start
-        for index, segment in enumerate(split_segments(self._raw)):
+        segments, boundary, before = split_tail(self._raw[self._offset:])
+        base = self._start + self._frozen
+        for index, segment in enumerate(segments):
             text = safe_markdown(segment.text) if segment.kind == "text" else segment.text
-            if index >= shown:
+            if base + index >= len(self._rows):
                 self.add(segment.kind, text, segment.language)
-            elif index >= shown - 1:
-                self._set(self._start + index, text, segment.kind, segment.language)
+            else:
+                self._set(base + index, text, segment.kind, segment.language)
+        # Uma cerca que deixou de ser cerca junta dois trechos: a linha que sobrou sai
+        extra = len(self._rows) - (base + len(segments))
+        if extra > 0:
+            self.beginRemoveRows(QModelIndex(), len(self._rows) - extra, len(self._rows) - 1)
+            del self._rows[-extra:]
+            self.endRemoveRows()
+            self.countChanged.emit()
+        self._frozen += before
+        self._offset += boundary
         self.flushed.emit()
 
     def end_reply(self) -> None:
@@ -153,9 +210,26 @@ class Conversation(QAbstractListModel):
         """Apaga tudo."""
         self.beginResetModel()
         self._rows.clear()
-        self._raw, self._start, self._dirty = "", -1, False
+        self._raw, self._start, self._dirty, self._day = "", -1, False, ""
+        self._replies = 0
         self.endResetModel()
         self.countChanged.emit()
+        self.repliesChanged.emit()
+
+    @Slot(str, result="QVariantList")
+    def find(self, query: str) -> List[int]:
+        """Linhas que contêm o texto procurado, sem diferenciar maiúsculas nem acentos."""
+        wanted = _folded(query.strip())
+        if not wanted:
+            return []
+        found = []
+        for row, item in enumerate(self._rows):
+            if item["kind"] in ("day", "header", "footer"):
+                continue
+            extra = " ".join(f"{one['title']} {one['detail']}" for one in item["items"])
+            if wanted in _folded(f"{item['text']} {item['detail'] if item['kind'] != 'code' else ''} {extra}"):
+                found.append(row)
+        return found
 
     def _set(self, row: int, text: str, kind: str = "", detail: str = "") -> None:
         item = self._rows[row]
@@ -163,6 +237,11 @@ class Conversation(QAbstractListModel):
         if changed != item:
             self._rows[row] = changed
             self.dataChanged.emit(self.index(row), self.index(row))
+
+
+def _folded(text: str) -> str:
+    """Texto sem acentos e em minúsculas, para a busca."""
+    return "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if unicodedata.category(c) != "Mn")
 
 
 class Engine(QObject):
@@ -219,6 +298,7 @@ class Backend(QObject):
 
     stateChanged = Signal()
     detailsChanged = Signal()
+    brainKeysChanged = Signal()
     todayChanged = Signal()
     eyesChanged = Signal()
     eyesFrameChanged = Signal()
@@ -231,6 +311,7 @@ class Backend(QObject):
     draftChanged = Signal()
     queueChanged = Signal()
     answerRefChanged = Signal()
+    answeredChanged = Signal()
     completions = Signal(int, list)
     toast = Signal(str)
     openPage = Signal(str)
@@ -247,6 +328,8 @@ class Backend(QObject):
         self._conversation = Conversation(self)
         self._state: Dict[str, Any] = {"name": "Kepler", "mode": "texto", "model": "", "offline": False, "wake": False, "context": 0, "document": ""}
         self._details: Dict[str, Any] = {}
+        # Chaves de API em conferência ou recém-conferidas: {serviço: {"pending", "ok", "text"}}
+        self._brain_keys: Dict[str, Dict[str, Any]] = {}
         self._today: Dict[str, Any] = {}
         self._eyes: Dict[str, Any] = {"on": False}
         self._eyes_frame: Dict[str, Any] = {}
@@ -310,10 +393,69 @@ class Backend(QObject):
         """Último quadro da prévia: arquivo (na pasta temporária da sessão), número e caixas."""
         return self._eyes_frame
 
+    @Property(bool, notify=answeredChanged)
+    def answered(self) -> bool:
+        """O pedido atual já tem texto de resposta na conversa (o cabeçalho da resposta já apareceu)."""
+        return self._answered
+
+    def _set_answered(self, value: bool) -> None:
+        if value != self._answered:
+            self._answered = value
+            self.answeredChanged.emit()
+
+    @Slot(str, str, str, str, str, result=str)
+    def richText(self, text: str, link: str, line: str, shade: str, mono: str) -> str:
+        """Markdown da resposta em HTML com as cores do tema: código com fundo, tabelas com bordas e citações."""
+        return markdown_html(text, link, line, shade, mono)
+
+    @Property(bool, notify=optionsChanged)
+    def codeWrap(self) -> bool:
+        """Blocos de código quebram as linhas longas em vez de rolar para o lado."""
+        return self._options.value("code_wrap", False, type=bool)
+
+    @codeWrap.setter
+    def codeWrap(self, value: bool) -> None:
+        self._options.setValue("code_wrap", value)
+        self.optionsChanged.emit()
+
+    @Property(bool, notify=optionsChanged)
+    def codeNumbers(self) -> bool:
+        """Blocos de código mostram o número de cada linha."""
+        return self._options.value("code_numbers", False, type=bool)
+
+    @codeNumbers.setter
+    def codeNumbers(self, value: bool) -> None:
+        self._options.setValue("code_numbers", value)
+        self.optionsChanged.emit()
+
+    @Property("QVariantMap", notify=brainKeysChanged)
+    def brainKeys(self) -> Dict[str, Any]:
+        """Por serviço: a chave está sendo conferida ("pending") e o resultado da última tentativa ("ok", "text")."""
+        return self._brain_keys
+
     @Slot(str, str)
     def saveBrainKey(self, provider: str, key: str) -> None:
         """Chave de API do Gemini, do Claude ou do GPT; vai direto ao assistente, fora da conversa."""
+        self._brain_keys = {**self._brain_keys, provider: {"pending": True, "ok": False, "text": ""}}
+        self.brainKeysChanged.emit()
         self.engine.send("brain_key", provider=provider, key=key)
+
+    @Slot(str, str, bool, bool, result=str)
+    def highlight(self, code: str, language: str, dark: bool, wrap: bool) -> str:
+        """Bloco de código com as cores da linguagem, em HTML; o texto puro continua em 'body' para copiar."""
+        return highlight_code(code, language, dark, wrap)
+
+    @Slot(str)
+    def forgetBrainKey(self, provider: str) -> None:
+        """Apaga a chave do KWallet."""
+        self._brain_keys = {name: value for name, value in self._brain_keys.items() if name != provider}
+        self.brainKeysChanged.emit()
+        self.command(f"/chave {provider} sair")
+
+    @Slot(str, str)
+    def setBrainModel(self, provider: str, model: str) -> None:
+        """Modelo de um serviço na nuvem, sem mudar quem responde."""
+        self.engine.send("brain_model", provider=provider, model=model)
 
     @Slot(str, str)
     def saveImageAccount(self, account: str, token: str) -> None:
@@ -506,7 +648,8 @@ class Backend(QObject):
         if not text.strip():
             return
         self._by_voice, self._typed = False, True
-        self._heard, self._answered, self._parts = text.strip(), False, []
+        self._heard, self._parts = text.strip(), []
+        self._set_answered(False)
         self._balloon_timer.stop()
         self._balloon = True
         self.balloonChanged.emit()
@@ -547,7 +690,8 @@ class Backend(QObject):
         """Ouve uma mensagem pelo microfone."""
         self._requested_listen = self._by_voice = True
         self._typed = False
-        self._heard, self._answered, self._parts = "", False, []
+        self._heard, self._parts = "", []
+        self._set_answered(False)
         self.engine.send("listen")
 
     @Slot()
@@ -658,7 +802,7 @@ class Backend(QObject):
         if kind == "status":
             self._on_status(message)
         elif kind == "text":
-            self._answered = True
+            self._set_answered(True)
             self._parts = self._parts or [""]
             self._parts[-1] += message["delta"]
             self._conversation.feed(message["delta"])
@@ -668,21 +812,24 @@ class Backend(QObject):
         elif kind == "busy":
             self._on_busy(message["value"], quiet)
         elif kind == "user":
-            self._heard, self._answered, self._parts = message["text"], False, []
+            self._heard, self._parts = message["text"], []
+            self._set_answered(False)
             self._ref = self._rating = ""
             self.answerRefChanged.emit()
             self._conversation.end_reply()
-            self._conversation.add("user", message["text"])
+            self._conversation.add("user", message["text"], when=_moment(message.get("at")))
             self._update_balloon()
         elif kind == "reply":
             self._parts.append("")
-            self._conversation.begin_reply(message["note"])
+            self._conversation.begin_reply(message["note"], when=_moment(message.get("at")))
         elif kind == "notice":
             if quiet:
                 self.toast.emit(message["text"])
             else:
                 self._conversation.end_reply()
-                self._conversation.add("notice", message["text"], style=message["style"])
+                # Um aviso pode trazer uma ação: o botão manda o comando ("ref") com o nome dado ("detail")
+                self._conversation.add("notice", message["text"], message.get("action_label", ""), message["style"],
+                                       ref=message.get("action", ""))
                 self._parts.append(message["text"])
                 self._refresh_balloon()
         elif kind == "tool":
@@ -690,8 +837,7 @@ class Backend(QObject):
             # Nome que o usuário conhece ("KTasks") e o que a ação faz ("Resumir o dia"), quando o assistente os envia
             about = " · ".join(filter(None, (message.get("action", ""), message["detail"])))
             detail = about + (f"\n{message['error']}" if message["error"] else "")
-            self._conversation.add("tool", message.get("title") or message["name"], detail, "ok" if message["ok"] else "error",
-                                   icon=message.get("icon", ""))
+            self._conversation.add_tool(message.get("title") or message["name"], detail, message["ok"], message.get("icon", ""))
         elif kind == "block":
             self._conversation.end_reply()
             self._conversation.add_block(message["text"])
@@ -717,6 +863,10 @@ class Backend(QObject):
         elif kind == "details":
             self._details = message
             self.detailsChanged.emit()
+        elif kind == "brain_key":
+            self._brain_keys = {**self._brain_keys, message["provider"]: {"pending": False, "ok": message["ok"], "text": message["text"]}}
+            self.brainKeysChanged.emit()
+            self.toast.emit(message["text"])
         elif kind == "eyes":
             self._eyes = message
             self.eyesChanged.emit()
@@ -733,7 +883,8 @@ class Backend(QObject):
             self.completions.emit(message["id"], message["items"])
         elif kind == "clear":
             self._conversation.clear()
-            self._heard, self._answered, self._parts = "", False, []
+            self._heard, self._parts = "", []
+            self._set_answered(False)
             self._ref = self._rating = ""
             self.answerRefChanged.emit()
             self._refresh_balloon()
@@ -797,7 +948,8 @@ class Backend(QObject):
         wanted = listening or (self._by_voice and kind in ("working", "speaking"))
         if wanted and self.showBalloon and not self.window_active:
             if listening and not self._balloon:
-                self._heard, self._answered, self._parts = "", False, []
+                self._heard, self._parts = "", []
+                self._set_answered(False)
             if listening:
                 self._typed = False
             self._balloon = True
@@ -821,10 +973,23 @@ class Backend(QObject):
         self._busy, self._ask, self._dispatching = False, {}, False
         self.clearQueue()
         self._activity = {"kind": "", "label": "", "reason": "", "speaking": False}
-        for changed in (self.busyChanged, self.askChanged, self.activityChanged):
+        # Uma chave em conferência não vai receber resposta
+        self._brain_keys = {name: value for name, value in self._brain_keys.items() if not value.get("pending")}
+        for changed in (self.busyChanged, self.askChanged, self.activityChanged, self.brainKeysChanged):
             changed.emit()
         self._conversation.end_reply()
-        self._conversation.add("notice", "O assistente parou de funcionar. Ele volta quando você enviar outra mensagem.", style="error")
+        # Com uma pergunta sem resposta, o aviso oferece mandá-la de novo
+        retry = self._heard if self._heard and not self._answered else ""
+        self._conversation.add("notice", "O assistente parou de funcionar. Ele volta quando você enviar outra mensagem.",
+                               "Tentar de novo" if retry else "", "error", ref=retry)
+
+
+def _moment(value: Any) -> Optional[datetime]:
+    """Data e hora de uma mensagem de conversa guardada; None (agora) para as novas ou se vier inválida."""
+    try:
+        return datetime.fromisoformat(value) if value else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _return_memory() -> None:

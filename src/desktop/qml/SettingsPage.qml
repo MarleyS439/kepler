@@ -76,42 +76,128 @@ FormCard.FormCardPage {
             currentIndex: Math.max(0, items.findIndex(item => item.name === (page.details.brain ?? "local")))
             onActivated: index => backend.command(`/cerebro ${items[index].name}`)
         }
+        FormCard.FormTextDelegate {
+            readonly property var failing: (page.details.brains ?? []).find(item => item.name === page.details.brain && item.paused)
+
+            visible: !!failing
+            text: failing ? `O ${failing.label} falhou: o modelo local está respondendo` : ""
+            description: failing ? `${failing.paused}. Ele volta a ser tentado em alguns minutos` : ""
+            icon.name: "dialog-warning"
+        }
+        FormCard.FormTextDelegate {
+            visible: page.details.wallet === false
+            text: "O KWallet não está disponível"
+            description: "Sem ele, as chaves não podem ser guardadas. Ative a carteira em Configurações do sistema → KWallet"
+            icon.name: "dialog-warning"
+        }
         Repeater {
             model: page.details.brains ?? []
 
             delegate: ColumnLayout {
+                id: brainEntry
+
                 required property var modelData
+                readonly property var attempt: backend.brainKeys[modelData.name] ?? ({})
+                readonly property bool pending: attempt.pending === true
 
                 Layout.fillWidth: true
                 spacing: 0
 
                 FormCard.FormDelegateSeparator {}
+
+                // Com chave: de onde ela vem, o modelo e como remover
+                FormCard.FormTextDelegate {
+                    visible: modelData.configured
+                    text: modelData.source === "env"
+                        ? `Chave do ${modelData.label} lida da variável ${modelData.env}`
+                        : `Chave do ${modelData.label} guardada no KWallet`
+                    description: modelData.source === "env"
+                        ? `Termina em ${modelData.hint}. Para trocar, mude a variável de ambiente`
+                        : `Termina em ${modelData.hint} · pasta “Kepler” da carteira`
+                    icon.name: "security-high"
+                }
+                FormCard.FormComboBoxDelegate {
+                    readonly property var choices: modelData.models.length > 0 ? modelData.models : [modelData.model]
+
+                    visible: modelData.configured
+                    text: `Modelo do ${modelData.label}`
+                    description: modelData.models_loading
+                        ? "Lendo os modelos da sua conta…"
+                        : modelData.models.length > 0
+                            ? (modelData.free ? "Modelos maiores gastam a cota mais rápido" : "Modelos maiores custam mais por mensagem")
+                            : "Não consegui ler os modelos da conta; fica o atual"
+                    enabled: modelData.models.length > 1
+                    model: choices
+                    currentIndex: Math.max(0, choices.indexOf(modelData.model))
+                    onActivated: index => {
+                        if (choices[index] !== modelData.model)
+                            backend.setBrainModel(modelData.name, choices[index]);
+                    }
+                }
+                FormCard.FormButtonDelegate {
+                    visible: modelData.configured && modelData.source !== "env"
+                    text: `Remover a chave do ${modelData.label}`
+                    description: "Apaga do KWallet; se ele estiver respondendo, volta o modelo local"
+                    icon.name: "edit-delete"
+                    onClicked: backend.forgetBrainKey(modelData.name)
+                }
+
+                // Sem chave: campo, conferência e o resultado
                 FormCard.FormTextFieldDelegate {
                     id: brainKey
 
                     visible: !modelData.configured
+                    enabled: !brainEntry.pending
                     label: `Chave do ${modelData.label} (${modelData.company})`
                     placeholderText: modelData.free ? "Tem cota gratuita" : "Pago: cada mensagem é cobrada na sua conta"
                     echoMode: TextInput.Password
                     onAccepted: if (text.length > 0) { backend.saveBrainKey(modelData.name, text); text = ""; }
                 }
+                FormCard.AbstractFormDelegate {
+                    visible: !modelData.configured && brainEntry.pending
+                    background: null
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.largeSpacing
+
+                        Pulse {
+                            implicitWidth: Kirigami.Units.iconSizes.medium
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: "Conferindo a chave e gravando no KWallet…"
+                                wrapMode: Text.Wrap
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: "Se a carteira estiver fechada, o KDE pede a senha dela"
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                    }
+                }
                 FormCard.FormButtonDelegate {
-                    visible: !modelData.configured
-                    text: `Conferir e guardar no KWallet`
+                    visible: !modelData.configured && !brainEntry.pending
+                    text: "Conferir e guardar no KWallet"
                     description: `Crie a chave em ${modelData.keys_url}`
                     icon.name: "document-save"
-                    enabled: brainKey.text.length > 0
+                    enabled: brainKey.text.length > 0 && page.details.wallet !== false
                     onClicked: {
                         backend.saveBrainKey(modelData.name, brainKey.text);
                         brainKey.text = "";
                     }
                 }
-                FormCard.FormButtonDelegate {
-                    visible: modelData.configured
-                    text: `Remover a chave do ${modelData.label}`
-                    description: `Guardada no KWallet · modelo ${modelData.model}`
-                    icon.name: "edit-delete"
-                    onClicked: backend.command(`/chave ${modelData.name} sair`)
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    Layout.margins: Kirigami.Units.smallSpacing
+                    visible: !brainEntry.pending && !!brainEntry.attempt.text
+                    type: brainEntry.attempt.ok ? Kirigami.MessageType.Positive : Kirigami.MessageType.Error
+                    text: brainEntry.attempt.text ?? ""
                 }
             }
         }
@@ -210,6 +296,7 @@ FormCard.FormCardPage {
     FormCard.FormCard {
         FormCard.FormTextDelegate {
             text: page.details.images ? `Cloudflare (FLUX.1), conta ${page.details.images}` : "Pollinations, sem conta"
+            icon.name: page.details.images ? "security-high" : ""
             description: page.details.images
                 ? (page.details.images_quota || "Melhor qualidade, de graça até a cota do dia") + " O Pollinations fica de reserva."
                 : "Funciona sem cadastro, mas uma imagem a cada 45 s, até 768×768 e com a marca dele. A Cloudflare é gratuita e bem melhor: veja o README"

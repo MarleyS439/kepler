@@ -68,9 +68,11 @@ def _write(path: Path, data: Dict[str, Any]) -> None:
     temporary.replace(path)
 
 
-def record(question: str, answer: str) -> Optional[str]:
+def record(question: str, answer: str, asked: Optional[datetime] = None) -> Optional[str]:
     """
-    Acrescenta uma pergunta e a resposta à conversa em andamento, criando o arquivo na primeira.
+    Acrescenta uma pergunta e a resposta à conversa em andamento, criando o arquivo na primeira. Cada uma guarda a
+    hora ("at"): a pergunta, a de quando foi feita ('asked'); a resposta, a de agora. Ao abrir a conversa de novo, a
+    janela separa os dias com elas.
     O histórico do modelo perde as mensagens antigas para caber no contexto; o arquivo não perde.
     Retorna o identificador da conversa, ou None se nada foi guardado.
     """
@@ -87,7 +89,10 @@ def record(question: str, answer: str) -> Optional[str]:
     if not data:
         _current = f"{now:%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
         data = {"id": _current, "started": now.isoformat(timespec="seconds"), "turns": []}
-    data["turns"] += [{"role": "user", "content": question.strip()}, {"role": "assistant", "content": answer.strip()}]
+    data["turns"] += [
+        {"role": "user", "content": question.strip(), "at": (asked or now).isoformat(timespec="seconds")},
+        {"role": "assistant", "content": answer.strip(), "at": now.isoformat(timespec="seconds")},
+    ]
     data.update(title=_title(data["turns"]), updated=now.isoformat(timespec="seconds"))
     try:
         _write(_path(_current), data)

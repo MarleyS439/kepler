@@ -3,12 +3,23 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
 
 QQC2.Pane {
     id: composer
 
     signal sent()
+    // Pede a área de atalhos (a página mostra)
+    signal shortcutsRequested()
+
+    readonly property var modes: [
+        { name: "texto", text: "Texto", detail: "digitar e ler", icon: "input-keyboard" },
+        { name: "hibrido", text: "Híbrido", detail: "digitar e ouvir", icon: "audio-volume-high" },
+        { name: "voz", text: "Voz", detail: "falar e ouvir", icon: "audio-input-microphone" }
+    ]
+    readonly property var mode: modes.find(item => item.name === backend.state.mode) ?? modes[0]
+    readonly property var stats: backend.state.context_stats ?? ({})
 
     readonly property string activity: backend.activity.kind
     readonly property bool active: activity === "listening" || activity === "speaking" || backend.busy
@@ -19,6 +30,10 @@ QQC2.Pane {
     // Mensagem da fila em edição; -1 quando nenhuma
     property int editing: -1
     onEditingChanged: backend.pauseQueue(editing >= 0)
+
+    function focusInput(): void {
+        input.forceActiveFocus();
+    }
 
     function suggest(text: string): void {
         input.text = text;
@@ -32,6 +47,18 @@ QQC2.Pane {
         const before = input.text.slice(0, input.cursorPosition);
         input.insert(input.cursorPosition, (before && !before.endsWith(" ") ? " " : "") + text + " ");
         input.forceActiveFocus();
+    }
+
+    // Escolhe um modelo do Ollama; se um serviço na nuvem respondia, volta ao local
+    function useLocal(name: string): void {
+        if (backend.state.brain_name !== "local")
+            backend.command("/cerebro local");
+        if (name !== backend.state.model)
+            backend.command(`/modelo ${name}`);
+    }
+
+    function tokens(value: int): string {
+        return Number(value || 0).toLocaleString(Qt.locale("pt_BR"), "f", 0);
     }
 
     function submit(): void {
@@ -102,10 +129,6 @@ QQC2.Pane {
             else
                 popup.close();
         }
-        function onActivityChanged(): void {
-            if (backend.activity.kind !== "working")
-                elapsed.seconds = 0;
-        }
     }
 
     Shortcut {
@@ -131,15 +154,10 @@ QQC2.Pane {
         RowLayout {
             Layout.fillWidth: true
             Layout.minimumHeight: Kirigami.Units.gridUnit * 1.6
-            visible: composer.active || composer.activity === "wake"
+            // O que o assistente está fazendo aparece na própria conversa; aqui fica só a voz
+            visible: composer.activity === "listening" || composer.activity === "speaking" || composer.activity === "wake"
             spacing: Kirigami.Units.largeSpacing
 
-            QQC2.BusyIndicator {
-                visible: composer.activity === "working"
-                running: visible && Window.window?.visible
-                implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                implicitHeight: implicitWidth
-            }
             Wave {
                 visible: composer.activity === "listening" || composer.activity === "speaking"
                 levels: backend.levels
@@ -155,19 +173,9 @@ QQC2.Pane {
                     case "listening": return backend.activity.speaking ? "Ouvindo" : "Pode falar, ou digite";
                     case "speaking": return "Esc interrompe a fala";
                     case "wake": return `Diga "${backend.activity.label}", ou digite`;
-                    case "working":
-                        return backend.activity.label + "…" + (elapsed.seconds > 0 ? ` ${elapsed.seconds}s` : "") + (backend.activity.reason ? ` · ${backend.activity.reason}` : "");
                     }
                     return "";
                 }
-            }
-            Timer {
-                id: elapsed
-                property int seconds: 0
-                interval: 1000
-                repeat: true
-                running: composer.activity === "working"
-                onTriggered: seconds += 1
             }
         }
 
@@ -415,6 +423,44 @@ QQC2.Pane {
                 }
             }
             QQC2.ToolButton {
+                id: modeButton
+
+                Layout.alignment: Qt.AlignBottom
+                icon.name: composer.mode.icon
+                text: `Modo de conversa: ${composer.mode.text} (${composer.mode.detail})`
+                display: QQC2.AbstractButton.IconOnly
+                down: modeMenu.visible
+                QQC2.ToolTip.visible: hovered && !modeMenu.visible
+                QQC2.ToolTip.text: text
+                onClicked: modeMenu.popup(modeButton, 0, -modeMenu.implicitHeight)
+
+                QQC2.Menu {
+                    id: modeMenu
+
+                    QQC2.MenuItem {
+                        text: "Texto: digitar e ler"
+                        icon.name: "input-keyboard"
+                        checkable: true
+                        checked: backend.state.mode === "texto"
+                        onTriggered: backend.command("/texto")
+                    }
+                    QQC2.MenuItem {
+                        text: "Híbrido: digitar e ouvir"
+                        icon.name: "audio-volume-high"
+                        checkable: true
+                        checked: backend.state.mode === "hibrido"
+                        onTriggered: backend.command("/hibrido")
+                    }
+                    QQC2.MenuItem {
+                        text: "Voz: falar e ouvir"
+                        icon.name: "audio-input-microphone"
+                        checkable: true
+                        checked: backend.state.mode === "voz"
+                        onTriggered: backend.command("/voz")
+                    }
+                }
+            }
+            QQC2.ToolButton {
                 Layout.alignment: Qt.AlignBottom
                 visible: !composer.active
                 icon.name: "audio-input-microphone"
@@ -442,15 +488,117 @@ QQC2.Pane {
         }
 
         RowLayout {
-            spacing: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.smallSpacing
 
-            QQC2.Label {
+            // Quem responde: clicar abre a escolha entre os modelos locais e os serviços na nuvem
+            QQC2.ToolButton {
+                id: brainButton
+
+                // O estilo do Plasma desenharia o texto do botão por cima do conteúdo próprio: o nome fica em 'label'
+                readonly property string label: backend.state.brain || backend.state.model
+
+                Layout.maximumWidth: composer.width * 0.55
+                down: brainMenu.visible
+                Accessible.name: `Modelo: ${label}. Clique para trocar`
+                QQC2.ToolTip.visible: hovered && !brainMenu.visible
+                QQC2.ToolTip.text: "Trocar o modelo que responde"
+                onClicked: {
+                    if (!backend.details.models)
+                        backend.loadDetails();
+                    brainMenu.popup(brainButton, 0, -brainMenu.implicitHeight);
+                }
+
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Kirigami.Icon {
+                        implicitWidth: Kirigami.Units.iconSizes.small
+                        implicitHeight: implicitWidth
+                        source: backend.state.brain_name && backend.state.brain_name !== "local" ? "cloudstatus" : "computer"
+                        fallback: "computer"
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        text: brainButton.label
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.disabledTextColor
+                    }
+                    Kirigami.Icon {
+                        implicitWidth: Kirigami.Units.iconSizes.small
+                        implicitHeight: implicitWidth
+                        source: "arrow-down"
+                        opacity: 0.6
+                    }
+                }
+
+                QQC2.Menu {
+                    id: brainMenu
+
+                    readonly property var localModels: backend.details.models ?? []
+                    readonly property var cloud: (backend.details.brains ?? []).filter(item => item.configured)
+
+                    QQC2.MenuItem {
+                        text: brainMenu.localModels.length > 0 ? "Neste computador" : "Neste computador: o Ollama não está respondendo"
+                        enabled: false
+                    }
+                    QQC2.MenuSeparator {}
+                    QQC2.MenuItem {
+                        text: brainMenu.cloud.length > 0 ? "Na nuvem, com a sua chave" : "Nenhum serviço na nuvem configurado"
+                        enabled: false
+                    }
+                    QQC2.MenuSeparator {}
+                    QQC2.MenuItem {
+                        text: "Configurar os serviços na nuvem…"
+                        icon.name: "configure"
+                        onTriggered: backend.openPage("settings")
+                    }
+                }
+                Instantiator {
+                    id: localItems
+
+                    model: brainMenu.localModels
+                    delegate: QQC2.MenuItem {
+                        required property var modelData
+
+                        text: `${modelData.name} (${modelData.size})`
+                        checkable: true
+                        checked: backend.state.brain_name === "local" && backend.state.model === modelData.name
+                        onTriggered: composer.useLocal(modelData.name)
+                    }
+                    onObjectAdded: (index, object) => brainMenu.insertItem(1 + index, object)
+                    onObjectRemoved: (index, object) => brainMenu.removeItem(object)
+                }
+                Instantiator {
+                    model: brainMenu.cloud
+                    delegate: QQC2.Menu {
+                        id: service
+
+                        required property var modelData
+
+                        title: `${modelData.label} (${modelData.free ? "cota gratuita" : "pago"})`
+
+                        Instantiator {
+                            model: service.modelData.models.length > 0 ? service.modelData.models : [service.modelData.model]
+                            delegate: QQC2.MenuItem {
+                                required property var modelData
+
+                                text: modelData
+                                checkable: true
+                                checked: backend.state.brain_name === service.modelData.name && service.modelData.model === modelData
+                                onTriggered: backend.command(`/cerebro ${service.modelData.name} ${modelData}`)
+                            }
+                            onObjectAdded: (index, object) => service.insertItem(index, object)
+                            onObjectRemoved: (index, object) => service.removeItem(object)
+                        }
+                    }
+                    onObjectAdded: (index, object) => brainMenu.insertMenu(1 + localItems.count + 2 + index, object)
+                    onObjectRemoved: (index, object) => brainMenu.removeMenu(object)
+                }
+            }
+            Item {
                 Layout.fillWidth: true
-                text: backend.state.brain || backend.state.model
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
-                font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.disabledTextColor
             }
             QQC2.ToolButton {
                 visible: backend.state.document.length > 0
@@ -461,11 +609,176 @@ QQC2.Pane {
                 QQC2.ToolTip.text: "Documento aberto. Clique para fechar"
                 onClicked: backend.command("/doc limpar")
             }
-            QQC2.Label {
-                text: `contexto ${backend.state.context}%`
-                textFormat: Text.PlainText
-                font: Kirigami.Theme.smallFont
-                color: backend.state.context >= 80 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
+            QQC2.ToolButton {
+                icon.name: "configure-shortcuts"
+                text: "Atalhos (F1)"
+                display: QQC2.AbstractButton.IconOnly
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: text
+                onClicked: composer.shortcutsRequested()
+            }
+            // Quanto do contexto do modelo a conversa ocupa; clicar mostra de onde vêm os tokens
+            QQC2.ToolButton {
+                id: contextButton
+
+                readonly property int percent: backend.state.context ?? 0
+                readonly property color tone: percent >= 95 ? Kirigami.Theme.negativeTextColor
+                    : percent >= 80 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
+
+                down: contextPopup.visible
+                Accessible.name: `Contexto: ${percent}% usado. Clique para ver os detalhes`
+                QQC2.ToolTip.visible: hovered && !contextPopup.visible
+                QQC2.ToolTip.text: "Quanto da memória da conversa já foi usado"
+                onClicked: contextPopup.visible ? contextPopup.close() : contextPopup.open()
+
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Item {
+                        implicitWidth: Kirigami.Units.iconSizes.small
+                        implicitHeight: implicitWidth
+
+                        Shape {
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
+
+                            ShapePath {
+                                strokeColor: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.2)
+                                strokeWidth: 2.5
+                                fillColor: "transparent"
+
+                                PathAngleArc {
+                                    centerX: Kirigami.Units.iconSizes.small / 2
+                                    centerY: centerX
+                                    radiusX: centerX - 1.5
+                                    radiusY: radiusX
+                                    startAngle: 0
+                                    sweepAngle: 360
+                                }
+                            }
+                            ShapePath {
+                                strokeColor: contextButton.tone
+                                strokeWidth: 2.5
+                                fillColor: "transparent"
+                                capStyle: ShapePath.RoundCap
+
+                                PathAngleArc {
+                                    centerX: Kirigami.Units.iconSizes.small / 2
+                                    centerY: centerX
+                                    radiusX: centerX - 1.5
+                                    radiusY: radiusX
+                                    startAngle: -90
+                                    sweepAngle: 360 * Math.min(1, contextButton.percent / 100)
+
+                                    Behavior on sweepAngle {
+                                        NumberAnimation { duration: Kirigami.Units.longDuration; easing.type: Easing.OutCubic }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    QQC2.Label {
+                        text: `${contextButton.percent}%`
+                        textFormat: Text.PlainText
+                        font: Kirigami.Theme.smallFont
+                        color: contextButton.percent >= 80 ? contextButton.tone : Kirigami.Theme.disabledTextColor
+                    }
+                }
+
+                QQC2.Popup {
+                    id: contextPopup
+
+                    readonly property int used: (composer.stats.system ?? 0) + (composer.stats.conversation ?? 0)
+                    readonly property int limit: composer.stats.limit ?? 0
+
+                    x: contextButton.width - width
+                    y: -height - Kirigami.Units.smallSpacing
+                    width: Kirigami.Units.gridUnit * 19
+                    padding: Kirigami.Units.largeSpacing
+
+                    contentItem: ColumnLayout {
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Kirigami.Heading {
+                            level: 4
+                            text: "Contexto da conversa"
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            text: `≈ ${composer.tokens(contextPopup.used)} de ${composer.tokens(contextPopup.limit)} tokens (${contextButton.percent}%)`
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                        }
+                        QQC2.ProgressBar {
+                            Layout.fillWidth: true
+                            from: 0
+                            to: Math.max(1, contextPopup.limit)
+                            value: contextPopup.used
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: Kirigami.Units.smallSpacing
+                            columns: 2
+                            columnSpacing: Kirigami.Units.largeSpacing
+                            rowSpacing: Kirigami.Units.smallSpacing / 2
+
+                            QQC2.Label { Layout.fillWidth: true; text: "Instruções e habilidades"; color: Kirigami.Theme.disabledTextColor }
+                            QQC2.Label { text: composer.tokens(composer.stats.system) }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: `Conversa (${composer.stats.questions ?? 0} ${(composer.stats.questions ?? 0) === 1 ? "pergunta" : "perguntas"})`
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+                            QQC2.Label { text: composer.tokens(composer.stats.conversation) }
+                            QQC2.Label { Layout.fillWidth: true; text: "Livre"; color: Kirigami.Theme.disabledTextColor }
+                            QQC2.Label { text: composer.tokens(Math.max(0, contextPopup.limit - contextPopup.used)) }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                visible: backend.state.document.length > 0
+                                text: "Documento aberto"
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+                            QQC2.Label {
+                                Layout.maximumWidth: Kirigami.Units.gridUnit * 9
+                                visible: backend.state.document.length > 0
+                                text: backend.state.document
+                                elide: Text.ElideMiddle
+                            }
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            Layout.topMargin: Kirigami.Units.smallSpacing
+                            text: `Quando a conversa passa de ${composer.tokens(composer.stats.budget)} tokens, as mensagens mais antigas viram um resumo sozinhas. Os números são estimados.`
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.disabledTextColor
+                        }
+                        RowLayout {
+                            Layout.topMargin: Kirigami.Units.smallSpacing
+                            spacing: Kirigami.Units.smallSpacing
+
+                            QQC2.Button {
+                                text: "Resumir agora"
+                                icon.name: "view-list-text"
+                                enabled: (composer.stats.questions ?? 0) > 0 && !backend.busy
+                                onClicked: {
+                                    contextPopup.close();
+                                    backend.send("/compact");
+                                }
+                            }
+                            QQC2.Button {
+                                text: "Nova conversa"
+                                icon.name: "document-new"
+                                enabled: backend.conversation.count > 0
+                                onClicked: {
+                                    contextPopup.close();
+                                    backend.newConversation();
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

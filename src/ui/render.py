@@ -235,9 +235,9 @@ class StreamRenderer:
         self._column += space + width
 
 
-def assistant_header(note: str = "") -> None:
-    """Cabeçalho da resposta."""
-    if events.emit("reply", note=note):
+def assistant_header(note: str = "", at: str = "") -> None:
+    """Cabeçalho da resposta. 'at' (ISO) é a hora de uma resposta de conversa guardada."""
+    if events.emit("reply", note=note, **({"at": at} if at else {})):
         return
     line = Text("\n")
     line.append(f"✦ {config.ASSISTANT_NAME}", "heading")
@@ -299,10 +299,10 @@ def mask_secrets(text: str) -> str:
     return _SECRET_RE.sub(lambda match: match[1] + "••••••", text)
 
 
-def user_line(text: str) -> None:
-    """Mostra o que foi entendido da fala do usuário."""
+def user_line(text: str, at: str = "") -> None:
+    """Mostra o que foi entendido da fala do usuário. 'at' (ISO) é a hora de uma pergunta de conversa guardada."""
     text = mask_secrets(text)
-    if events.emit("user", text=text):
+    if events.emit("user", text=text, **({"at": at} if at else {})):
         return
     line = Text("\n")
     line.append("❯ ", "accent")
@@ -310,9 +310,10 @@ def user_line(text: str) -> None:
     console.print(line)
 
 
-def notice(message: str, style: str = "ok", icon: str = "✓") -> None:
-    """Mensagem curta do sistema."""
-    if events.emit("notice", text=message, style=style):
+def notice(message: str, style: str = "ok", icon: str = "✓", action: str = "", action_label: str = "") -> None:
+    """Mensagem curta do sistema. Na janela, 'action' (um comando ou uma mensagem) vira um botão chamado 'action_label'."""
+    extra = {"action": action, "action_label": action_label} if action and action_label else {}
+    if events.emit("notice", text=message, style=style, **extra):
         return
     line = Text(_GUTTER)
     line.append(f"{icon} ", style)

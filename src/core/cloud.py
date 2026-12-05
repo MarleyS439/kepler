@@ -10,6 +10,7 @@ Custos: o Gemini tem uma cota gratuita; o Claude e o GPT cobram cada mensagem na
 
 import json
 import os
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
@@ -21,6 +22,8 @@ from core.llm import Chunk, LLMError
 TIMEOUT = (5, 120)
 # Folga para os modelos que raciocinam antes de responder: o raciocínio sai do mesmo limite de tokens
 REASONING_TOKENS = 2048
+# Depois de uma falha, o modelo local responde sozinho por este tempo, em vez de tentar o serviço a cada mensagem
+PAUSE_SECONDS = 120
 
 
 class CloudError(LLMError):
@@ -55,6 +58,10 @@ ALIASES = {"gpt": "openai", "chatgpt": "openai", "anthropic": "claude", "google"
 _NOT_CHAT = ("tts", "image", "audio", "live", "embed", "realtime", "transcribe", "search", "vision", "aqa", "imagen", "veo")
 
 _keys: Dict[str, Optional[str]] = {}
+# Modelos de conversa de cada conta, lidos uma vez por sessão
+_models: Dict[str, List[str]] = {}
+# Até quando cada serviço fica de lado depois de falhar, e por quê
+_paused: Dict[str, Tuple[float, str]] = {}
 
 
 def provider(name: str) -> Optional[Provider]:
@@ -77,14 +84,32 @@ def key(name: str) -> str:
     return _keys[name] or ""
 
 
+def key_source(name: str) -> str:
+    """De onde vem a chave: "env" (variável de ambiente), "wallet" (KWallet) ou vazio, se não houver."""
+    if os.getenv(PROVIDERS[name].env, "").strip():
+        return "env"
+    return "wallet" if key(name) else ""
+
+
+def key_hint(name: str) -> str:
+    """O final da chave ("…a1b2"), para a pessoa reconhecer qual está guardada sem expor o resto."""
+    value = key(name)
+    return f"…{value[-4:]}" if len(value) >= 12 else ("…" if value else "")
+
+
 def save_key(name: str, value: str) -> None:
-    """Guarda a chave no KWallet. Raises wallet.WalletError."""
+    """Guarda a chave no KWallet e confere que ela ficou lá. Raises wallet.WalletError."""
     wallet.write(_wallet_key(name), value)
+    if (wallet.read(_wallet_key(name)) or "").strip() != value:
+        raise wallet.WalletError("o KWallet aceitou a gravação, mas a chave não ficou lá")
     _keys[name] = value
+    _paused.pop(name, None)
 
 
 def forget_key(name: str) -> bool:
     _keys[name] = None
+    _models.pop(name, None)
+    _paused.pop(name, None)
     return wallet.remove(_wallet_key(name))
 
 
@@ -94,7 +119,7 @@ def configured() -> List[str]:
 
 
 def active() -> str:
-    """O serviço que responde agora, ou vazio quando é o modelo local."""
+    """O serviço escolhido para responder, ou vazio quando é o modelo local."""
     from config import config
 
     name = config.BRAIN
@@ -103,16 +128,75 @@ def active() -> str:
     return name if key(name) else ""
 
 
+def answering() -> str:
+    """O serviço que responde agora: o escolhido, a não ser que tenha falhado há pouco (aí é o modelo local)."""
+    name = active()
+    return "" if name and paused(name) else name
+
+
+def pause(name: str, reason: str) -> None:
+    """Põe o serviço de lado por PAUSE_SECONDS depois de uma falha."""
+    _paused[name] = (time.monotonic() + PAUSE_SECONDS, reason)
+
+
+def paused(name: str) -> str:
+    """O motivo da pausa, se o serviço falhou há pouco; vazio se ele pode responder."""
+    until, reason = _paused.get(name, (0.0, ""))
+    if time.monotonic() >= until:
+        _paused.pop(name, None)
+        return ""
+    return reason
+
+
+def resume(name: str) -> None:
+    _paused.pop(name, None)
+
+
 def model(name: str) -> str:
     from config import config
 
     return config.BRAIN_MODELS.get(name) or PROVIDERS[name].preferred[0]
 
 
+def set_model(name: str, chosen: str) -> None:
+    """Escolhe o modelo do serviço, sem mudar quem responde."""
+    from config import config
+    from core import settings
+
+    config.BRAIN_MODELS[name] = chosen
+    settings.save(brain_models=config.BRAIN_MODELS)
+    _paused.pop(name, None)
+
+
 def label(name: str = "") -> str:
     """Como o cérebro aparece na barra: "claude-haiku-5-5 · Claude"."""
     name = name or active()
     return f"{model(name)} · {PROVIDERS[name].label}" if name else ""
+
+
+def models(name: str) -> List[str]:
+    """Modelos da conta para escolher: os preferidos primeiro, o atual sempre presente. Vazio se ainda não foram lidos."""
+    found = _models.get(name)
+    if found is None:
+        return []
+    preferred = [m for m in PROVIDERS[name].preferred if m in found]
+    listed = preferred + sorted(set(found) - set(preferred))
+    current = model(name)
+    return listed if current in listed else [current, *listed]
+
+
+def models_loaded(name: str) -> bool:
+    return name in _models
+
+
+def load_models(name: str) -> List[str]:
+    """Lê os modelos da conta (de graça) e guarda para a sessão. Sem chave ou com erro, guarda a lista vazia."""
+    value = key(name)
+    try:
+        _models[name] = list_models(name, value) if value else []
+    except CloudError:
+        _models[name] = []
+    return models(name)
 
 
 # ---- chaves e modelos
@@ -149,11 +233,12 @@ def connect(name: str, value: str) -> str:
     from config import config
     from core import settings
 
-    models = list_models(name, value)
+    found = list_models(name, value)
     save_key(name, value)
+    _models[name] = found
     current = config.BRAIN_MODELS.get(name)
-    if not current or (models and current not in models):
-        config.BRAIN_MODELS[name] = choose_model(name, models)
+    if not current or (found and current not in found):
+        config.BRAIN_MODELS[name] = choose_model(name, found)
         settings.save(brain_models=config.BRAIN_MODELS)
     return config.BRAIN_MODELS[name]
 
@@ -217,17 +302,25 @@ def _split(messages: List[Dict[str, Any]]) -> Tuple[str, List[Dict[str, str]]]:
 
 
 def _events(response: requests.Response) -> Iterator[Dict[str, Any]]:
-    """Os objetos JSON de uma resposta em Server-Sent Events."""
-    for line in response.iter_lines(decode_unicode=True):
-        if not line or not line.startswith("data:"):
-            continue
-        data = line[5:].strip()
-        if data == "[DONE]":
-            return
-        try:
-            yield json.loads(data)
-        except ValueError:
-            continue
+    """
+    Os objetos JSON de uma resposta em Server-Sent Events.
+
+    Raises:
+        CloudError: A conexão caiu ou demorou demais no meio da resposta.
+    """
+    try:
+        for line in response.iter_lines(decode_unicode=True):
+            if not line or not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                return
+            try:
+                yield json.loads(data)
+            except ValueError:
+                continue
+    except requests.exceptions.RequestException as exc:
+        raise CloudError(f"a conexão com o serviço caiu no meio da resposta ({exc.__class__.__name__})") from None
 
 
 def _raise_for(response: requests.Response, info: Provider) -> None:

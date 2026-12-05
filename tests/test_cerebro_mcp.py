@@ -126,10 +126,66 @@ class BrainTest(unittest.TestCase):
         stored = {}
         with patch.object(cloud, "list_models", return_value=["claude-opus-5-5", "claude-haiku-5-5"]), \
                 patch.object(cloud.wallet, "write", side_effect=stored.__setitem__), \
+                patch.object(cloud.wallet, "read", side_effect=stored.get), \
                 patch.object(config, "BRAIN_MODELS", {}), patch("core.settings.save"):
             self.assertEqual(cloud.connect("claude", "sk-ant-x"), "claude-haiku-5-5")
+            # Os modelos da conta ficam guardados para a escolha nas configurações, os preferidos primeiro
+            self.assertEqual(cloud.models("claude"), ["claude-haiku-5-5", "claude-opus-5-5"])
         self.assertEqual(stored, {"api-claude": "sk-ant-x"})
         cloud._keys.pop("claude", None)
+        cloud._models.pop("claude", None)
+
+    def test_connect_fails_when_the_wallet_does_not_keep_the_key(self):
+        with patch.object(cloud, "list_models", return_value=["claude-haiku-5-5"]), \
+                patch.object(cloud.wallet, "write"), patch.object(cloud.wallet, "read", return_value=None), \
+                self.assertRaises(cloud.wallet.WalletError):
+            cloud.connect("claude", "sk-ant-x")
+        cloud._keys.pop("claude", None)
+
+    def test_key_hint_shows_only_the_end(self):
+        with patch.object(cloud, "key", return_value="sk-ant-api03-abcdefgh1234"):
+            self.assertEqual(cloud.key_hint("claude"), "…1234")
+
+    def _local(self, text="local"):
+        local = MagicMock()
+        local.__enter__ = lambda self: self
+        local.__exit__ = lambda self, *args: None
+        local.iter_lines.return_value = [json.dumps({"message": {"content": text}, "done": True}).encode()]
+        return local
+
+    def test_dropped_connection_falls_back_and_pauses_the_cloud(self):
+        dropped = _sse()
+        dropped.iter_lines.side_effect = cloud.requests.exceptions.ChunkedEncodingError("caiu")
+        with patch.object(config, "BRAIN", "claude"), patch.object(config, "OFFLINE_MODE", False), \
+                patch.object(cloud, "key", return_value="k"), patch.object(cloud.requests, "post", return_value=dropped), \
+                patch.object(llm._session, "post", return_value=self._local()) as ollama, patch.object(llm, "_fallback_notice"):
+            self.assertEqual(llm.complete(MESSAGES), "local")
+            self.assertTrue(cloud.paused("claude"))
+            self.assertEqual(cloud.answering(), "")
+            self.assertIn("reserva do Claude", config.model_label())
+            # Na pausa, a próxima mensagem nem tenta a nuvem
+            self.assertEqual(llm.complete(MESSAGES), "local")
+            self.assertEqual(cloud.requests.post.call_count, 1)
+            self.assertEqual(ollama.call_count, 2)
+        cloud.resume("claude")
+
+    def test_empty_cloud_reply_falls_back(self):
+        with patch.object(llm, "_cloud", return_value="gemini"), \
+                patch.object(cloud, "stream", return_value=iter([llm.Chunk(text=""), llm.Chunk(done=True)])), \
+                patch.object(llm._session, "post", return_value=self._local()), patch.object(llm, "_fallback_notice") as warned:
+            self.assertEqual(llm.complete(MESSAGES), "local")
+        self.assertIn("vazia", warned.call_args.args[0])
+        cloud.resume("gemini")
+
+    def test_both_failing_explains_both(self):
+        with patch.object(llm, "_cloud", return_value="claude"), \
+                patch.object(cloud, "stream", side_effect=cloud.CloudError("o Claude recusou a chave")), \
+                patch.object(llm._session, "post", side_effect=llm.requests.exceptions.ConnectionError()), \
+                patch.object(llm, "_fallback_notice"), self.assertRaises(llm.LLMError) as caught:
+            llm.complete(MESSAGES)
+        self.assertIn("O Claude recusou a chave", str(caught.exception))
+        self.assertIn("Ollama", str(caught.exception))
+        cloud.resume("claude")
 
     def test_choose_model_accepts_dated_versions(self):
         self.assertEqual(cloud.choose_model("openai", ["gpt-4o-mini", "gpt-5-mini-2026-08-07"]), "gpt-5-mini-2026-08-07")

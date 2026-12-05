@@ -8,12 +8,19 @@ import org.kde.kirigami as Kirigami
 Kirigami.ScrollablePage {
     id: page
 
-    readonly property var modes: [
-        { name: "texto", text: "Texto", detail: "digitar e ler", icon: "input-keyboard" },
-        { name: "hibrido", text: "Híbrido", detail: "digitar e ouvir", icon: "audio-volume-high" },
-        { name: "voz", text: "Voz", detail: "falar e ouvir", icon: "audio-input-microphone" }
-    ]
-    readonly property var mode: modes.find(item => item.name === backend.state.mode) ?? modes[0]
+    property bool searching: false
+
+    function openSearch(): void {
+        searching = true;
+        search.forceActiveFocus();
+        search.selectAll();
+    }
+
+    function closeSearch(): void {
+        searching = false;
+        search.text = "";
+        composer.focusInput();
+    }
 
     title: backend.state.name
     padding: 0
@@ -22,47 +29,6 @@ Kirigami.ScrollablePage {
 
     actions: [
         Kirigami.Action {
-            text: page.mode.text
-            icon.name: page.mode.icon
-            tooltip: "Como você fala com o assistente"
-
-            Kirigami.Action {
-                text: "Texto: digitar e ler"
-                icon.name: "input-keyboard"
-                checkable: true
-                checked: backend.state.mode === "texto"
-                onTriggered: backend.command("/texto")
-            }
-            Kirigami.Action {
-                text: "Híbrido: digitar e ouvir"
-                icon.name: "audio-volume-high"
-                checkable: true
-                checked: backend.state.mode === "hibrido"
-                onTriggered: backend.command("/hibrido")
-            }
-            Kirigami.Action {
-                text: "Voz: falar e ouvir"
-                icon.name: "audio-input-microphone"
-                checkable: true
-                checked: backend.state.mode === "voz"
-                onTriggered: backend.command("/voz")
-            }
-        },
-        Kirigami.Action {
-            text: backend.state.offline ? "Sem internet" : "Online"
-            icon.name: backend.state.offline ? "network-offline" : "network-connect"
-            tooltip: backend.state.offline ? "As funções que usam a internet estão bloqueadas. Clique para liberar" : "Clique para bloquear as funções que usam a internet"
-            onTriggered: backend.command(backend.state.offline ? "/online" : "/offline")
-        },
-        Kirigami.Action {
-            text: "Olhos"
-            icon.name: "camera-web"
-            checkable: true
-            checked: backend.eyes.on ?? false
-            tooltip: backend.eyes.on ? "A câmera está reconhecendo objetos. Clique para desligar" : "Ligar a câmera para reconhecer objetos"
-            onTriggered: backend.setEyes(checked)
-        },
-        Kirigami.Action {
             text: "Nova conversa"
             icon.name: "document-new"
             shortcut: "Ctrl+N"
@@ -70,11 +36,36 @@ Kirigami.ScrollablePage {
             onTriggered: backend.newConversation()
         },
         Kirigami.Action {
-            text: "Excluir"
-            icon.name: "edit-delete"
-            tooltip: "Excluir esta conversa"
+            text: "Buscar na conversa"
+            icon.name: "edit-find"
+            shortcut: "Ctrl+F"
+            displayHint: Kirigami.DisplayHint.IconOnly
             enabled: backend.conversation.count > 0
-            onTriggered: removal.open()
+            onTriggered: page.openSearch()
+        },
+        Kirigami.Action {
+            text: backend.state.offline ? "Sem internet" : "Online"
+            icon.name: backend.state.offline ? "network-offline" : "network-connect"
+            displayHint: Kirigami.DisplayHint.IconOnly
+            tooltip: backend.state.offline ? "Sem internet: as funções que usam a internet estão bloqueadas. Clique para liberar"
+                                           : "Online. Clique para bloquear as funções que usam a internet"
+            onTriggered: backend.command(backend.state.offline ? "/online" : "/offline")
+        },
+        Kirigami.Action {
+            text: "Olhos"
+            icon.name: "camera-web"
+            checkable: true
+            checked: backend.eyes.on ?? false
+            displayHint: Kirigami.DisplayHint.IconOnly
+            tooltip: backend.eyes.on ? "Olhos ligados: a câmera está reconhecendo objetos. Clique para desligar" : "Olhos desligados. Clique para a câmera reconhecer objetos"
+            onTriggered: backend.setEyes(checked)
+        },
+        Kirigami.Action {
+            text: "Atalhos"
+            icon.name: "configure-shortcuts"
+            shortcut: "F1"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            onTriggered: shortcuts.open()
         },
         Kirigami.Action {
             text: "Salvar a conversa"
@@ -99,35 +90,213 @@ Kirigami.ScrollablePage {
             icon.name: "help-contents"
             displayHint: Kirigami.DisplayHint.AlwaysHide
             onTriggered: backend.send("/ajuda")
+        },
+        Kirigami.Action {
+            separator: true
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+        },
+        Kirigami.Action {
+            text: "Excluir esta conversa…"
+            icon.name: "edit-delete"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: backend.conversation.count > 0
+            onTriggered: removal.open()
         }
     ]
+
+    Shortcut {
+        sequence: "Ctrl+End"
+        onActivated: {
+            list.following = true;
+            list.toEnd();
+        }
+    }
+
+    // Busca na conversa (Ctrl+F): Enter vai ao próximo resultado, Shift+Enter ao anterior, Esc fecha
+    header: QQC2.ToolBar {
+        visible: page.searching
+        position: QQC2.ToolBar.Header
+
+        contentItem: RowLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            Kirigami.SearchField {
+                id: search
+
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+                placeholderText: "Buscar na conversa"
+                autoAccept: false
+                onTextChanged: list.search(text)
+                Keys.onReturnPressed: event => list.step(event.modifiers & Qt.ShiftModifier ? -1 : 1)
+                Keys.onEnterPressed: event => list.step(event.modifiers & Qt.ShiftModifier ? -1 : 1)
+                Keys.onEscapePressed: page.closeSearch()
+            }
+            QQC2.Label {
+                text: !search.text ? "" : list.matches.length === 0 ? "Nada encontrado" : `${list.matchIndex + 1} de ${list.matches.length}`
+                textFormat: Text.PlainText
+                color: search.text && list.matches.length === 0 ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.disabledTextColor
+            }
+            QQC2.ToolButton {
+                icon.name: "go-up"
+                text: "Anterior (Shift+Enter)"
+                display: QQC2.AbstractButton.IconOnly
+                enabled: list.matches.length > 1
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: text
+                onClicked: list.step(-1)
+            }
+            QQC2.ToolButton {
+                icon.name: "go-down"
+                text: "Próximo (Enter)"
+                display: QQC2.AbstractButton.IconOnly
+                enabled: list.matches.length > 1
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: text
+                onClicked: list.step(1)
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+            QQC2.ToolButton {
+                icon.name: "dialog-close"
+                text: "Fechar a busca (Esc)"
+                display: QQC2.AbstractButton.IconOnly
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: text
+                onClicked: page.closeSearch()
+            }
+        }
+    }
 
     ListView {
         id: list
 
         // Acompanha o fim da conversa, a menos que a pessoa tenha rolado para reler algo
         property bool following: true
+        // Respostas que já estavam à vista; as que chegam depois, com a lista rolada para cima, contam como novas
+        property int seenReplies: 0
+        readonly property int newReplies: Math.max(0, backend.conversation.replies - seenReplies)
+        // Linhas encontradas pela busca e qual está em foco
+        property var matches: []
+        property int matchIndex: 0
 
         function toEnd(): void {
             if (following)
                 positionViewAtEnd();
         }
 
+        function search(text: string): void {
+            matches = backend.conversation.find(text);
+            matchIndex = Math.max(0, matches.length - 1);
+            reveal();
+        }
+
+        function step(direction: int): void {
+            if (matches.length === 0)
+                return;
+            matchIndex = (matchIndex + direction + matches.length) % matches.length;
+            reveal();
+        }
+
+        function reveal(): void {
+            if (matches.length === 0)
+                return;
+            following = false;
+            positionViewAtIndex(matches[matchIndex], ListView.Center);
+        }
+
+        onFollowingChanged: if (following) seenReplies = backend.conversation.replies
+
+        Connections {
+            target: backend.conversation
+            function onRepliesChanged(): void {
+                if (list.following || backend.conversation.replies < list.seenReplies)
+                    list.seenReplies = backend.conversation.replies;
+            }
+            function onCountChanged(): void {
+                if (page.searching && search.text)
+                    list.matches = backend.conversation.find(search.text);
+            }
+        }
+
         model: backend.conversation
         spacing: Kirigami.Units.smallSpacing
         header: Item { implicitHeight: Kirigami.Units.largeSpacing }
-        footer: Item { implicitHeight: Kirigami.Units.largeSpacing * 2 }
+        // O que o assistente está fazendo, na própria conversa, até o texto da resposta começar a chegar
+        footer: Item {
+            width: ListView.view.width
+            implicitHeight: (waiting.visible ? waiting.implicitHeight + Kirigami.Units.largeSpacing : 0) + Kirigami.Units.largeSpacing * 2
+
+            RowLayout {
+                id: waiting
+
+                readonly property int columnWidth: Math.min(parent.width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 46)
+
+                x: Math.round((parent.width - columnWidth) / 2)
+                y: Kirigami.Units.largeSpacing
+                width: columnWidth
+                visible: backend.busy && backend.activity.kind === "working"
+                spacing: Kirigami.Units.smallSpacing
+                Accessible.role: Accessible.StaticText
+                Accessible.name: status.text
+
+                // Com a resposta já começada (depois de uma ferramenta), não repete o nome
+                Image {
+                    visible: !backend.answered
+                    source: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
+                    sourceSize: Qt.size(Kirigami.Units.iconSizes.smallMedium, Kirigami.Units.iconSizes.smallMedium)
+                }
+                QQC2.Label {
+                    visible: !backend.answered
+                    text: backend.state.name
+                    textFormat: Text.PlainText
+                    font.bold: true
+                }
+                Pulse {
+                    Layout.leftMargin: Kirigami.Units.smallSpacing
+                    implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                }
+                QQC2.Label {
+                    id: status
+
+                    Layout.fillWidth: true
+                    text: backend.activity.label + "…" + (elapsed.seconds > 0 ? ` ${elapsed.seconds}s` : "")
+                          + (backend.activity.reason ? ` · ${backend.activity.reason}` : "")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Kirigami.Theme.disabledTextColor
+                }
+                Timer {
+                    id: elapsed
+
+                    property int seconds: 0
+
+                    interval: 1000
+                    repeat: true
+                    running: waiting.visible
+                    onRunningChanged: if (!running) seconds = 0
+                    onTriggered: seconds += 1
+                }
+            }
+        }
         cacheBuffer: height
         reuseItems: false
         delegate: Message {
             width: ListView.view.width
+            found: page.searching && list.matches.includes(index)
+            current: found && list.matches[list.matchIndex] === index
             onEditRequested: text => composer.suggest(text)
         }
 
         onMovementEnded: following = atYEnd
         onContentHeightChanged: Qt.callLater(toEnd)
         onHeightChanged: Qt.callLater(toEnd)
-        Component.onCompleted: Qt.callLater(toEnd)
+        Component.onCompleted: {
+            // A conversa já carregada ao abrir a página conta como vista
+            seenReplies = backend.conversation.replies;
+            Qt.callLater(toEnd);
+        }
 
         Connections {
             target: list.QQC2.ScrollBar.vertical
@@ -335,21 +504,34 @@ Kirigami.ScrollablePage {
         onDropped: drop => composer.insert(backend.pathsToText(drop.urls))
     }
 
-    QQC2.RoundButton {
+    QQC2.Button {
         parent: page
         anchors { right: parent.right; bottom: parent.bottom; rightMargin: Kirigami.Units.gridUnit * 1.5; bottomMargin: (page.footer?.height ?? 0) + Kirigami.Units.largeSpacing }
         visible: !list.following && !list.atYEnd && list.count > 0
         icon.name: "go-down"
-        text: "Ir para o fim"
-        display: QQC2.AbstractButton.IconOnly
+        // Respostas que chegaram enquanto a pessoa relia lá em cima
+        text: list.newReplies === 0 ? "Ir para o fim (Ctrl+End)"
+            : list.newReplies === 1 ? "1 resposta nova" : `${list.newReplies} respostas novas`
+        display: list.newReplies > 0 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+        highlighted: list.newReplies > 0
+        QQC2.ToolTip.visible: hovered && list.newReplies === 0
+        QQC2.ToolTip.text: text
         onClicked: {
             list.following = true;
             list.toEnd();
         }
     }
 
+    Shortcuts {
+        id: shortcuts
+
+        parent: page.QQC2.Overlay.overlay
+        onActionRequested: command => command === "nova" ? backend.newConversation() : backend.send(command)
+    }
+
     footer: Composer {
         id: composer
         onSent: list.following = true
+        onShortcutsRequested: shortcuts.open()
     }
 }

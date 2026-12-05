@@ -83,9 +83,12 @@ def _brain(arg: str) -> None:
             info = cloud.PROVIDERS.get(name)
             active = name == (cloud.active() or "local")
             title = f"Local ({config.OLLAMA_MODEL})" if name == "local" else f"{info.label} ({cloud.model(name)})"
+            source = {"env": f"chave em {info.env}", "wallet": "chave no KWallet"}.get(cloud.key_source(name), "") if info else ""
             detail = ("no computador, de graça e privado" if name == "local" else
                       ("sem chave: /chave " + name + " <chave>") if not cloud.key(name) else
-                      "cota gratuita do Google" if info.free else "pago, na sua conta da " + info.company)
+                      f"{source} ({cloud.key_hint(name)}), " + ("cota gratuita do Google" if info.free else "pago, na sua conta da " + info.company))
+            if info and cloud.paused(name):
+                detail += f" · falhou há pouco: {cloud.paused(name)}"
             console.print(Text(f"  {'●' if active else '○'} {title:<34}", "accent" if active else "") + Text(detail, "dim2"))
         return
     if normalize_input(words[0]) in ("local", "ollama"):
@@ -101,6 +104,8 @@ def _brain(arg: str) -> None:
         notice(f"Falta a chave do {info.label}: /chave {info.name} <chave>, ou em Configurações → Cérebro. Crie em {info.keys_url}.", "warn", "·")
         return
     config.set_brain(info.name, words[1] if len(words) > 1 else "")
+    # Escolher de novo é pedir para tentar já, sem esperar a pausa depois de uma falha
+    cloud.resume(info.name)
     llm.warmup_async()
     cost = "dentro da cota gratuita do Google" if info.free else f"cada mensagem é cobrada na sua conta da {info.company}"
     notice(f"Respondendo com {cloud.label(info.name)} ({cost}). O modelo local fica de reserva. "
@@ -129,7 +134,8 @@ def _key(arg: str) -> None:
     except (cloud.CloudError, WalletError) as exc:
         notice(f"Não salvei: {exc}.", "error", "✗")
         return
-    notice(f"Chave do {info.label} guardada no KWallet. Modelo: {chosen}. Para usar: /cerebro {info.name}.")
+    notice(f"Chave do {info.label} conferida e guardada no KWallet ({cloud.key_hint(info.name)}). Modelo: {chosen}. "
+           f"Para usar: /cerebro {info.name}.")
 
 
 def _mcp(arg: str) -> None:
@@ -697,9 +703,11 @@ def _open_conversation(conversation: str) -> None:
     fast_cache.clear()
     events.emit("clear")
     turns = data.get("turns", [])
+    # Conversas guardadas antes da hora de cada turno ficam com a data do começo
+    started = data.get("started", "")
     for question, answer in zip(turns[::2], turns[1::2]):
-        render.user_line(question["content"])
-        render.assistant_header("guardada")
+        render.user_line(question["content"], question.get("at") or started)
+        render.assistant_header("guardada", answer.get("at") or started)
         writer = render.StreamRenderer()
         writer.feed(answer["content"])
         writer.close()

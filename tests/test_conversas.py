@@ -37,6 +37,19 @@ class ConversationsTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.folder.stat().st_mode), 0o700)
 
+    def test_each_message_keeps_its_time(self):
+        from datetime import datetime
+
+        asked = datetime(2026, 12, 4, 23, 59, 30)
+        data = conversations.load(conversations.record("pergunta", "resposta", asked))
+        question, answer = data["turns"]
+        self.assertEqual(question["at"], "2026-12-04T23:59:30")
+        # A resposta fica com a hora em que terminou
+        self.assertGreater(datetime.fromisoformat(answer["at"]), asked)
+        # Sem a hora da pergunta, as duas ficam com a de agora
+        _, plain = conversations.load(conversations.record("outra", "ok"))["turns"][2:]
+        self.assertTrue(plain["at"])
+
     def test_new_conversation_starts_another_file(self):
         first = conversations.record("a", "b")
         conversations.new_conversation()

@@ -74,10 +74,10 @@ def _mark_ready(setup: Tuple[Any, ...]) -> None:
 
 
 def _cloud() -> str:
-    """O serviço na nuvem que responde agora; vazio quando é o modelo local."""
+    """O serviço na nuvem que responde agora; vazio quando é o modelo local (escolhido ou de reserva)."""
     from core import cloud
 
-    return cloud.active()
+    return cloud.answering()
 
 
 def is_loading() -> bool:
@@ -148,27 +148,57 @@ def _friendly_error(exc: Exception) -> LLMError:
 
 def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Iterator[Chunk]:
     """
-    Conversa com o modelo em streaming.
+    Conversa com o modelo em streaming: o serviço na nuvem escolhido ou o Ollama.
 
-    Fechar o gerador antes do fim encerra a conexão, e o Ollama interrompe a geração.
+    Se o serviço falhar antes de mandar texto, o modelo local responde no lugar, e o serviço fica de lado por alguns
+    minutos. Fechar o gerador antes do fim encerra a conexão, e o modelo interrompe a geração.
 
     Raises:
         LLMError: Servidor indisponível, modelo ausente ou erro durante a geração.
     """
+    problem = ""
     name = _cloud()
     if name:
         from core import cloud
 
+        replies: Iterator[Chunk] = iter(())
+        start: List[Chunk] = []
         try:
             replies = cloud.stream(name, messages, num_predict)
-            first = next(replies)
+            # Espera o primeiro texto: até ali, ainda dá para trocar pelo modelo local sem a pessoa ver pela metade
+            for chunk in replies:
+                start.append(chunk)
+                if chunk.text.strip() or chunk.done:
+                    break
+            if not any(chunk.text.strip() for chunk in start):
+                raise cloud.CloudError(f"o {cloud.PROVIDERS[name].label} mandou uma resposta vazia")
         except cloud.CloudError as exc:
-            # O serviço falhou antes de responder: o modelo local responde no lugar
-            _fallback_notice(f"{exc}. Respondi com o modelo local.")
+            getattr(replies, "close", lambda: None)()
+            problem = str(exc)
+            cloud.pause(name, problem)
+            label = cloud.PROVIDERS[name].label
+            _fallback_notice(f"{problem}. Respondo com o modelo local ({config.OLLAMA_MODEL}) e tento o "
+                             f"{label} de novo em {cloud.PAUSE_SECONDS // 60} minutos.",
+                             f"/cerebro {name}", f"Voltar ao {label} agora")
         else:
-            yield first
-            yield from replies
+            yield from start
+            try:
+                yield from replies
+            except cloud.CloudError as exc:
+                # A resposta já apareceu em parte: não dá para trocar no meio, mas a próxima vem do modelo local
+                cloud.pause(name, str(exc))
+                raise
             return
+    try:
+        yield from _stream_local(messages, num_predict)
+    except LLMError as exc:
+        if problem:
+            raise LLMError(f"{problem[0].upper()}{problem[1:]}, e o modelo local também falhou: {exc}") from exc
+        raise
+
+
+def _stream_local(messages: List[Dict[str, Any]], num_predict: int) -> Iterator[Chunk]:
+    """Conversa com o Ollama em streaming. Raises LLMError."""
     payload = _payload(messages, stream=True, num_predict=num_predict)
     setup = _setup()
     try:
@@ -196,11 +226,11 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
         raise _friendly_error(exc) from exc
 
 
-def _fallback_notice(text: str) -> None:
+def _fallback_notice(text: str, action: str = "", action_label: str = "") -> None:
     try:
         from ui.render import notice
 
-        notice(text[0].upper() + text[1:], "warn", "·")
+        notice(text[0].upper() + text[1:], "warn", "·", action, action_label)
     except Exception:  # noqa: BLE001 - sem interface (testes, scripts), o aviso não tem para onde ir
         pass
 

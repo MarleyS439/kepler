@@ -19,13 +19,13 @@ import signal
 import sys
 import threading
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
 from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 
 from config import config
-from core import feedback, llm, settings
+from core import feedback, llm, settings, wallet
 from memory import conversations
 from memory.active_context import active_context
 from memory.memory import get_history_token_estimate
@@ -92,6 +92,8 @@ class Bridge:
         self._ask_id = 0
         self._busy = False
         self._closed = False
+        # Serviços na nuvem cujos modelos estão sendo lidos em segundo plano
+        self._loading_models: Set[str] = set()
         # Palavra de ativação ligada e a modalidade para a qual voltar quando ela for desligada
         saved = settings.load()
         self._mode = saved.get("desktop_mode") if saved.get("desktop_mode") in _MODES else "texto"
@@ -126,7 +128,10 @@ class Bridge:
         from skills.image import providers
 
         keys = providers.credentials()
-        return f"…{keys[0][-4:]}" if keys else ""
+        if not keys:
+            return ""
+        place = "lida das variáveis de ambiente" if os.getenv("CLOUDFLARE_API_TOKEN") else "token guardado no KWallet"
+        return f"…{keys[0][-4:]} ({place})"
 
     def _save_brain_key(self, name: str, value: str) -> None:
         """Confere e guarda no KWallet a chave de um serviço na nuvem, vinda da tela de configurações."""
@@ -134,13 +139,57 @@ class Bridge:
         from core.wallet import WalletError
 
         info = cloud.provider(name)
-        if info and value.strip():
-            try:
-                chosen = cloud.connect(info.name, value.strip())
-                self.emit("notice", text=f"Chave do {info.label} guardada no KWallet. Modelo: {chosen}.", style="ok")
-            except (cloud.CloudError, WalletError) as exc:
-                self.emit("notice", text=f"Não salvei: {exc}.", style="error")
+        if not info or not value.strip():
+            self.emit("brain_key", provider=name, ok=False, text="Faltou a chave.")
+            return
+        try:
+            chosen = cloud.connect(info.name, value.strip())
+        except (cloud.CloudError, WalletError) as exc:
+            text = f"Não salvei: {exc}."
+            self.emit("brain_key", provider=info.name, ok=False, text=text[0].upper() + text[1:])
+        else:
+            self.emit("brain_key", provider=info.name, ok=True,
+                      text=f"Chave conferida e guardada no KWallet ({cloud.key_hint(info.name)}). Modelo: {chosen}.")
         self._send_details()
+
+    def _set_brain_model(self, name: str, chosen: str) -> None:
+        """Modelo de um serviço na nuvem, escolhido na tela de configurações."""
+        from core import cloud
+
+        info = cloud.provider(name)
+        if not info or not chosen.strip():
+            return
+        cloud.set_model(info.name, chosen.strip())
+        self.emit("notice", text=f"{info.label}: respondendo com {chosen.strip()}.", style="ok", quiet=True)
+        self.send_state()
+        self._send_details()
+
+    def _load_brain_models(self, names: List[str]) -> None:
+        """Lê os modelos das contas em segundo plano e manda as configurações de novo."""
+        from core import cloud
+
+        try:
+            for name in names:
+                cloud.load_models(name)
+        finally:
+            self._loading_models.difference_update(names)
+        self._send_details()
+
+    def _describe_brains(self) -> List[Dict[str, Any]]:
+        """Os serviços na nuvem para a tela de configurações: de onde vem a chave, qual modelo e quais há."""
+        from core import cloud
+
+        missing = [name for name in cloud.PROVIDERS
+                   if cloud.key(name) and not cloud.models_loaded(name) and name not in self._loading_models]
+        if missing:
+            self._loading_models.update(missing)
+            threading.Thread(target=self._load_brain_models, args=(missing,), daemon=True, name="cerebro-modelos").start()
+        return [{"name": info.name, "label": info.label, "company": info.company, "free": info.free, "env": info.env,
+                 "model": cloud.model(info.name), "configured": bool(cloud.key(info.name)),
+                 "source": cloud.key_source(info.name), "hint": cloud.key_hint(info.name), "keys_url": info.keys_url,
+                 "models": cloud.models(info.name), "models_loading": info.name in self._loading_models,
+                 "paused": cloud.paused(info.name)}
+                for info in cloud.PROVIDERS.values()]
 
     @staticmethod
     def _image_quota() -> str:
@@ -191,6 +240,8 @@ class Bridge:
 
     def send_state(self) -> None:
         """Envia o que a janela mostra o tempo todo."""
+        from core import cloud
+
         document = active_context.get_active_document()
         self.emit(
             "state",
@@ -202,8 +253,27 @@ class Bridge:
             wake=config.WAKEWORD_ENABLED and config.LISTEN_ENABLED,
             wake_word=config.wake_word()[0],
             context=round(get_history_token_estimate() * 100 / config.NUM_CTX),
+            context_stats=self._context_stats(),
+            brain_name=cloud.active() or "local",
             document=document["name"] if document else "",
         )
+
+    @staticmethod
+    def _context_stats() -> Dict[str, Any]:
+        """De onde vêm os tokens do contexto, para o anel da barra de digitação."""
+        from memory.memory import HISTORY, estimate_tokens
+
+        system = estimate_tokens(HISTORY[0].get("content") or "") if HISTORY else 0
+        turns = [m for m in HISTORY[1:] if m.get("role") in ("user", "assistant")]
+        return {
+            "limit": config.NUM_CTX,
+            # A conversa é resumida quando passa desta parte do contexto (ver memory.HISTORY_BUDGET)
+            "budget": int(config.NUM_CTX * 0.6),
+            "system": system,
+            "conversation": sum(estimate_tokens(m.get("content") or "") for m in HISTORY[1:]),
+            "questions": sum(1 for m in turns if m["role"] == "user"),
+            "answers": sum(1 for m in turns if m["role"] == "assistant"),
+        }
 
     def _send_details(self) -> None:
         """Envia o que só aparece nas telas de configuração e de habilidades."""
@@ -223,9 +293,8 @@ class Bridge:
                  for server in mcp.servers()],
             mcp_error=mcp.config_error,
             brain=cloud.active() or "local",
-            brains=[{"name": info.name, "label": info.label, "company": info.company, "free": info.free,
-                     "model": cloud.model(info.name), "configured": bool(cloud.key(info.name)), "keys_url": info.keys_url}
-                    for info in cloud.PROVIDERS.values()],
+            brains=self._describe_brains(),
+            wallet=wallet.available(),
             images_quota=self._image_quota(),
             thinking_supported=llm.supports_thinking(),
             cpu_profiles=[{"name": name, "text": f"{cores} núcleos, {text}"} for name, (cores, text) in config.CPU_PROFILES.items()],
@@ -304,6 +373,9 @@ class Bridge:
             elif kind == "brain_key":
                 threading.Thread(target=self._save_brain_key, args=(str(message.get("provider") or ""), str(message.get("key") or "")),
                                  daemon=True, name="cerebro-chave").start()
+            elif kind == "brain_model":
+                threading.Thread(target=self._set_brain_model, args=(str(message.get("provider") or ""), str(message.get("model") or "")),
+                                 daemon=True, name="cerebro-modelo").start()
             elif kind == "image_account":
                 threading.Thread(target=self._save_image_account, args=(str(message.get("account") or ""), str(message.get("token") or "")),
                                  daemon=True, name="imagens-conta").start()

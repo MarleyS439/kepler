@@ -100,10 +100,53 @@ class WindowTest(unittest.TestCase):
         self.event("tool", name="antiga", detail="x", ok=False, error="falhou")
         conversation = self.backend.conversation
         rows = [conversation.index(row) for row in range(conversation.rowCount())]
-        tools = [(conversation.data(i, conversation.TEXT), conversation.data(i, conversation.DETAIL), conversation.data(i, conversation.ICON))
-                 for i in rows if conversation.data(i, conversation.KIND) == "tool"]
-        self.assertEqual(tools, [("KTasks", "Resumir o dia", "view-task"), ("antiga", "x\nfalhou", "")])
+        tools = [i for i in rows if conversation.data(i, conversation.KIND) == "tool"]
+        # Ferramentas seguidas viram um grupo só, que abre para mostrar cada uma
+        self.assertEqual(len(tools), 1)
+        self.assertEqual(conversation.data(tools[0], conversation.TEXT), "2 ferramentas, 1 com erro")
+        self.assertEqual(conversation.data(tools[0], conversation.STYLE), "error")
+        items = [(item["title"], item["detail"], item["icon"]) for item in conversation.data(tools[0], conversation.ITEMS)]
+        self.assertEqual(items, [("KTasks", "Resumir o dia", "view-task"), ("antiga", "x\nfalhou", "")])
         self.assertRegex(conversation.data(rows[0], conversation.TIME), r"^\d\d:\d\d$")
+
+    def test_streaming_reply_matches_the_whole_text(self):
+        from markdown import safe_markdown, split_segments
+
+        text = "Veja:\n\n```python\nx = 1\n```\nDepois ````\n```sh\nls\n```\nfim"
+        conversation = self.backend.conversation
+        self.event("user", text="mostra")
+        self.event("reply", note="")
+        start = conversation.rowCount()
+        # Fragmentos de tamanhos variados, com a tela atualizada a cada um, como na janela
+        for begin in range(0, len(text), 3):
+            self.event("text", delta=text[begin:begin + 3])
+            conversation.flush()
+        shown = [(conversation.data(conversation.index(row), conversation.KIND), conversation.data(conversation.index(row), conversation.TEXT))
+                 for row in range(start, conversation.rowCount())]
+        expected = [(s.kind, safe_markdown(s.text) if s.kind == "text" else s.text) for s in split_segments(text)]
+        self.assertEqual(shown, expected)
+
+    def test_conversation_rows(self):
+        conversation = self.backend.conversation
+        # Uma conversa guardada de outro dia ganha a linha com a data; a resposta depois de uma ferramenta não repete
+        # o cabeçalho
+        self.event("user", text="pergunta antiga", at="2026-01-02T10:00:00")
+        self.event("reply", note="", at="2026-01-02T10:00:00")
+        self.event("text", delta="Vou ver.")
+        self.event("tool", name="clima", detail="", ok=True, error="")
+        self.event("reply", note="")
+        self.event("text", delta="Pronto.")
+        self.event("footer", text="1s", ref="r1")
+        self.event("notice", text="O Claude falhou.", style="warn", action="/cerebro claude", action_label="Voltar ao Claude agora")
+        kinds = [conversation.data(conversation.index(row), conversation.KIND) for row in range(conversation.rowCount())]
+        self.assertEqual(kinds, ["day", "user", "header", "text", "tool", "text", "footer", "notice"])
+        self.assertEqual(conversation.data(conversation.index(0), conversation.TEXT), "2026-01-02")
+        notice = conversation.index(conversation.rowCount() - 1)
+        self.assertEqual(conversation.data(notice, conversation.REF), "/cerebro claude")
+        self.assertEqual(conversation.data(notice, conversation.DETAIL), "Voltar ao Claude agora")
+        self.assertEqual(conversation.replies, 1)
+        self.assertEqual(conversation.find("PERGUNTA antiga"), [1])
+        self.assertEqual(conversation.find("pronto"), [5])
 
     def test_today_summary_reaches_the_window(self):
         sent = []

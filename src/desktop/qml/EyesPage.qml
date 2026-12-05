@@ -118,10 +118,10 @@ FormCard.FormCardPage {
                     // O número muda a cada quadro e força a leitura do arquivo novo
                     source: page.frame.path ? `file://${page.frame.path}?${page.frame.seq}` : ""
                 }
-                QQC2.BusyIndicator {
+                Pulse {
                     anchors.centerIn: parent
-                    running: page.preview && !page.frame.path
-                    visible: running
+                    implicitWidth: Kirigami.Units.iconSizes.huge
+                    visible: page.preview && !page.frame.path
                 }
                 Item {
                     // Área real da imagem dentro do espaço, para as caixas caírem no lugar certo

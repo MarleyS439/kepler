@@ -6,6 +6,7 @@ apresenta a resposta na tela e, se habilitado, em voz alta.
 import re
 import sys
 import time
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from rich.text import Text
@@ -200,12 +201,13 @@ class Interaction:
             config.piper.preload()
         feedback.begin()
         started = time.monotonic()
+        asked = datetime.now()
         reply: Optional[Reply] = None
         try:
             reply = agent.run(text, output)
             ref = feedback.record(text, reply, by_voice, unsure=is_unsure(reply.text))
             if not reply.error:
-                conversations.record(text, reply.text)
+                conversations.record(text, reply.text, asked)
             output.finish(reply, ref)
             return reply.text
         except KeyboardInterrupt:

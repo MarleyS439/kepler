@@ -294,6 +294,10 @@ def model_label() -> str:
     """O modelo que responde agora, como aparece na barra."""
     from core import cloud
 
+    name = cloud.active()
+    if name and not cloud.answering():
+        # O serviço falhou há pouco: quem responde é o modelo local, de reserva
+        return f"{OLLAMA_MODEL} · reserva do {cloud.PROVIDERS[name].label}"
     return cloud.label() or OLLAMA_MODEL
 
 

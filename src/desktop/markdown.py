@@ -1,9 +1,12 @@
 """
-Preparo do texto das respostas para a janela. Só usa a biblioteca padrão.
+Preparo do texto das respostas para a janela. Só usa a biblioteca padrão; o Pygments (que vem com o rich), se houver,
+colore os blocos de código.
 """
 
+import html
 import re
-from typing import List, NamedTuple
+from functools import lru_cache
+from typing import List, NamedTuple, Tuple
 
 _FENCE_RE = re.compile(r"^[ \t]*```[ \t]*([\w+#.-]*)[^\n`]*$")
 _CODE_SPAN_RE = re.compile(r"(`+[^`\n]+`+)")
@@ -23,9 +26,19 @@ _KEPLER_IMAGE_RE = re.compile(r"!\[[^\]\n]{0,80}\]\(file:///[^()\s]*/Kepler/[\w.
 
 def split_segments(text: str) -> List[Segment]:
     """Separa os blocos de código do texto. Um bloco ainda sem fechamento (a resposta está chegando) já conta como código."""
+    return split_tail(text)[0]
+
+
+def split_tail(text: str) -> Tuple[List[Segment], int, int]:
+    """
+    Como split_segments, e também onde começa o último trecho, o único que ainda pode mudar enquanto a resposta chega:
+    a posição no texto (a linha de abertura do bloco de código, ou a linha depois do fechamento) e quantos trechos
+    vêm antes dele. Quem recebe a resposta aos pedaços só precisa separar de novo a partir dali.
+    """
     segments: List[Segment] = []
     lines: List[str] = []
     kind, language = "text", ""
+    boundary = before = position = 0
 
     def close() -> None:
         body = "\n".join(lines).strip("\n")
@@ -37,11 +50,17 @@ def split_segments(text: str) -> List[Segment]:
         fence = _FENCE_RE.match(line)
         if fence and (kind == "text" or not fence[1]):
             close()
-            kind, language = ("code", fence[1]) if kind == "text" else ("text", "")
+            opening = kind == "text"
+            kind, language = ("code", fence[1]) if opening else ("text", "")
+            # Um bloco aberto recomeça na própria cerca; o texto depois de um bloco, na linha seguinte. Uma cerca
+            # ainda sem a quebra de linha pode mudar ("```" vira "````"), então ainda não serve de ponto de corte
+            if position + len(line) < len(text):
+                boundary, before = (position if opening else position + len(line) + 1), len(segments)
         else:
             lines.append(line)
+        position += len(line) + 1
     close()
-    return segments
+    return segments, boundary, before
 
 
 def safe_markdown(text: str) -> str:
@@ -96,3 +115,53 @@ def excerpt(text: str, limit: int = 220) -> str:
     """Começo da resposta em texto simples, para notificações."""
     text = plain_text(text)
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
+
+
+# Estilos do Pygments para fundo claro e escuro; o fundo continua o do tema da janela
+_STYLES = {False: ("default", "friendly"), True: ("github-dark", "monokai")}
+# Blocos maiores que isso ficam sem cor: colorir a cada fragmento recebido pesaria
+_HIGHLIGHT_LIMIT = 60_000
+
+
+@lru_cache(maxsize=64)
+def highlight_code(code: str, language: str = "", dark: bool = False, wrap: bool = False) -> str:
+    """
+    O bloco de código em HTML com as cores da linguagem, para um TextEdit em RichText. Sem linguagem conhecida, sem o
+    Pygments ou num bloco grande demais, só o texto escapado. O espaçamento é preservado; com 'wrap', as linhas longas
+    quebram.
+    """
+    colored = _pygments(code, language, dark) if len(code) <= _HIGHLIGHT_LIMIT else None
+    body = colored if colored is not None else html.escape(code)
+    # Uma quebra no fim viraria uma linha vazia a mais no bloco
+    return f'<div style="white-space: {"pre-wrap" if wrap else "pre"};">{body.rstrip(chr(10))}</div>'
+
+
+def _pygments(code: str, language: str, dark: bool):
+    try:
+        from pygments import highlight
+        from pygments.formatters import HtmlFormatter
+        from pygments.lexers import get_lexer_by_name
+        from pygments.styles import get_style_by_name
+        from pygments.util import ClassNotFound
+    except ImportError:
+        return None
+    name = {"sh": "bash", "shell": "bash", "zsh": "bash", "py": "python", "js": "javascript", "ts": "typescript",
+            "yml": "yaml", "c++": "cpp", "qml": "qml"}.get(language.lower(), language.lower())
+    if not name or name in ("text", "txt", "plain", "plaintext", "output", "console-output"):
+        return None
+    try:
+        lexer = get_lexer_by_name(name, stripnl=False, ensurenl=False)
+    except ClassNotFound:
+        return None
+    for style_name in _STYLES[dark]:
+        try:
+            style = get_style_by_name(style_name)
+            break
+        except ClassNotFound:
+            continue
+    else:
+        return None
+    formatter = HtmlFormatter(style=style, noclasses=True, nowrap=True)
+    colored = highlight(code, lexer, formatter)
+    # O Qt não entende o "line-height" e o fundo de cada trecho briga com o do tema
+    return re.sub(r"background-color: ?#[0-9a-fA-F]{3,8};? ?", "", colored)
