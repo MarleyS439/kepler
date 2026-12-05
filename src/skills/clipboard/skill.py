@@ -102,7 +102,7 @@ class ClipboardSkill(Skill):
             try:
                 proc = subprocess.run(["xclip", "-selection", "clipboard"], input=content.encode("utf-8"), check=True, timeout=3)
                 if proc.returncode == 0:
-                    return f"📋 Conteúdo copiado com sucesso via xclip!"
+                    return "📋 Conteúdo copiado com sucesso via xclip!"
             except Exception:
                 pass
 

@@ -1,0 +1,6 @@
+# Lint do CI: só o que costuma ser bug (nomes indefinidos, imports e variáveis sem uso, erros de sintaxe).
+# Estilo fica de fora de propósito; dá para ampliar a lista aos poucos.
+target-version = "py313"
+
+[lint]
+select = ["E9", "F"]

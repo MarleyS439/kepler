@@ -316,11 +316,6 @@ class ActiveDocumentManager:
         if fact_card_lines:
             fact_card_block = "[CARTÃO DE FATOS RÁPIDOS DO DOCUMENTO]:\n" + "\n".join(fact_card_lines) + "\n\n"
 
-        # Se for uma pergunta direta de entidade factual (ex: "Qual o RA...", "Quem é...", "Qual a data...")
-        # o cartão de fatos já traz a resposta com precisão máxima!
-        q_lower = query.lower()
-        is_entity_query = any(k in q_lower for k in ["quem", "qual o ra", "ra do", "ra de", "data", "prazo", "cnpj", "alunos", "nomes"])
-
         # Se o texto for pequeno, repassa na íntegra com o fact card
         if len(full_text) <= max_chars:
             return f"{fact_card_block}[DOCUMENTO ATIVO: '{doc_name}']:\n{full_text.strip()}"

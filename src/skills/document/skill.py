@@ -327,6 +327,8 @@ class DocumentSkill(Skill):
             return f"Erro: Arquivo ou pasta não encontrado: {path}"
 
         resolved_msg = ""
+        # Aviso de qual arquivo foi escolhido quando a pessoa apontou uma pasta
+        resolved_msg = ""
         if path.is_dir():
             excels = sorted(
                 list(path.glob("*.xlsx")) + list(path.glob("*.xls")) + list(path.glob("*.csv")),
@@ -363,7 +365,7 @@ class DocumentSkill(Skill):
                     )
                 except Exception:
                     pass
-                return formatted
+                return resolved_msg + formatted
             except Exception as e:
                 return f"Erro ao ler CSV '{path.name}': {e}"
 
@@ -396,7 +398,7 @@ class DocumentSkill(Skill):
                 )
             except Exception:
                 pass
-            return formatted
+            return resolved_msg + formatted
 
         except ImportError:
             return "Erro: O pacote 'openpyxl' é necessário para ler arquivos Excel (.xlsx). Instale com: pip install openpyxl"

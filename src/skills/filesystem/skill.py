@@ -280,7 +280,7 @@ class FileSystemSkill(Skill):
             matches = [m for m in search_dir.rglob(query) if self._is_safe_read_path(m)[0]][:10]
             if not matches:
                 return f"Nenhum arquivo encontrado com o padrão '{query}' em {search_dir}."
-            return f"Arquivos encontrados:\n" + "\n".join(str(m) for m in matches)
+            return "Arquivos encontrados:\n" + "\n".join(str(m) for m in matches)
 
         elif action == "write":
             content = kwargs.get("content", "")
@@ -344,7 +344,7 @@ class FileSystemSkill(Skill):
 
         # 4. Limite de tamanho de escrita
         if len(content.encode("utf-8")) > self.MAX_WRITE_SIZE:
-            return False, f"Conteúdo excede o limite seguro de escrita (máximo 5 MB)"
+            return False, "Conteúdo excede o limite seguro de escrita (máximo 5 MB)"
 
         return True, ""
 

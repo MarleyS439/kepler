@@ -9,7 +9,7 @@ e visualizar conexões ativas de rede sem necessidade de privilégios de superus
 import re
 import shutil
 import subprocess
-from typing import Any, List, Optional
+from typing import Any, List
 from skills.base import Skill
 
 
@@ -145,7 +145,6 @@ class PortsSkill(Skill):
                 res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
                 lines = res.stdout.strip().splitlines()
                 if len(lines) > 1:
-                    header = lines[0]
                     content = lines[1:]
                     return f"🔌 Processo escutando na porta {port}:\n" + "\n".join(content)
             except Exception:

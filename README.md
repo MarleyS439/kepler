@@ -313,6 +313,8 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 ```bash
 ./install.sh --dir .                              # Prepara o ambiente na própria pasta do projeto
 .venv/bin/python -m unittest discover -s tests    # Testes, sem rede e sem modelo
+python3 -m unittest tests.test_janela             # Testes da janela, com o PySide6 do sistema
+.venv/bin/pip install ruff && .venv/bin/ruff check .   # Lint, o mesmo do CI (ruff.toml)
 ```
 
 ```

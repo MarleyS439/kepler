@@ -6,8 +6,6 @@ listá-los com carimbo de data/hora ou limpar todo o histórico de notas.
 """
 
 from datetime import datetime
-import os
-from pathlib import Path
 from typing import Any
 from skills.base import Skill
 from skills.guardrails import confirm_user_action

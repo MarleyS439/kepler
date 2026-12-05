@@ -8,7 +8,7 @@ através do utilitário nativo da CLI do Docker.
 
 import shutil
 import subprocess
-from typing import Any, Optional
+from typing import Any
 from skills.base import Skill
 from skills.guardrails import audit_log, confirm_user_action
 

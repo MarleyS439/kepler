@@ -9,7 +9,7 @@ import re
 import shutil
 import socket
 import subprocess
-from typing import Any, Optional
+from typing import Any
 import requests
 from config import config
 from skills.base import Skill
