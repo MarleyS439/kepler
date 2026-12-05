@@ -263,7 +263,7 @@ As habilidades funcionam igual. O modelo local fica de **reserva**: no modo offl
 
 ### Servidores MCP
 
-O Kepler é cliente do [Model Context Protocol](https://modelcontextprotocol.io): as ferramentas de servidores MCP (arquivos, GitHub, bancos de dados, Notion e muitos outros) viram habilidades dele. A configuração fica em `~/.voice_assistant/mcp.json`, no mesmo formato do Claude Desktop (`/mcp editar` abre o arquivo):
+O Kepler é cliente do [Model Context Protocol](https://modelcontextprotocol.io): as ferramentas de servidores MCP (arquivos, GitHub, bancos de dados, Notion e muitos outros) viram habilidades dele. A configuração fica em `~/.voice_assistant/mcp.json`, no mesmo formato do Claude Desktop. `/mcp editar` abre o arquivo, que já vem com modelos comentados (arquivos, Git, páginas da web, hora, memória, SQLite e GitHub): basta tirar as `//` das linhas de um deles e usar `/mcp recarregar`. Comentários (`//` e `/* */`) e vírgulas sobrando são aceitos, e um erro de digitação aparece no `/mcp` com a linha. Um servidor ligado fica assim:
 
 ```json
 {

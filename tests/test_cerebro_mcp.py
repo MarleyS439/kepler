@@ -213,7 +213,7 @@ class McpTest(unittest.TestCase):
         self.assertIn("não foi encontrado", mcp.servers()[0].error)
         client.CONFIG_FILE.write_text("{ isto não é json", encoding="utf-8")
         mcp.reload()
-        self.assertIn("não é um JSON válido", mcp.config_error)
+        self.assertIn("tem um erro na linha 1", mcp.config_error)
 
     def test_secrets_come_from_kwallet(self):
         with patch.object(client.wallet, "read", side_effect=lambda entry: "ghp_x" if entry == "mcp-github" else None):
@@ -237,6 +237,25 @@ class McpTest(unittest.TestCase):
         self.assertEqual([t["name"] for t in server.tools], ["busca"])
         self.assertEqual(post.call_args.kwargs["headers"]["Mcp-Session-Id"], "s1")
         self.assertTrue(server.remote)
+
+    def test_comments_and_trailing_commas(self):
+        text = '{\n  // comentário\n  "mcpServers": {\n    "a": {"url": "https://x.com//mcp"}, /* bloco */\n  },\n}'
+        self.assertEqual(json.loads(client.strip_comments(text)), {"mcpServers": {"a": {"url": "https://x.com//mcp"}}})
+        client.CONFIG_FILE.write_text('{\n  "mcpServers": {\n    "x": {"command" "npx"}\n  }\n}', encoding="utf-8")
+        with self.assertRaises(client.McpError) as caught:
+            client.load_config()
+        self.assertIn("linha 3", str(caught.exception))
+
+    def test_template_is_created_and_reads_empty(self):
+        client.ensure_config()
+        text = client.CONFIG_FILE.read_text(encoding="utf-8")
+        self.assertIn('// "arquivos": {', text)
+        self.assertNotIn("USUARIO", text)
+        self.assertEqual(client.load_config(), {})
+        # Um arquivo com servidores nunca é trocado pelo modelo
+        client.CONFIG_FILE.write_text('{"mcpServers": {"a": {"command": "x"}}}', encoding="utf-8")
+        client.ensure_config()
+        self.assertEqual(client.CONFIG_FILE.read_text(encoding="utf-8"), '{"mcpServers": {"a": {"command": "x"}}}')
 
     def test_content_text(self):
         self.assertEqual(client.content_text({"content": [{"type": "text", "text": "a"}, {"type": "image", "mimeType": "image/png"}]}),

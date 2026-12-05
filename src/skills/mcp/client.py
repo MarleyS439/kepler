@@ -177,6 +177,10 @@ class Stdio(Connection):
                     os.killpg(self.process.pid, signal.SIGKILL)
                 except OSError:
                     pass
+        try:
+            self.process.stdout.close()
+        except (OSError, ValueError):
+            pass
         self._log.close()
 
 
@@ -324,23 +328,156 @@ def content_text(result: Dict[str, Any]) -> str:
     return "\n".join(parts).strip() or "(sem conteúdo)"
 
 
+def strip_comments(text: str) -> str:
+    """
+    JSON com comentários (// e /* */) e vírgulas sobrando, como nos arquivos de configuração do VS Code, vira JSON
+    puro. Os comentários viram espaços e as quebras de linha ficam, para o erro apontar a linha certa do arquivo.
+    """
+    out: List[str] = []
+    i, size, in_string = 0, len(text), False
+    while i < size:
+        char = text[i]
+        if in_string:
+            out.append(char)
+            if char == "\\" and i + 1 < size:
+                out.append(text[i + 1])
+                i += 1
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+            out.append(char)
+        elif text.startswith("//", i):
+            end = text.find("\n", i)
+            i = size if end < 0 else end
+            continue
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            end = size if end < 0 else end + 2
+            out.append("".join(c if c == "\n" else " " for c in text[i:end]))
+            i = end
+            continue
+        elif char in "}]":
+            # Vírgula antes de fechar: tira a última, ignorando espaços
+            j = len(out) - 1
+            while j >= 0 and out[j].isspace():
+                j -= 1
+            if j >= 0 and out[j] == ",":
+                out[j] = " "
+            out.append(char)
+        else:
+            out.append(char)
+        i += 1
+    return "".join(out)
+
+
 def load_config() -> Dict[str, Dict[str, Any]]:
     """Os servidores do mcp.json; os marcados com "disabled": true ficam de fora. Raises McpError se o arquivo estiver quebrado."""
     try:
-        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        data = json.loads(strip_comments(CONFIG_FILE.read_text(encoding="utf-8")))
     except FileNotFoundError:
         return {}
+    except json.JSONDecodeError as exc:
+        raise McpError(f"o {CONFIG_FILE.name} tem um erro na linha {exc.lineno}, coluna {exc.colno} ({exc.msg})") from None
     except (OSError, ValueError) as exc:
-        raise McpError(f"o {CONFIG_FILE.name} não é um JSON válido: {exc}") from None
+        raise McpError(f"não consegui ler o {CONFIG_FILE.name}: {exc}") from None
     servers = data.get("mcpServers") if isinstance(data, dict) else None
     if not isinstance(servers, dict):
         return {}
     return {str(name): value for name, value in servers.items() if isinstance(value, dict) and not value.get("disabled")}
 
 
+TEMPLATE = """\
+// Servidores MCP do Kepler. Mesmo formato do Claude Desktop, mas aqui comentários (//) e vírgulas sobrando valem.
+//
+// Para ligar um modelo: tire as // do começo das linhas dele, salve e use /mcp recarregar. /mcp mostra o resultado.
+// Tokens e senhas nunca ficam aqui: escreva "kwallet:<nome>" e guarde o valor com /mcp segredo <nome> <valor>.
+//
+// Campos de um servidor local: "command" (obrigatório), "args", "env", "cwd".
+// Campos de um servidor remoto: "url" (obrigatório), "headers". Login por OAuth não é suportado: use um token.
+// Em qualquer um: "title" (nome mostrado) e "disabled": true (desliga sem apagar).
+// Servidores em Node rodam com npx; em Python, com uvx (vem com o uv).
+{
+  "mcpServers": {
+
+    // Arquivos: ler, listar, buscar e escrever, só dentro das pastas indicadas
+    // "arquivos": {
+    //   "command": "npx",
+    //   "args": ["-y", "@modelcontextprotocol/server-filesystem", "/home/USUARIO/Documentos"]
+    // },
+
+    // Git: histórico, diferenças e commits de um repositório local
+    // "git": {
+    //   "command": "uvx",
+    //   "args": ["mcp-server-git", "--repository", "/home/USUARIO/Projetos/meu-projeto"]
+    // },
+
+    // Buscar páginas: baixa uma página da web e devolve o texto
+    // "paginas": {
+    //   "command": "uvx",
+    //   "args": ["mcp-server-fetch"]
+    // },
+
+    // Hora e fusos horários
+    // "hora": {
+    //   "command": "uvx",
+    //   "args": ["mcp-server-time", "--local-timezone", "America/Sao_Paulo"]
+    // },
+
+    // Memória em grafo: guarda fatos e relações entre conversas
+    // "memoria": {
+    //   "command": "npx",
+    //   "args": ["-y", "@modelcontextprotocol/server-memory"]
+    // },
+
+    // Banco SQLite: consultas e tabelas de um arquivo .db
+    // "banco": {
+    //   "command": "uvx",
+    //   "args": ["mcp-server-sqlite", "--db-path", "/home/USUARIO/dados.db"]
+    // },
+
+    // GitHub pelo Docker (issues, pull requests, código). Antes: /mcp segredo github <token do GitHub>
+    // "github": {
+    //   "title": "GitHub",
+    //   "command": "docker",
+    //   "args": ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server"],
+    //   "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "kwallet:github"}
+    // },
+
+    // GitHub remoto, sem instalar nada. Antes: /mcp segredo github-remoto Bearer <token do GitHub>
+    // "github-remoto": {
+    //   "title": "GitHub",
+    //   "url": "https://api.githubcopilot.com/mcp/",
+    //   "headers": {"Authorization": "kwallet:github-remoto"}
+    // },
+
+    // Qualquer outro servidor remoto com token
+    // "remoto": {
+    //   "url": "https://exemplo.com/mcp",
+    //   "headers": {"Authorization": "kwallet:remoto"},
+    //   "disabled": true
+    // },
+  }
+}
+"""
+
+
 def ensure_config() -> Path:
-    """Cria um mcp.json vazio, se ainda não houver, e devolve o caminho."""
-    if not CONFIG_FILE.exists():
-        CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        CONFIG_FILE.write_text(json.dumps({"mcpServers": {}}, indent=2) + "\n", encoding="utf-8")
+    """
+    Cria o mcp.json com os modelos comentados, se ainda não houver, e devolve o caminho. Um arquivo que ainda é o
+    vazio antigo ({"mcpServers": {}}, sem nada escrito) ganha os modelos.
+    """
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        current = CONFIG_FILE.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        current = None
+    except OSError:
+        return CONFIG_FILE
+    try:
+        untouched = current is not None and "//" not in current and json.loads(current) == {"mcpServers": {}}
+    except ValueError:
+        untouched = False
+    if current is None or untouched:
+        CONFIG_FILE.write_text(TEMPLATE.replace("USUARIO", Path.home().name), encoding="utf-8")
     return CONFIG_FILE
