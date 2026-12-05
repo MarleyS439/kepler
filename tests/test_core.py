@@ -697,10 +697,10 @@ class FeedbackTest(unittest.TestCase):
         return self.feedback.record(question, Reply(text=text, **reply))
 
     def test_automatic_log_has_no_conversation_text(self):
-        self.ask(text="o segredo é 42")
+        self.ask(text="o segredo é abacaxi")
         log = self.feedback.LOG_FILE.read_text()
         self.assertNotIn("segredo", log)
-        self.assertNotIn("42", log)
+        self.assertNotIn("abacaxi", log)
         self.assertEqual(json.loads(log)["signals"], ["habilidade"])
         self.assertEqual(json.loads(log)["calls"][0]["action"], "open")
         self.assertEqual(self.feedback.LOG_FILE.stat().st_mode & 0o777, 0o600)

@@ -205,7 +205,7 @@ def set_model(model_name: str) -> str:
     Altera o modelo LLM em uso. Quem chama decide quando aquecer o novo modelo (core.llm.warmup_async).
 
     Args:
-        model_name: Nome ou prefixo do modelo alvo (ex: 'bonsai-2:4b').
+        model_name: Nome ou prefixo do modelo alvo (ex: 'qwen2.5:3b-instruct').
 
     Returns:
         str: Mensagem de confirmação da troca de modelo.

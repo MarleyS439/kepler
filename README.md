@@ -334,6 +334,18 @@ Dois cuidados ao mexer no contato com o modelo:
 - **Parâmetros fixos:** o Ollama recarrega o modelo do disco quando `num_ctx` ou `num_thread` mudam entre chamadas. Por isso toda conversa passa por `core/llm.py`.
 - **Ferramentas em texto:** o campo `tools` da API não é usado, porque o modelo padrão erra as chamadas e o servidor as descarta em silêncio. `core/tool_calls.py` envia o formato em texto, interpreta a resposta e corrige erros comuns.
 
+### Avaliação automática
+
+Os testes de unidade não dizem se o assistente ficou mais burro. Para isso há a avaliação: uma lista fixa de pedidos, em `tests/avaliacao/casos.json`, com o que se espera de cada resposta (a ferramenta certa, trechos que precisam aparecer, tamanho máximo). Ela usa o modelo de verdade, mas as ferramentas são simuladas: nada é aberto, apagado ou enviado.
+
+```bash
+kepler --avaliar                                   # Modelo atual
+kepler --avaliar qwen2.5:3b-instruct qwen3.5:4b    # Compara modelos com os mesmos pedidos
+kepler --importar-avaliacoes                       # Respostas avaliadas como ruins viram casos
+```
+
+Cada rodada mostra os acertos, o tempo até a primeira palavra e a velocidade, e salva os detalhes em `~/.voice_assistant/avaliacoes/resultados`. Os casos importados ficam em `~/.voice_assistant/avaliacoes/casos.json`, fora do projeto porque trazem as suas perguntas, e só contam depois que você diz o que esperava e muda `"revisar"` para `false`. Rode a avaliação antes e depois de trocar de modelo, de mexer no prompt ou no agente.
+
 Para ensinar outra palavra de ativação, use `scripts/train_wakeword.py`. Ele cria os exemplos com vozes sintéticas e leva alguns minutos:
 
 ```bash

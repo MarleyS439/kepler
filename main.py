@@ -12,6 +12,7 @@ import stat
 import sys
 import threading
 from pathlib import Path
+from typing import Any, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
@@ -39,6 +40,7 @@ def parse_args() -> argparse.Namespace:
   git diff | kp resuma as mudanças     usa a saída de outro programa
   kp explique recursão > resposta.md   grava só o texto da resposta
   kp --desktop                         abre a janela do KDE Plasma (--desktop --help mostra as opções dela)
+  kp --avaliar qwen2.5:3b qwen3.5:4b   compara modelos com os mesmos pedidos
 
 Use aspas se a pergunta tiver ?, *, ' ou outros símbolos que o seu shell interpreta.""",
     )
@@ -51,6 +53,14 @@ Use aspas se a pergunta tiver ?, *, ' ou outros símbolos que o seu shell interp
     parser.add_argument(
         "--offline-mode", nargs="?", const="", default=None, metavar="MODALIDADE",
         help="bloqueia ferramentas de internet; aceita a modalidade: voz, texto ou hibrido",
+    )
+    parser.add_argument(
+        "--avaliar", nargs="*", metavar="MODELO",
+        help="faz uma lista fixa de pedidos e confere as respostas, no modelo atual ou nos indicados",
+    )
+    parser.add_argument(
+        "--importar-avaliacoes", action="store_true",
+        help="copia as respostas avaliadas como ruins para os casos da avaliação, para você dizer o que esperava",
     )
     parser.add_argument("--bridge", action="store_true", help=argparse.SUPPRESS)  # Usado pela janela: ver src/ui/bridge.py
     parser.add_argument("-w", "--wake", "--wakeword", dest="wakeword", action="store_true", help="espera você chamar pelo nome")
@@ -164,6 +174,44 @@ def answer_once(question: str) -> int:
     return 1 if reply.error else 0
 
 
+def run_evaluation(models: List[str]) -> int:
+    """Roda a avaliação automática e mostra o resultado de cada caso e a comparação entre os modelos."""
+    from rich.table import Table
+
+    from core import evaluation
+    from ui.theme import console
+
+    for model in models:
+        message = config.set_model(model)
+        if "não está instalado" in message:
+            console.print(f"[error]{message}[/]")
+            return 1
+    models = models or [config.OLLAMA_MODEL]
+    cases = evaluation.load_cases()
+    waiting = len(evaluation.load_cases(include_review=True)) - len(cases)
+    console.print(f"\n  {len(cases)} casos em {', '.join(models)}, com {config.NUM_THREAD} núcleos. As ferramentas são simuladas.")
+    if waiting:
+        console.print(f"  [dim2]{waiting} casos importados esperam revisão em {evaluation.USER_CASES}[/]")
+
+    def show(model: str, result: Any) -> None:
+        mark = "[ok]✓[/]" if result.ok else "[error]✗[/]"
+        first = f"{result.first_token:.1f}s" if result.first_token is not None else "-"
+        detail = "; ".join(result.problems) if result.problems else ", ".join(result.tools)
+        console.print(f"  {mark} {result.id:<20} {result.seconds:>5.1f}s  1ª palavra {first:>6}  [dim2]{detail}[/]")
+
+    summaries = evaluation.evaluate(models, cases, show)
+    table = Table(title="Resumo", title_justify="left", box=None, padding=(0, 2))
+    for column in ("modelo", "acertos", "tempo (mediana)", "1ª palavra (mediana)", "tokens/s"):
+        table.add_column(column)
+    for model, summary in summaries.items():
+        table.add_row(model, f"{summary['passed']}/{summary['total']}", f"{summary['median_seconds']}s",
+                      f"{summary['median_first_token']}s", str(summary["median_speed"]))
+    console.print()
+    console.print(table)
+    console.print(f"\n  [dim2]Detalhes em {evaluation.RESULTS_DIR}[/]")
+    return 0
+
+
 def serve_window() -> None:
     """Atende a janela (src/desktop), que conversa com este processo pela entrada e saída padrão."""
     from core import llm
@@ -185,6 +233,15 @@ def main() -> None:
     if args.bridge:
         serve_window()
         return
+    if args.importar_avaliacoes:
+        from core import evaluation
+
+        added = evaluation.import_ratings()
+        print(f"{added} respostas ruins viraram casos. Diga o que esperava de cada uma em {evaluation.USER_CASES} "
+              "e mude \"revisar\" para false para elas contarem na avaliação.")
+        return
+    if args.avaliar is not None:
+        sys.exit(run_evaluation(args.avaliar))
 
     from core import llm
     from ui import prompt
