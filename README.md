@@ -305,7 +305,8 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 | `WHISPER_MODEL_SIZE` | conforme `/transcricao` | Modelo de transcrição |
 | `WHISPER_LANG` | `pt` | Idioma da transcrição |
 | `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
-| `GEMINI_API_KEY` | nenhuma | Chave do Gemini, no lugar do arquivo `gemini.key` |
+| `GEMINI_API_KEY` | nenhuma | Chave do Gemini, no lugar do arquivo `gemini.key` ou do `.env` da pasta do projeto |
+| `GEMINI_MODEL` | `gemini-flash-latest` | Modelo da API do Gemini, tentado antes dos padrões |
 
 ## Desenvolvimento
 

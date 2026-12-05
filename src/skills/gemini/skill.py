@@ -21,6 +21,9 @@ from skills.base import Skill
 from skills.gemini import headless
 from skills.guardrails import audit_log
 
+# Pasta do projeto (src/skills/gemini/skill.py → quatro níveis acima)
+PROJECT_DIR = Path(__file__).resolve().parents[3]
+
 
 class GeminiSkill(Skill):
     """
@@ -31,7 +34,9 @@ class GeminiSkill(Skill):
 
     KEY_FILE: Path = BASE_DIR / "gemini.key"
     MAX_PROMPT = 4000
-    API_MODELS = ["gemini-2.0-flash", "gemini-1.5-flash"]
+    # O apelido acompanha a versão atual do Flash; os modelos com número saem do ar com o tempo.
+    # GEMINI_MODEL escolhe outro, que é tentado primeiro.
+    API_MODELS = ["gemini-flash-latest", "gemini-2.5-flash"]
 
     @property
     def name(self) -> str:
@@ -138,17 +143,17 @@ class GeminiSkill(Skill):
                 content = self.KEY_FILE.read_text(encoding="utf-8").strip()
                 if content:
                     return content
-            except Exception:
+            except (OSError, UnicodeDecodeError):
                 pass
 
-        # 3. Arquivo .env local
-        env_file = Path(".env")
+        # 3. Arquivo .env do projeto (e não o da pasta em que o terminal está, que pode ser de outro projeto)
+        env_file = PROJECT_DIR / ".env"
         if env_file.exists():
             try:
                 for line in env_file.read_text(encoding="utf-8").splitlines():
                     if line.startswith("GEMINI_API_KEY="):
-                        return line.split("=", 1)[1].strip().strip('"').strip("'")
-            except Exception:
+                        return line.split("=", 1)[1].strip().strip('"').strip("'") or None
+            except (OSError, UnicodeDecodeError):
                 pass
 
         return None
@@ -174,7 +179,10 @@ class GeminiSkill(Skill):
 
         user_content = f"{prompt}"
 
-        for model_name in self.API_MODELS:
+        wanted = os.environ.get("GEMINI_MODEL", "").strip()
+        models = [wanted] + [m for m in self.API_MODELS if m != wanted] if wanted else self.API_MODELS
+        problem = "não foi possível falar com a API do Gemini. Verifique sua conexão com a internet"
+        for model_name in models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
             payload = {
                 "contents": [
@@ -191,23 +199,39 @@ class GeminiSkill(Skill):
 
             try:
                 resp = requests.post(url, json=payload, headers={"x-goog-api-key": api_key}, timeout=20)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    candidates = data.get("candidates", [])
-                    if candidates:
-                        raw_text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
-                        if raw_text:
-                            # Remove marcadores ** de negrito, menos na janela, que mostra Markdown
-                            cleaned = raw_text if config.RICH_REPLIES else re.sub(r"\*\*([^*]+)\*\*", r"\1", raw_text).replace("**", "")
-                            return f"✨ Gemini ({model_name}):\n{cleaned}"
-                elif resp.status_code in (400, 403):
-                    # Erro de chave inválida
-                    err_msg = resp.json().get("error", {}).get("message", "Chave inválida.")
-                    return f"Erro na API do Gemini: {err_msg}. Verifique a GEMINI_API_KEY."
-            except Exception:
+            except requests.exceptions.RequestException as exc:
+                problem = f"falha de conexão com a API do Gemini ({type(exc).__name__})"
                 continue
+            try:
+                data = resp.json()
+            except ValueError:
+                problem = f"a API do Gemini respondeu algo inválido (HTTP {resp.status_code})"
+                continue
+            message = (data.get("error") or {}).get("message", "") if isinstance(data, dict) else ""
+            if resp.status_code in (400, 401, 403):
+                # A chave é a mesma para todos os modelos: não adianta tentar o próximo
+                return f"Erro na API do Gemini: {message or 'chave recusada'}. Verifique a GEMINI_API_KEY."
+            if resp.status_code == 429:
+                return "Erro: a cota gratuita da API do Gemini acabou por agora. Tente de novo mais tarde."
+            if resp.status_code == 404:
+                # Modelo fora do ar ou com outro nome: tenta o seguinte
+                problem = f"o modelo {model_name} não está disponível na API"
+                continue
+            if resp.status_code != 200:
+                problem = f"a API do Gemini recusou o pedido (HTTP {resp.status_code}{': ' + message if message else ''})"
+                continue
+            candidates = data.get("candidates") or []
+            parts = (candidates[0].get("content") or {}).get("parts") or [{}] if candidates else [{}]
+            raw_text = "".join(str(part.get("text") or "") for part in parts).strip()
+            if not raw_text:
+                reason = candidates[0].get("finishReason", "") if candidates else (data.get("promptFeedback") or {}).get("blockReason", "")
+                problem = f"o Gemini não devolveu texto{f' ({reason})' if reason else ''}"
+                continue
+            # Remove marcadores ** de negrito, menos na janela, que mostra Markdown
+            cleaned = raw_text if config.RICH_REPLIES else re.sub(r"\*\*([^*]+)\*\*", r"\1", raw_text).replace("**", "")
+            return f"✨ Gemini ({model_name}):\n{cleaned}"
 
-        return "Erro: não foi possível obter resposta da API do Gemini no momento. Verifique sua conexão com a internet."
+        return f"Erro: {problem}."
 
     def _open_in_chromium(self, prompt: str) -> str:
         """
