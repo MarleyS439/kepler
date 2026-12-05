@@ -1,0 +1,192 @@
+"""
+Cada ferramenta de um servidor MCP vira uma habilidade do Kepler ("mcp_github_create_issue").
+
+As que só leem (o servidor marca com readOnlyHint) rodam direto; as demais pedem autorização a cada uso, até
+você escolher "livre" para elas em Habilidades (/skills). No modo offline, servidores remotos ficam desligados.
+"""
+
+import json
+import re
+import threading
+import unicodedata
+from typing import Any, Dict, List
+
+from skills.base import Skill
+from skills.mcp.client import McpError, Server, load_config
+
+_servers: Dict[str, Server] = {}
+_lock = threading.Lock()
+# Problema ao ler o mcp.json, mostrado no /mcp
+config_error = ""
+
+_STOPWORDS = {"the", "and", "for", "with", "from", "this", "that", "into", "your", "will", "when", "are", "use", "using",
+              "uma", "para", "com", "que", "dos", "das", "por"}
+
+
+def skill_name(server: str, tool: str) -> str:
+    return re.sub(r"[^a-z0-9_]+", "_", f"mcp_{server}_{tool}".lower()).strip("_")[:64]
+
+
+def _plain(text: str) -> str:
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+
+
+class McpToolSkill(Skill):
+    """Uma ferramenta de um servidor MCP."""
+
+    def __init__(self, server: Server, tool: Dict[str, Any]) -> None:
+        self.server, self.tool = server, tool
+        self._name = skill_name(server.name, tool["name"])
+        annotations = tool.get("annotations") or {}
+        self.read_only = annotations.get("readOnlyHint") is True
+        self.title = str(tool.get("title") or annotations.get("title") or tool["name"])
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def description(self) -> str:
+        text = " ".join(str(self.tool.get("description") or self.title).split())
+        return f"[{self.server.label}, via MCP] {text[:500]}"
+
+    @property
+    def parameters(self) -> Dict[str, Any]:
+        schema = self.tool.get("inputSchema")
+        schema = dict(schema) if isinstance(schema, dict) else {}
+        schema.setdefault("type", "object")
+        if not isinstance(schema.get("properties"), dict):
+            schema["properties"] = {}
+        return schema
+
+    def available(self) -> bool:
+        from config import config
+
+        return self.server.connection is not None and not (self.server.remote and config.OFFLINE_MODE)
+
+    @property
+    def unavailable_reason(self) -> str:
+        if self.server.remote:
+            from config import config
+
+            if config.OFFLINE_MODE:
+                return f"Aviso: o servidor MCP {self.server.label} está na internet, e o modo offline está ligado."
+        return f"Aviso: o servidor MCP {self.server.label} não está conectado. {self.server.error} Veja /mcp.".replace("  ", " ")
+
+    def execute(self, **kwargs: Any) -> str:
+        from skills import policy
+        from skills.guardrails import audit_log, confirm_user_action
+
+        # "perguntar" e "desligada" já foram tratados pelo registro; sem escolha, só o que lê roda direto
+        if not self.read_only and not policy.chosen(self.name):
+            detail = json.dumps(kwargs, ensure_ascii=False)
+            if not confirm_user_action(f"{self.server.label} · {self.title} (MCP)", detail[:2000]):
+                audit_log(self.name, "", detail[:500], "DENIED_BY_USER")
+                return f"Aviso: você não autorizou {self.title} ({self.server.label})."
+        try:
+            return self.server.call(self.tool["name"], kwargs)
+        except McpError as exc:
+            return f"Erro no servidor MCP {self.server.label}: {exc}."
+
+
+def _register(server: Server) -> List[str]:
+    """Põe as ferramentas do servidor no registro, nas permissões e no roteador."""
+    from actions.intent_router import RobustIntentRouter
+    from skills import policy
+    from skills.registry import registry
+
+    names = []
+    server_words = set(re.findall(r"[a-z0-9]{3,}", _plain(f"{server.name} {server.label}")))
+    for tool in server.tools:
+        skill = McpToolSkill(server, tool)
+        registry.register(skill)
+        policy.CATALOG[skill.name] = policy.Info(
+            f"{skill.title} ({server.label})", "network-server", "MCP",
+            "" if skill.read_only else "Pede autorização antes de usar, até você escolher \"livre\"")
+        tool_words = set(re.findall(r"[a-z0-9]{3,}", _plain(tool["name"].replace("_", " ").replace("-", " ")))) - _STOPWORDS
+        described = [w for w in re.findall(r"[a-z0-9]{3,}", _plain(str(tool.get("description") or ""))) if w not in _STOPWORDS]
+        RobustIntentRouter.add_dynamic(skill.name, server_words | tool_words,
+                                       " ".join([*server_words, *tool_words, *tool_words, *described[:60]]))
+        names.append(skill.name)
+    return names
+
+
+def _unregister(server: Server) -> None:
+    from actions.intent_router import RobustIntentRouter
+    from skills import policy
+    from skills.registry import registry
+
+    for tool in server.tools:
+        name = skill_name(server.name, tool["name"])
+        registry.unregister(name)
+        policy.CATALOG.pop(name, None)
+        RobustIntentRouter.remove_dynamic(name)
+
+
+def _start(server: Server) -> None:
+    try:
+        server.start()
+        server.error = ""
+    except McpError as exc:
+        server.error = str(exc)
+        return
+    with _lock:
+        _register(server)
+
+    def changed(method: str) -> None:
+        # O servidor avisou que as ferramentas mudaram
+        if method == "notifications/tools/list_changed":
+            threading.Thread(target=_refresh, args=(server,), daemon=True).start()
+
+    if hasattr(server.connection, "on_notification"):
+        server.connection.on_notification = changed
+
+
+def _refresh(server: Server) -> None:
+    try:
+        tools = server.list_tools()
+    except McpError:
+        return
+    with _lock:
+        _unregister(server)
+        server.tools = tools
+        _register(server)
+
+
+def start_all(wait: bool = False) -> None:
+    """Conecta os servidores do mcp.json, cada um na sua thread."""
+    global config_error
+    try:
+        configured = load_config()
+        config_error = ""
+    except McpError as exc:
+        configured, config_error = {}, str(exc)
+    threads = []
+    for name, settings in configured.items():
+        server = Server(name, settings)
+        _servers[name] = server
+        thread = threading.Thread(target=_start, args=(server,), daemon=True, name=f"mcp-inicio-{name}")
+        thread.start()
+        threads.append(thread)
+    if wait:
+        for thread in threads:
+            thread.join()
+
+
+def stop_all() -> None:
+    with _lock:
+        servers = list(_servers.values())
+        _servers.clear()
+        for server in servers:
+            _unregister(server)
+    for server in servers:
+        server.stop()
+
+
+def reload() -> None:
+    stop_all()
+    start_all(wait=True)
+
+
+def servers() -> List[Server]:
+    return list(_servers.values())

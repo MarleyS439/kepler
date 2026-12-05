@@ -291,11 +291,11 @@ def tool_line(name: str, args: Dict[str, Any], result: str, seconds: float) -> N
         console.print(Text(f"{_GUTTER}  {result.splitlines()[0][:200]}", "dim2"))
 
 
-_SECRET_RE = re.compile(r"^(/imagens\s+cloudflare\s+\S+\s+)\S+", re.IGNORECASE)
+_SECRET_RE = re.compile(r"^(/imagens\s+cloudflare\s+\S+\s+|/chave\s+\S+\s+|/mcp\s+segredo\s+\S+\s+)(?!sair\b|apagar\b|remover\b|off\b)\S+", re.IGNORECASE)
 
 
 def mask_secrets(text: str) -> str:
-    """Esconde o token de comandos como "/imagens cloudflare <conta> <token>" antes de mostrar ou guardar."""
+    """Esconde o token de comandos como "/imagens cloudflare <conta> <token>" e "/chave claude <chave>" antes de mostrar."""
     return _SECRET_RE.sub(lambda match: match[1] + "••••••", text)
 
 
@@ -339,7 +339,7 @@ def banner() -> None:
     }
     state = [
         mode_name(),
-        config.OLLAMA_MODEL,
+        config.model_label(),
         "offline" if config.OFFLINE_MODE else "online",
         *([f"espera '{config.wake_word()[0]}'"] if config.WAKEWORD_ENABLED else []),
     ]

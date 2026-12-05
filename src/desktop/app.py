@@ -311,6 +311,11 @@ class Backend(QObject):
         return self._eyes_frame
 
     @Slot(str, str)
+    def saveBrainKey(self, provider: str, key: str) -> None:
+        """Chave de API do Gemini, do Claude ou do GPT; vai direto ao assistente, fora da conversa."""
+        self.engine.send("brain_key", provider=provider, key=key)
+
+    @Slot(str, str)
     def saveImageAccount(self, account: str, token: str) -> None:
         """Conta e token da Cloudflare para gerar imagens; vão direto ao assistente, fora da conversa."""
         self.engine.send("image_account", account=account, token=token)

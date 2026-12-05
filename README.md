@@ -240,8 +240,47 @@ Os dados são do OpenStreetMap, um mapa colaborativo: pode faltar comércio em c
 Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é encaminhada ao Google Gemini. O padrão é `off`.
 
 - **Sem chave de API:** usa a página do Gemini em um navegador invisível, com perfil próprio e sem a sua conta. A página pode mudar, pedir verificação ou limitar o uso.
-- **Com chave:** para uso frequente, salve uma chave do Google AI Studio em `~/.voice_assistant/gemini.key`.
+- **Com chave:** para uso frequente, guarde uma chave do Google AI Studio com `/chave gemini <chave>` ou em **Configurações → Cérebro**. Ela fica no KWallet (o antigo `~/.voice_assistant/gemini.key` ainda funciona).
 - **Limite:** depende de o modelo admitir que não sabe. Uma resposta errada dada com confiança não é detectada.
+
+### Cérebro na nuvem (opcional)
+
+Por padrão, quem responde é o modelo local, no computador: de graça e sem enviar a conversa a ninguém. Quem quiser pode trocar por um serviço na nuvem, com a **própria chave de API**:
+
+| Serviço | Custo | Onde criar a chave |
+|---|---|---|
+| **Gemini** (Google) | Tem cota gratuita | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
+| **Claude** (Anthropic) | Pago: cada mensagem é cobrada na sua conta | [console.anthropic.com](https://console.anthropic.com/settings/keys) |
+| **GPT** (OpenAI) | Pago: cada mensagem é cobrada na sua conta | [platform.openai.com](https://platform.openai.com/api-keys) |
+
+1. Ponha a chave em **Configurações → Cérebro** (campo de senha) ou com `/chave gemini|claude|gpt <chave>`. Ela é conferida (listar os modelos não custa nada) e guardada no **KWallet**, nunca em arquivo, e não aparece na conversa nem no histórico das setas.
+2. Escolha em **Quem responde** ou com `/cerebro gemini|claude|gpt`. O modelo é escolhido sozinho (o de melhor custo-benefício que a conta tiver, como `claude-haiku-5-5`, `gemini-2.5-flash` ou `gpt-5-mini`); para outro, `/cerebro claude claude-sonnet-5-5`.
+3. `/cerebro` mostra as opções e `/cerebro local` volta ao modelo local. `/chave claude sair` apaga a chave.
+
+As habilidades funcionam igual. O modelo local fica de **reserva**: no modo offline, ou se o serviço falhar (sem internet, chave recusada, cota ou crédito esgotados), a resposta sai dele, com um aviso. Com um serviço na nuvem respondendo, o modelo local sai da RAM.
+
+**O que muda na privacidade:** a conversa inteira, incluindo resultados das habilidades (o que estava na tela, arquivos lidos, o que os olhos viram), vai para o serviço escolhido.
+
+### Servidores MCP
+
+O Kepler é cliente do [Model Context Protocol](https://modelcontextprotocol.io): as ferramentas de servidores MCP (arquivos, GitHub, bancos de dados, Notion e muitos outros) viram habilidades dele. A configuração fica em `~/.voice_assistant/mcp.json`, no mesmo formato do Claude Desktop (`/mcp editar` abre o arquivo):
+
+```json
+{
+  "mcpServers": {
+    "arquivos": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/home/eu/Documentos"]},
+    "github": {"command": "github-mcp-server", "args": ["stdio"], "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "kwallet:github"}},
+    "remoto": {"url": "https://exemplo.com/mcp", "headers": {"Authorization": "kwallet:remoto"}}
+  }
+}
+```
+
+- **Segredos no KWallet:** no lugar de um token, escreva `"kwallet:<nome>"` e guarde o valor com `/mcp segredo <nome> <valor>`. O valor não aparece na conversa nem no histórico.
+- **Locais e remotos:** servidores locais rodam como processos do Kepler (stdio) e terminam com ele; remotos usam Streamable HTTP e ficam desligados no modo offline. Login por OAuth não é suportado: use um token.
+- **Autorização:** ferramentas que o servidor marca como só leitura rodam direto; as demais pedem autorização a cada uso, até você escolher **livre** para elas em **Habilidades** (`/skills`). `"disabled": true` desliga um servidor sem apagar.
+- `/mcp` mostra os servidores e as ferramentas; `/mcp recarregar` reconecta depois de editar. O que cada servidor escreve na saída de erro fica em `~/.voice_assistant/mcp-logs/`.
+
+As ferramentas entram no mesmo roteador das outras habilidades: dizer o nome do servidor (*"no GitHub, abra uma issue..."*) ajuda o Kepler a escolher.
 
 ## Comandos e teclas
 
@@ -251,6 +290,9 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | `/wake on\|off` | Espera a palavra "Kepler" antes de ouvir |
 | `/online` `/offline` | Libera ou bloqueia as funções de internet, sem perder a conversa |
 | `/gemini auto\|perguntar\|off` | O que fazer quando o modelo local não souber |
+| `/cerebro [local\|gemini\|claude\|gpt] [modelo]` | Quem responde: o modelo local ou um serviço na nuvem com a sua chave |
+| `/chave gemini\|claude\|gpt <chave>\|sair` | Guarda no KWallet (ou apaga) a chave de API de um serviço |
+| `/mcp [recarregar\|editar\|segredo <nome> <valor>]` | Servidores MCP: estado, reconectar, editar o `mcp.json` e guardar tokens no KWallet |
 | `/local endereço\|auto\|apagar` | Onde você está |
 | `/nextcloud [endereço\|sair]` | Conecta suas tarefas e sua agenda. `/nextcloud tarefas <lista>` e `/nextcloud agenda <calendário>` escolhem onde salvar |
 | `/modelo [nome]` | Lista ou troca o modelo de IA ✱ |
@@ -312,6 +354,8 @@ No terminal:
 | Gemini | Só o texto da pergunta, sem a conversa nem os documentos | Google |
 | Reconhecer música | Uma assinatura calculada do trecho ouvido (não o áudio) | Shazam, pelo SongRec |
 | Gerar imagens | O prompt em inglês escrito a partir do pedido | Cloudflare Workers AI, se configurada, ou Pollinations |
+| Cérebro na nuvem (se você escolher) | A conversa inteira, com os resultados das habilidades | Google, Anthropic ou OpenAI |
+| Servidores MCP | Os argumentos das ferramentas chamadas | O servidor configurado (local ou remoto) |
 | Nextcloud | As tarefas e os eventos que você criar ou consultar. Com ele conectado, "me lembra de..." também vira tarefa | Só o seu servidor |
 | IP e teste de conexão | Uma consulta do seu IP público e o ping | ipify e o endereço testado |
 
@@ -344,8 +388,12 @@ O Kepler Eyes é local: as imagens da câmera ficam só na memória e nunca vão
 ├── audit.log         # Registro das ações sensíveis
 ├── nextcloud.json    # Endereço e senha de aplicativo do Nextcloud, se você conectar
 ├── gemini-profile/   # Perfil do navegador invisível usado com o Gemini
-└── gemini.key        # Opcional: chave da API do Gemini
+├── mcp.json          # Servidores MCP (segredos ficam no KWallet)
+├── mcp-logs/         # Saída de erro de cada servidor MCP
+└── cloudflare_uso.json  # Neurons gastos hoje na Cloudflare
 ```
+
+Chaves e tokens (Gemini, Claude, GPT, Cloudflare e segredos dos servidores MCP) ficam no **KWallet**, na pasta *Kepler*, e não em arquivos.
 
 ## Desempenho
 
@@ -387,7 +435,8 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 | `WHISPER_MODEL_SIZE` | conforme `/transcricao` | Modelo de transcrição |
 | `WHISPER_LANG` | `pt` | Idioma da transcrição |
 | `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
-| `GEMINI_API_KEY` | nenhuma | Chave do Gemini, no lugar do arquivo `gemini.key` ou do `.env` da pasta do projeto |
+| `GEMINI_API_KEY` | nenhuma | Chave do Gemini, no lugar do KWallet |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | nenhuma | Chaves do Claude e do GPT, no lugar do KWallet |
 | `KEPLER_SONG_SECONDS` | `6` | Segundos ouvidos em cada tentativa de reconhecer música |
 | `KEPLER_IMAGE_STEPS` | `4` | Passos do FLUX.1 na Cloudflare (1 a 8): mais passos, mais detalhe e mais gasto da cota |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | — | Conta e token da Cloudflare para gerar imagens, no lugar de **Configurações → Gerar imagens** |

@@ -60,6 +60,10 @@ class SkillRegistry:
         """
         self._skills[skill.name] = skill
 
+    def unregister(self, name: str) -> None:
+        """Tira uma habilidade do catálogo (as de servidores MCP desconectados)."""
+        self._skills.pop(name, None)
+
     def get(self, name: str) -> Optional[Skill]:
         """
         Recupera uma skill pelo seu identificador.

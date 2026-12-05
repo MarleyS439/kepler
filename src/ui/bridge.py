@@ -128,6 +128,20 @@ class Bridge:
         keys = providers.credentials()
         return f"…{keys[0][-4:]}" if keys else ""
 
+    def _save_brain_key(self, name: str, value: str) -> None:
+        """Confere e guarda no KWallet a chave de um serviço na nuvem, vinda da tela de configurações."""
+        from core import cloud
+        from core.wallet import WalletError
+
+        info = cloud.provider(name)
+        if info and value.strip():
+            try:
+                chosen = cloud.connect(info.name, value.strip())
+                self.emit("notice", text=f"Chave do {info.label} guardada no KWallet. Modelo: {chosen}.", style="ok")
+            except (cloud.CloudError, WalletError) as exc:
+                self.emit("notice", text=f"Não salvei: {exc}.", style="error")
+        self._send_details()
+
     @staticmethod
     def _image_quota() -> str:
         from skills.image import providers
@@ -182,6 +196,7 @@ class Bridge:
             "state",
             name=config.ASSISTANT_NAME,
             model=config.OLLAMA_MODEL,
+            brain=config.model_label(),
             mode=current_mode(),
             offline=config.OFFLINE_MODE,
             wake=config.WAKEWORD_ENABLED and config.LISTEN_ENABLED,
@@ -192,6 +207,9 @@ class Bridge:
 
     def _send_details(self) -> None:
         """Envia o que só aparece nas telas de configuração e de habilidades."""
+        from core import cloud
+        from skills.mcp import skill as mcp
+
         place, account = location.saved_place(), nextcloud.load_account()
         self.emit(
             "details",
@@ -201,6 +219,13 @@ class Bridge:
             ktasks=config.KTASKS,
             ktasks_found=ktasks_store.installed(),
             images=self._image_account(),
+            mcp=[{"name": server.label, "ok": server.connection is not None, "tools": len(server.tools), "error": server.error}
+                 for server in mcp.servers()],
+            mcp_error=mcp.config_error,
+            brain=cloud.active() or "local",
+            brains=[{"name": info.name, "label": info.label, "company": info.company, "free": info.free,
+                     "model": cloud.model(info.name), "configured": bool(cloud.key(info.name)), "keys_url": info.keys_url}
+                    for info in cloud.PROVIDERS.values()],
             images_quota=self._image_quota(),
             thinking_supported=llm.supports_thinking(),
             cpu_profiles=[{"name": name, "text": f"{cores} núcleos, {text}"} for name, (cores, text) in config.CPU_PROFILES.items()],
@@ -276,6 +301,9 @@ class Bridge:
                 from eyes.manager import eyes
 
                 eyes.set_preview(message.get("on") is True)
+            elif kind == "brain_key":
+                threading.Thread(target=self._save_brain_key, args=(str(message.get("provider") or ""), str(message.get("key") or "")),
+                                 daemon=True, name="cerebro-chave").start()
             elif kind == "image_account":
                 threading.Thread(target=self._save_image_account, args=(str(message.get("account") or ""), str(message.get("token") or "")),
                                  daemon=True, name="imagens-conta").start()

@@ -57,6 +57,67 @@ FormCard.FormCardPage {
     }
 
     FormCard.FormHeader {
+        title: "Cérebro"
+    }
+    FormCard.FormCard {
+        FormCard.FormComboBoxDelegate {
+            id: brainChoice
+
+            readonly property var items: [{ name: "local", text: "Modelo local (no computador, privado)" }].concat(
+                (page.details.brains ?? []).filter(item => item.configured).map(item => ({
+                    name: item.name, text: `${item.label}: ${item.model} (${item.free ? "cota gratuita" : "pago"})` })))
+            text: "Quem responde"
+            description: page.details.brain && page.details.brain !== "local"
+                ? "As conversas vão para o serviço escolhido. O modelo local fica de reserva e volta no modo offline"
+                : "Para usar o Gemini, o Claude ou o GPT, ponha a sua chave abaixo"
+            model: items
+            textRole: "text"
+            valueRole: "name"
+            currentIndex: Math.max(0, items.findIndex(item => item.name === (page.details.brain ?? "local")))
+            onActivated: index => backend.command(`/cerebro ${items[index].name}`)
+        }
+        Repeater {
+            model: page.details.brains ?? []
+
+            delegate: ColumnLayout {
+                required property var modelData
+
+                Layout.fillWidth: true
+                spacing: 0
+
+                FormCard.FormDelegateSeparator {}
+                FormCard.FormTextFieldDelegate {
+                    id: brainKey
+
+                    visible: !modelData.configured
+                    label: `Chave do ${modelData.label} (${modelData.company})`
+                    placeholderText: modelData.free ? "Tem cota gratuita" : "Pago: cada mensagem é cobrada na sua conta"
+                    echoMode: TextInput.Password
+                    onAccepted: if (text.length > 0) { backend.saveBrainKey(modelData.name, text); text = ""; }
+                }
+                FormCard.FormButtonDelegate {
+                    visible: !modelData.configured
+                    text: `Conferir e guardar no KWallet`
+                    description: `Crie a chave em ${modelData.keys_url}`
+                    icon.name: "document-save"
+                    enabled: brainKey.text.length > 0
+                    onClicked: {
+                        backend.saveBrainKey(modelData.name, brainKey.text);
+                        brainKey.text = "";
+                    }
+                }
+                FormCard.FormButtonDelegate {
+                    visible: modelData.configured
+                    text: `Remover a chave do ${modelData.label}`
+                    description: `Guardada no KWallet · modelo ${modelData.model}`
+                    icon.name: "edit-delete"
+                    onClicked: backend.command(`/chave ${modelData.name} sair`)
+                }
+            }
+        }
+    }
+
+    FormCard.FormHeader {
         title: "Modelo de IA"
     }
     FormCard.FormCard {
@@ -108,6 +169,38 @@ FormCard.FormCardPage {
             enabled: page.details.ktasks_found !== false || checked
             checked: page.details.ktasks ?? false
             onToggled: backend.command(`/ktasks ${checked ? "on" : "off"}`)
+        }
+    }
+
+    FormCard.FormHeader {
+        title: "Servidores MCP"
+    }
+    FormCard.FormCard {
+        FormCard.FormTextDelegate {
+            visible: (page.details.mcp ?? []).length === 0
+            text: page.details.mcp_error ? "O mcp.json tem um erro" : "Nenhum servidor configurado"
+            description: page.details.mcp_error || "Ferramentas de outros programas (arquivos, GitHub, bancos de dados…) viram habilidades. Mesmo formato do Claude Desktop"
+        }
+        Repeater {
+            model: page.details.mcp ?? []
+
+            delegate: FormCard.FormTextDelegate {
+                required property var modelData
+
+                text: modelData.name
+                description: modelData.ok ? `${modelData.tools} ferramentas` : (modelData.error || "Conectando…")
+                icon.name: modelData.ok ? "network-connect" : "network-disconnect"
+            }
+        }
+        FormCard.FormButtonDelegate {
+            text: "Editar mcp.json"
+            icon.name: "document-edit"
+            onClicked: backend.command("/mcp editar")
+        }
+        FormCard.FormButtonDelegate {
+            text: "Reconectar"
+            icon.name: "view-refresh"
+            onClicked: backend.command("/mcp recarregar")
         }
     }
 

@@ -1,0 +1,248 @@
+"""Cérebro na nuvem (Gemini, Claude, GPT) com o modelo local de reserva, e o cliente MCP."""
+
+import json
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+SRC_DIR = Path(__file__).resolve().parent.parent / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from config import config  # noqa: E402
+from core import cloud, llm  # noqa: E402
+from skills.mcp import client, skill as mcp  # noqa: E402
+
+
+def _sse(*events, ok=True, status=200):
+    response = MagicMock(ok=ok, status_code=status)
+    response.iter_lines.return_value = [f"data: {json.dumps(event)}" for event in events] + ["data: [DONE]"]
+    response.__enter__ = lambda self: self
+    response.__exit__ = lambda self, *args: None
+    return response
+
+
+MESSAGES = [
+    {"role": "system", "content": "Você é o Kepler."},
+    {"role": "user", "content": "oi"},
+    {"role": "assistant", "content": "Olá!"},
+    {"role": "system", "content": "Ferramentas: nenhuma."},
+    {"role": "user", "content": "que horas são?"},
+]
+
+
+class SplitTest(unittest.TestCase):
+    def test_middle_system_messages_join_the_user_turn(self):
+        system, turns = cloud._split(MESSAGES)
+        self.assertEqual(system, "Você é o Kepler.")
+        self.assertEqual([t["role"] for t in turns], ["user", "assistant", "user"])
+        self.assertIn("[Instruções do sistema]\nFerramentas: nenhuma.\n\nque horas são?", turns[-1]["content"])
+
+    def test_starts_with_user(self):
+        _, turns = cloud._split([{"role": "assistant", "content": "oi"}])
+        self.assertEqual(turns[0]["role"], "user")
+
+
+class StreamTest(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(cloud, "key", return_value="chave")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_stream(self, name, response):
+        with patch.object(cloud.requests, "post", return_value=response) as post:
+            chunks = list(cloud.stream(name, MESSAGES, 50))
+        return "".join(c.text for c in chunks), chunks[-1], post.call_args
+
+    def test_claude(self):
+        text, last, call = self.run_stream("claude", _sse(
+            {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "São "}},
+            {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "10h."}},
+            {"type": "message_delta", "delta": {"stop_reason": "max_tokens"}, "usage": {"output_tokens": 5}}))
+        self.assertEqual(text, "São 10h.")
+        self.assertTrue(last.done and last.truncated)
+        self.assertEqual(last.tokens, 5)
+        self.assertEqual(call.kwargs["headers"]["x-api-key"], "chave")
+        self.assertEqual(call.kwargs["json"]["system"], "Você é o Kepler.")
+
+    def test_gemini_skips_thoughts(self):
+        text, last, call = self.run_stream("gemini", _sse(
+            {"candidates": [{"content": {"parts": [{"text": "pensando...", "thought": True}, {"text": "São 10h."}]}}]},
+            {"candidates": [{"finishReason": "STOP"}], "usageMetadata": {"candidatesTokenCount": 4}}))
+        self.assertEqual(text, "São 10h.")
+        self.assertFalse(last.truncated)
+        self.assertEqual(call.kwargs["json"]["contents"][1]["role"], "model")
+
+    def test_openai_reasoning_model(self):
+        with patch.object(cloud, "model", return_value="gpt-5-mini"):
+            text, last, call = self.run_stream("openai", _sse(
+                {"choices": [{"delta": {"content": "São 10h."}}]},
+                {"choices": [{"delta": {}, "finish_reason": "length"}]}, {"choices": [], "usage": {"completion_tokens": 3}}))
+        self.assertEqual(text, "São 10h.")
+        self.assertTrue(last.truncated)
+        self.assertNotIn("temperature", call.kwargs["json"])
+        self.assertEqual(call.kwargs["json"]["reasoning_effort"], "low")
+
+    def test_errors_are_friendly(self):
+        bad = MagicMock(ok=False, status_code=401, reason="Unauthorized")
+        bad.json.return_value = {"error": {"message": "invalid x-api-key"}}
+        with patch.object(cloud.requests, "post", return_value=bad), self.assertRaises(cloud.CloudError) as caught:
+            list(cloud.stream("claude", MESSAGES))
+        self.assertIn("recusou a chave", str(caught.exception))
+
+
+class BrainTest(unittest.TestCase):
+    def test_active_needs_key_and_online(self):
+        with patch.object(config, "BRAIN", "claude"), patch.object(cloud, "key", return_value="k"):
+            with patch.object(config, "OFFLINE_MODE", False):
+                self.assertEqual(cloud.active(), "claude")
+            with patch.object(config, "OFFLINE_MODE", True):
+                self.assertEqual(cloud.active(), "")
+        with patch.object(config, "BRAIN", "claude"), patch.object(cloud, "key", return_value=""):
+            self.assertEqual(cloud.active(), "")
+
+    def test_falls_back_to_local_when_the_cloud_fails(self):
+        local = MagicMock()
+        local.__enter__ = lambda self: self
+        local.__exit__ = lambda self, *args: None
+        local.iter_lines.return_value = [json.dumps({"message": {"content": "local"}, "done": True}).encode()]
+        with patch.object(llm, "_cloud", return_value="claude"), \
+                patch.object(cloud, "stream", side_effect=cloud.CloudError("o Claude recusou a chave")), \
+                patch.object(llm._session, "post", return_value=local), patch.object(llm, "_fallback_notice") as warned:
+            self.assertEqual(llm.complete(MESSAGES), "local")
+        self.assertIn("modelo local", warned.call_args.args[0])
+
+    def test_cloud_answers_when_working(self):
+        with patch.object(llm, "_cloud", return_value="gemini"), \
+                patch.object(cloud, "stream", return_value=iter([llm.Chunk(text="nuvem"), llm.Chunk(done=True)])), \
+                patch.object(llm._session, "post") as ollama:
+            self.assertEqual(llm.complete(MESSAGES), "nuvem")
+        ollama.assert_not_called()
+
+    def test_connect_saves_in_kwallet_and_picks_a_model(self):
+        stored = {}
+        with patch.object(cloud, "list_models", return_value=["claude-opus-5-5", "claude-haiku-5-5"]), \
+                patch.object(cloud.wallet, "write", side_effect=stored.__setitem__), \
+                patch.object(config, "BRAIN_MODELS", {}), patch("core.settings.save"):
+            self.assertEqual(cloud.connect("claude", "sk-ant-x"), "claude-haiku-5-5")
+        self.assertEqual(stored, {"api-claude": "sk-ant-x"})
+        cloud._keys.pop("claude", None)
+
+    def test_choose_model_accepts_dated_versions(self):
+        self.assertEqual(cloud.choose_model("openai", ["gpt-4o-mini", "gpt-5-mini-2026-08-07"]), "gpt-5-mini-2026-08-07")
+
+    def test_secrets_are_masked(self):
+        from ui.render import mask_secrets
+
+        self.assertEqual(mask_secrets("/chave claude sk-ant-123"), "/chave claude ••••••")
+        self.assertEqual(mask_secrets("/chave claude sair"), "/chave claude sair")
+        self.assertEqual(mask_secrets("/mcp segredo github ghp_abc"), "/mcp segredo github ••••••")
+
+
+FAKE_SERVER = textwrap.dedent('''
+    import json, sys
+    for line in sys.stdin:
+        msg = json.loads(line)
+        if "method" not in msg:
+            continue
+        method, ident = msg["method"], msg.get("id")
+        if method == "initialize":
+            print(json.dumps({"jsonrpc": "2.0", "method": "ping", "id": "srv-1"}), flush=True)
+            result = {"protocolVersion": msg["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                      "serverInfo": {"name": "teste", "title": "Teste"}}
+        elif method == "tools/list":
+            result = {"tools": [
+                {"name": "echo", "description": "Repeats the text back", "annotations": {"readOnlyHint": True},
+                 "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+                {"name": "delete_note", "description": "Deletes a note", "inputSchema": {"type": "object"}}]}
+        elif method == "tools/call":
+            args = msg["params"]["arguments"]
+            result = {"content": [{"type": "text", "text": "eco: " + str(args.get("text", ""))}]}
+        else:
+            continue
+        if ident is not None:
+            print(json.dumps({"jsonrpc": "2.0", "id": ident, "result": result}), flush=True)
+''')
+
+
+class McpTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        (self.folder / "servidor.py").write_text(FAKE_SERVER, encoding="utf-8")
+        for name, value in (("CONFIG_FILE", self.folder / "mcp.json"), ("LOG_DIR", self.folder / "logs")):
+            patcher = patch.object(client, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(mcp.stop_all)
+
+    def write_config(self, servers):
+        client.CONFIG_FILE.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+
+    def test_tools_become_skills(self):
+        from actions.intent_router import RobustIntentRouter
+        from skills.registry import registry
+
+        self.write_config({"teste": {"command": sys.executable, "args": [str(self.folder / "servidor.py")]},
+                           "desligado": {"command": "nao-existe", "disabled": True}})
+        mcp.start_all(wait=True)
+        server = mcp.servers()[0]
+        self.assertEqual((server.label, len(server.tools), server.error), ("Teste", 2, ""))
+        self.assertEqual(len(mcp.servers()), 1, "servidores com disabled ficam de fora")
+
+        echo = registry.get("mcp_teste_echo")
+        self.assertIsNotNone(echo)
+        self.assertEqual(registry.execute("mcp_teste_echo", text="olá"), "eco: olá")
+        self.assertIn("mcp_teste_echo", RobustIntentRouter.SKILL_RULES)
+
+        with patch("skills.guardrails.confirm_user_action", return_value=False) as asked:
+            self.assertIn("não autorizou", registry.execute("mcp_teste_delete_note"))
+        asked.assert_called_once()
+
+        mcp.stop_all()
+        self.assertIsNone(registry.get("mcp_teste_echo"))
+        self.assertNotIn("mcp_teste_echo", RobustIntentRouter.SKILL_RULES)
+
+    def test_missing_command_and_broken_config(self):
+        self.write_config({"quebrado": {"command": "comando-que-nao-existe-xyz"}})
+        mcp.start_all(wait=True)
+        self.assertIn("não foi encontrado", mcp.servers()[0].error)
+        client.CONFIG_FILE.write_text("{ isto não é json", encoding="utf-8")
+        mcp.reload()
+        self.assertIn("não é um JSON válido", mcp.config_error)
+
+    def test_secrets_come_from_kwallet(self):
+        with patch.object(client.wallet, "read", side_effect=lambda entry: "ghp_x" if entry == "mcp-github" else None):
+            self.assertEqual(client._resolve({"TOKEN": "kwallet:github", "OUTRO": "normal"}), {"TOKEN": "ghp_x", "OUTRO": "normal"})
+            with self.assertRaises(client.McpError) as caught:
+                client._resolve({"TOKEN": "kwallet:faltando"})
+        self.assertIn("/mcp segredo faltando", str(caught.exception))
+
+    def test_http_server_with_sse_answer(self):
+        init = MagicMock(status_code=200, headers={"Mcp-Session-Id": "s1", "content-type": "application/json"})
+        init.json.return_value = {"jsonrpc": "2.0", "id": 1, "result": {"serverInfo": {"name": "remoto"}}}
+        listed = MagicMock(status_code=200, headers={"content-type": "text/event-stream"})
+        listed.iter_lines.return_value = ["event: message", 'data: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"busca"}]}}']
+        for response in (init, listed):
+            response.__enter__ = lambda self: self
+            response.__exit__ = lambda self, *args: None
+        notified = MagicMock(status_code=202, headers={})
+        with patch.object(client.requests, "post", side_effect=[init, notified, listed]) as post:
+            server = client.Server("remoto", {"url": "https://exemplo.com/mcp"})
+            server.start()
+        self.assertEqual([t["name"] for t in server.tools], ["busca"])
+        self.assertEqual(post.call_args.kwargs["headers"]["Mcp-Session-Id"], "s1")
+        self.assertTrue(server.remote)
+
+    def test_content_text(self):
+        self.assertEqual(client.content_text({"content": [{"type": "text", "text": "a"}, {"type": "image", "mimeType": "image/png"}]}),
+                         "a\n[imagem image/png]")
+        self.assertEqual(client.content_text({"structuredContent": {"x": 1}}), '{"x": 1}')
+
+
+if __name__ == "__main__":
+    unittest.main()

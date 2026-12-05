@@ -275,6 +275,28 @@ def set_gemini_mode(mode: str) -> str:
     return GEMINI_MODES[mode]
 
 
+# Quem responde: "local" (Ollama) ou um serviço na nuvem com a chave da pessoa ("gemini", "claude", "openai")
+BRAIN: str = str(settings.load().get("brain") or "local")
+# Modelo escolhido em cada serviço na nuvem
+BRAIN_MODELS: Dict[str, str] = dict(settings.load().get("brain_models") or {})
+
+
+def set_brain(name: str, model: str = "") -> None:
+    """Escolhe quem responde e, para um serviço na nuvem, o modelo dele; guarda a escolha."""
+    global BRAIN
+    BRAIN = name
+    if model and name != "local":
+        BRAIN_MODELS[name] = model
+    settings.save(brain=name, brain_models=BRAIN_MODELS)
+
+
+def model_label() -> str:
+    """O modelo que responde agora, como aparece na barra."""
+    from core import cloud
+
+    return cloud.label() or OLLAMA_MODEL
+
+
 def set_ktasks(enabled: bool) -> None:
     """Liga ou desliga a integração com o KTasks e guarda a escolha."""
     global KTASKS

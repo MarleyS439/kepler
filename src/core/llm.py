@@ -73,8 +73,17 @@ def _mark_ready(setup: Tuple[Any, ...]) -> None:
     _ready_until, _ready_setup = time.monotonic() + KEEP_ALIVE, setup
 
 
+def _cloud() -> str:
+    """O serviço na nuvem que responde agora; vazio quando é o modelo local."""
+    from core import cloud
+
+    return cloud.active()
+
+
 def is_loading() -> bool:
     """Indica se uma resposta agora ainda depende de carregar o modelo do disco."""
+    if _cloud():
+        return False
     return time.monotonic() > _ready_until or _ready_setup != _setup()
 
 
@@ -92,6 +101,8 @@ def capabilities(model: str = "") -> FrozenSet[str]:
 
 
 def supports_thinking(model: str = "") -> bool:
+    if not model and _cloud():
+        return False
     return "thinking" in capabilities(model)
 
 
@@ -144,6 +155,20 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
     Raises:
         LLMError: Servidor indisponível, modelo ausente ou erro durante a geração.
     """
+    name = _cloud()
+    if name:
+        from core import cloud
+
+        try:
+            replies = cloud.stream(name, messages, num_predict)
+            first = next(replies)
+        except cloud.CloudError as exc:
+            # O serviço falhou antes de responder: o modelo local responde no lugar
+            _fallback_notice(f"{exc}. Respondi com o modelo local.")
+        else:
+            yield first
+            yield from replies
+            return
     payload = _payload(messages, stream=True, num_predict=num_predict)
     setup = _setup()
     try:
@@ -171,6 +196,15 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
         raise _friendly_error(exc) from exc
 
 
+def _fallback_notice(text: str) -> None:
+    try:
+        from ui.render import notice
+
+        notice(text[0].upper() + text[1:], "warn", "·")
+    except Exception:  # noqa: BLE001 - sem interface (testes, scripts), o aviso não tem para onde ir
+        pass
+
+
 def complete(messages: List[Dict[str, Any]], num_predict: int = 300) -> str:
     """Gera uma resposta completa, sem streaming (uso interno, como resumos)."""
     return "".join(chunk.text for chunk in stream_chat(messages, num_predict=num_predict)).strip()
@@ -181,6 +215,8 @@ def warmup() -> None:
     Carrega o modelo e já processa o system prompt, que fica em cache no Ollama.
     Usa as mesmas opções das chamadas reais; do contrário o aquecimento seria descartado.
     """
+    if _cloud():
+        return
     messages = [
         {"role": "system", "content": config.build_system_prompt(config.OFFLINE_MODE)},
         {"role": "user", "content": "oi"},
@@ -218,7 +254,8 @@ def warmup_async() -> None:
     _last_used = time.monotonic()
 
     def _run() -> None:
-        config.unload_inactive_models(keep_model=config.OLLAMA_MODEL)
+        # Com um serviço na nuvem respondendo, o modelo local sai da RAM
+        config.unload_inactive_models(keep_model="" if _cloud() else config.OLLAMA_MODEL)
         warmup()
 
     threading.Thread(target=_run, daemon=True).start()

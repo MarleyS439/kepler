@@ -235,11 +235,15 @@ def serve_window() -> None:
     from core import llm
     from ui import bridge
 
+    from skills.mcp import skill as mcp
+
     window = bridge.start()
     warm_audio()
+    mcp.start_all()
     try:
         conversation_loop()
     finally:
+        mcp.stop_all()
         window.stop()
         llm.unload()
 
@@ -268,14 +272,18 @@ def main() -> None:
     try:
         if args.pergunta:
             sys.exit(answer_once(" ".join(args.pergunta)))
+        from skills.mcp import skill as mcp
+
         llm.warmup_async()
         warm_audio()
+        mcp.start_all()
         prompt.start()
         try:
             banner()
             conversation_loop()
         finally:
             prompt.stop()
+            mcp.stop_all()
             llm.unload()
     except KeyboardInterrupt:
         print()

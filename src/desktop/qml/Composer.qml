@@ -446,7 +446,7 @@ QQC2.Pane {
 
             QQC2.Label {
                 Layout.fillWidth: true
-                text: backend.state.model
+                text: backend.state.brain || backend.state.model
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 font: Kirigami.Theme.smallFont

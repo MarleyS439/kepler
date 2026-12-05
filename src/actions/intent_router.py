@@ -439,6 +439,17 @@ class RobustIntentRouter:
     )
 
     @classmethod
+    def add_dynamic(cls, skill: str, keywords: set, profile: str, weight: int = 3) -> None:
+        """Regras de uma habilidade que só existe em tempo de execução (ferramentas de servidores MCP)."""
+        cls.SKILL_RULES[skill] = {"keywords": set(keywords), "patterns": [], "weight": weight}
+        cls.SKILL_PROFILES[skill] = profile
+
+    @classmethod
+    def remove_dynamic(cls, skill: str) -> None:
+        cls.SKILL_RULES.pop(skill, None)
+        cls.SKILL_PROFILES.pop(skill, None)
+
+    @classmethod
     def filter_skills(cls, query: str, available_skills: List[str], is_offline: bool = False) -> List[str]:
         """
         Determina o subconjunto ideal de ferramentas candidatas para a solicitação.

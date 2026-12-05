@@ -1,0 +1,361 @@
+"""
+Cérebro na nuvem, opcional: Gemini (Google), Claude (Anthropic) ou GPT (OpenAI) no lugar do modelo local.
+
+Só funciona com a chave da própria pessoa, guardada no KWallet. O Ollama continua sendo o padrão e a reserva: sem
+chave, no modo offline ou quando o serviço falha, a resposta sai do modelo local. As habilidades funcionam igual,
+porque o agente conversa em texto puro (as chamadas de ferramenta vão escritas na resposta).
+
+Custos: o Gemini tem uma cota gratuita; o Claude e o GPT cobram cada mensagem na conta de quem pôs a chave.
+"""
+
+import json
+import os
+from dataclasses import dataclass
+from typing import Any, Dict, Iterator, List, Optional, Tuple
+
+import requests
+
+from core import wallet
+from core.llm import Chunk, LLMError
+
+TIMEOUT = (5, 120)
+# Folga para os modelos que raciocinam antes de responder: o raciocínio sai do mesmo limite de tokens
+REASONING_TOKENS = 2048
+
+
+class CloudError(LLMError):
+    """Falha de um serviço na nuvem, com mensagem pronta para o usuário."""
+
+
+@dataclass(frozen=True)
+class Provider:
+    name: str
+    label: str
+    company: str
+    env: str
+    # Modelos preferidos, do melhor custo-benefício para trás; o primeiro que a conta tiver é o escolhido
+    preferred: Tuple[str, ...]
+    free: bool
+    keys_url: str
+
+
+PROVIDERS: Dict[str, Provider] = {
+    "gemini": Provider("gemini", "Gemini", "Google", "GEMINI_API_KEY",
+                       ("gemini-3-flash", "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"), True,
+                       "https://aistudio.google.com/apikey"),
+    "claude": Provider("claude", "Claude", "Anthropic", "ANTHROPIC_API_KEY",
+                       ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "claude-sonnet-4-5"), False,
+                       "https://console.anthropic.com/settings/keys"),
+    "openai": Provider("openai", "GPT", "OpenAI", "OPENAI_API_KEY",
+                       ("gpt-5-mini", "gpt-5.1-mini", "gpt-4.1-mini", "gpt-4o-mini"), False,
+                       "https://platform.openai.com/api-keys"),
+}
+ALIASES = {"gpt": "openai", "chatgpt": "openai", "anthropic": "claude", "google": "gemini"}
+# Modelos que não servem para conversa (voz, imagem, embeddings...)
+_NOT_CHAT = ("tts", "image", "audio", "live", "embed", "realtime", "transcribe", "search", "vision", "aqa", "imagen", "veo")
+
+_keys: Dict[str, Optional[str]] = {}
+
+
+def provider(name: str) -> Optional[Provider]:
+    name = (name or "").strip().lower()
+    return PROVIDERS.get(ALIASES.get(name, name))
+
+
+def _wallet_key(name: str) -> str:
+    return f"api-{name}"
+
+
+def key(name: str) -> str:
+    """A chave do serviço: do ambiente ou do KWallet (lida uma vez por sessão). Vazio se não houver."""
+    info = PROVIDERS[name]
+    from_env = os.getenv(info.env, "").strip()
+    if from_env:
+        return from_env
+    if name not in _keys:
+        _keys[name] = (wallet.read(_wallet_key(name)) or "").strip() or None
+    return _keys[name] or ""
+
+
+def save_key(name: str, value: str) -> None:
+    """Guarda a chave no KWallet. Raises wallet.WalletError."""
+    wallet.write(_wallet_key(name), value)
+    _keys[name] = value
+
+
+def forget_key(name: str) -> bool:
+    _keys[name] = None
+    return wallet.remove(_wallet_key(name))
+
+
+def configured() -> List[str]:
+    """Serviços com chave."""
+    return [name for name in PROVIDERS if key(name)]
+
+
+def active() -> str:
+    """O serviço que responde agora, ou vazio quando é o modelo local."""
+    from config import config
+
+    name = config.BRAIN
+    if name == "local" or name not in PROVIDERS or config.OFFLINE_MODE:
+        return ""
+    return name if key(name) else ""
+
+
+def model(name: str) -> str:
+    from config import config
+
+    return config.BRAIN_MODELS.get(name) or PROVIDERS[name].preferred[0]
+
+
+def label(name: str = "") -> str:
+    """Como o cérebro aparece na barra: "claude-haiku-5-5 · Claude"."""
+    name = name or active()
+    return f"{model(name)} · {PROVIDERS[name].label}" if name else ""
+
+
+# ---- chaves e modelos
+
+
+def _get(url: str, headers: Dict[str, str]) -> requests.Response:
+    try:
+        return requests.get(url, headers=headers, timeout=15)
+    except requests.exceptions.RequestException as exc:
+        raise CloudError(f"não consegui falar com o serviço ({exc.__class__.__name__})") from None
+
+
+def list_models(name: str, value: str) -> List[str]:
+    """Modelos de conversa da conta. Listar não gasta cota nem custa nada. Raises CloudError (chave recusada)."""
+    if name == "gemini":
+        response = _get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {"x-goog-api-key": value})
+        found = [m["name"].removeprefix("models/") for m in _json(response).get("models", [])
+                 if "generateContent" in m.get("supportedGenerationMethods", [])]
+    elif name == "claude":
+        response = _get("https://api.anthropic.com/v1/models?limit=1000", _claude_headers(value))
+        found = [m["id"] for m in _json(response).get("data", [])]
+    else:
+        response = _get("https://api.openai.com/v1/models", {"Authorization": f"Bearer {value}"})
+        found = [m["id"] for m in _json(response).get("data", []) if m.get("id", "").startswith(("gpt-", "o", "chatgpt"))]
+    if response.status_code in (400, 401, 403):
+        raise CloudError("a chave foi recusada")
+    if not response.ok:
+        raise CloudError(f"o serviço respondeu com erro ({response.status_code})")
+    return [m for m in found if not any(word in m for word in _NOT_CHAT)]
+
+
+def connect(name: str, value: str) -> str:
+    """Confere a chave, guarda no KWallet e escolhe o modelo. Devolve o modelo. Raises CloudError ou wallet.WalletError."""
+    from config import config
+    from core import settings
+
+    models = list_models(name, value)
+    save_key(name, value)
+    current = config.BRAIN_MODELS.get(name)
+    if not current or (models and current not in models):
+        config.BRAIN_MODELS[name] = choose_model(name, models)
+        settings.save(brain_models=config.BRAIN_MODELS)
+    return config.BRAIN_MODELS[name]
+
+
+def disconnect(name: str) -> bool:
+    """Apaga a chave do KWallet; se o serviço respondia, volta ao modelo local."""
+    from config import config
+
+    if config.BRAIN == name:
+        config.set_brain("local")
+    return forget_key(name)
+
+
+def choose_model(name: str, models: List[str]) -> str:
+    """O melhor modelo da lista de preferência que a conta tem; uma versão datada também vale."""
+    for wanted in PROVIDERS[name].preferred:
+        if wanted in models:
+            return wanted
+        dated = sorted((m for m in models if m.startswith(f"{wanted}-") and "preview" not in m), reverse=True)
+        if dated:
+            return dated[0]
+    return models[0] if models else PROVIDERS[name].preferred[0]
+
+
+def _json(response: requests.Response) -> Dict[str, Any]:
+    try:
+        data = response.json()
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+# ---- conversa
+
+
+def _split(messages: List[Dict[str, Any]]) -> Tuple[str, List[Dict[str, str]]]:
+    """
+    Instruções iniciais e turnos alternados, como o Claude e o Gemini exigem: as instruções que o Kepler põe no
+    meio da conversa (ferramentas, o que os olhos veem) viram texto da vez do usuário, e turnos seguidos do mesmo
+    papel se juntam.
+    """
+    system: List[str] = []
+    turns: List[Dict[str, str]] = []
+    for message in messages:
+        role, content = message["role"], str(message.get("content") or "")
+        if not content.strip():
+            continue
+        if role == "system" and not turns:
+            system.append(content)
+            continue
+        if role == "system":
+            role, content = "user", f"[Instruções do sistema]\n{content}"
+        role = "assistant" if role == "assistant" else "user"
+        if turns and turns[-1]["role"] == role:
+            turns[-1]["content"] += f"\n\n{content}"
+        else:
+            turns.append({"role": role, "content": content})
+    if not turns or turns[0]["role"] != "user":
+        turns.insert(0, {"role": "user", "content": "(início da conversa)"})
+    return "\n\n".join(system), turns
+
+
+def _events(response: requests.Response) -> Iterator[Dict[str, Any]]:
+    """Os objetos JSON de uma resposta em Server-Sent Events."""
+    for line in response.iter_lines(decode_unicode=True):
+        if not line or not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            return
+        try:
+            yield json.loads(data)
+        except ValueError:
+            continue
+
+
+def _raise_for(response: requests.Response, info: Provider) -> None:
+    if response.ok:
+        return
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    error = body.get("error") if isinstance(body, dict) else None
+    message = (error.get("message") if isinstance(error, dict) else str(error or "")) or response.reason
+    if response.status_code in (401, 403):
+        raise CloudError(f"o {info.label} recusou a chave")
+    if response.status_code == 429:
+        raise CloudError(f"o {info.label} pediu para esperar (limite de uso ou cota): {message[:160]}")
+    if response.status_code == 402 or "credit" in message.lower() or "billing" in message.lower():
+        raise CloudError(f"a conta do {info.label} está sem crédito")
+    raise CloudError(f"o {info.label} respondeu com erro {response.status_code}: {message[:200]}")
+
+
+def _post(url: str, headers: Dict[str, str], body: Dict[str, Any], info: Provider) -> requests.Response:
+    try:
+        response = requests.post(url, headers=headers, json=body, stream=True, timeout=TIMEOUT)
+    except requests.exceptions.RequestException as exc:
+        raise CloudError(f"o {info.label} não respondeu ({exc.__class__.__name__})") from None
+    if not response.ok:
+        # A resposta de erro não vem em streaming: dá para ler inteira
+        response.raw.decode_content = True
+        _raise_for(response, info)
+    return response
+
+
+def _claude_headers(value: str) -> Dict[str, str]:
+    return {"x-api-key": value, "anthropic-version": "2023-06-01", "content-type": "application/json"}
+
+
+def stream(name: str, messages: List[Dict[str, Any]], num_predict: int = 700, temperature: float = 0.25) -> Iterator[Chunk]:
+    """Conversa em streaming com o serviço. Raises CloudError."""
+    info, value, chosen = PROVIDERS[name], key(name), model(name)
+    if not value:
+        raise CloudError(f"falta a chave do {info.label}")
+    if name == "claude":
+        yield from _claude(info, value, chosen, messages, num_predict, temperature)
+    elif name == "gemini":
+        yield from _gemini(info, value, chosen, messages, num_predict, temperature)
+    else:
+        yield from _openai(info, value, chosen, messages, num_predict, temperature)
+
+
+def _claude(info: Provider, value: str, chosen: str, messages: List[Dict[str, Any]], num_predict: int,
+            temperature: float) -> Iterator[Chunk]:
+    system, turns = _split(messages)
+    body: Dict[str, Any] = {"model": chosen, "max_tokens": num_predict, "messages": turns, "stream": True,
+                            "temperature": temperature}
+    if system:
+        body["system"] = system
+    tokens, truncated = 0, False
+    with _post("https://api.anthropic.com/v1/messages", _claude_headers(value), body, info) as response:
+        for event in _events(response):
+            kind = event.get("type")
+            if kind == "content_block_delta" and event.get("delta", {}).get("type") == "text_delta":
+                yield Chunk(text=event["delta"].get("text", ""))
+            elif kind == "message_delta":
+                tokens = (event.get("usage") or {}).get("output_tokens", tokens)
+                truncated = (event.get("delta") or {}).get("stop_reason") == "max_tokens"
+            elif kind == "error":
+                raise CloudError(f"o Claude interrompeu a resposta: {(event.get('error') or {}).get('message', '')}")
+    yield Chunk(done=True, truncated=truncated, tokens=tokens)
+
+
+def _gemini(info: Provider, value: str, chosen: str, messages: List[Dict[str, Any]], num_predict: int,
+            temperature: float) -> Iterator[Chunk]:
+    system, turns = _split(messages)
+    body: Dict[str, Any] = {
+        "contents": [{"role": "model" if t["role"] == "assistant" else "user", "parts": [{"text": t["content"]}]} for t in turns],
+        # Os modelos novos do Gemini raciocinam antes de responder, e isso sai do mesmo limite
+        "generationConfig": {"maxOutputTokens": num_predict + REASONING_TOKENS, "temperature": temperature},
+    }
+    if system:
+        body["systemInstruction"] = {"parts": [{"text": system}]}
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen}:streamGenerateContent?alt=sse"
+    tokens, truncated = 0, False
+    with _post(url, {"x-goog-api-key": value}, body, info) as response:
+        for event in _events(response):
+            candidate = (event.get("candidates") or [{}])[0]
+            for part in (candidate.get("content") or {}).get("parts") or []:
+                if part.get("text") and not part.get("thought"):
+                    yield Chunk(text=part["text"])
+            if candidate.get("finishReason"):
+                truncated = candidate["finishReason"] == "MAX_TOKENS"
+                if candidate["finishReason"] in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST"):
+                    yield Chunk(text="O Gemini se recusou a responder isso.")
+            tokens = (event.get("usageMetadata") or {}).get("candidatesTokenCount", tokens)
+    yield Chunk(done=True, truncated=truncated, tokens=tokens)
+
+
+def _reasons(chosen: str) -> bool:
+    """Modelos da OpenAI que raciocinam (gpt-5, o1, o3, o4...): não aceitam temperatura e gastam tokens pensando."""
+    return chosen.startswith(("gpt-5", "o1", "o3", "o4"))
+
+
+def _openai(info: Provider, value: str, chosen: str, messages: List[Dict[str, Any]], num_predict: int,
+            temperature: float) -> Iterator[Chunk]:
+    body: Dict[str, Any] = {"model": chosen, "stream": True, "stream_options": {"include_usage": True},
+                            "messages": [{"role": m["role"], "content": str(m.get("content") or "")} for m in messages
+                                         if m["role"] in ("system", "user", "assistant")]}
+    if _reasons(chosen):
+        body.update(max_completion_tokens=num_predict + REASONING_TOKENS, reasoning_effort="low")
+    else:
+        body.update(max_completion_tokens=num_predict, temperature=temperature)
+    headers = {"Authorization": f"Bearer {value}"}
+    tokens, truncated = 0, False
+    try:
+        response = _post("https://api.openai.com/v1/chat/completions", headers, body, info)
+    except CloudError as exc:
+        # Modelo que não aceita o nível de raciocínio: tenta sem ele
+        if "reasoning_effort" not in str(exc):
+            raise
+        body.pop("reasoning_effort")
+        response = _post("https://api.openai.com/v1/chat/completions", headers, body, info)
+    with response:
+        for event in _events(response):
+            for choice in event.get("choices") or []:
+                text = (choice.get("delta") or {}).get("content")
+                if text:
+                    yield Chunk(text=text)
+                if choice.get("finish_reason"):
+                    truncated = choice["finish_reason"] == "length"
+            if event.get("usage"):
+                tokens = event["usage"].get("completion_tokens", tokens)
+    yield Chunk(done=True, truncated=truncated, tokens=tokens)

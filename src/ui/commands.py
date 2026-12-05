@@ -73,6 +73,113 @@ def _wake(arg: str) -> None:
     notice(config.set_wakeword(enabled))
 
 
+def _brain(arg: str) -> None:
+    """Escolhe quem responde: o modelo local ou um serviço na nuvem com a sua chave."""
+    from core import cloud, llm
+
+    words = arg.split()
+    if not words:
+        for name in ("local", *cloud.PROVIDERS):
+            info = cloud.PROVIDERS.get(name)
+            active = name == (cloud.active() or "local")
+            title = f"Local ({config.OLLAMA_MODEL})" if name == "local" else f"{info.label} ({cloud.model(name)})"
+            detail = ("no computador, de graça e privado" if name == "local" else
+                      ("sem chave: /chave " + name + " <chave>") if not cloud.key(name) else
+                      "cota gratuita do Google" if info.free else "pago, na sua conta da " + info.company)
+            console.print(Text(f"  {'●' if active else '○'} {title:<34}", "accent" if active else "") + Text(detail, "dim2"))
+        return
+    if normalize_input(words[0]) in ("local", "ollama"):
+        config.set_brain("local")
+        llm.warmup_async()
+        notice(f"Respondendo com o modelo local ({config.OLLAMA_MODEL}).")
+        return
+    info = cloud.provider(words[0])
+    if not info:
+        notice("Use /cerebro local, gemini, claude ou gpt (e, se quiser, o modelo).", "warn", "·")
+        return
+    if not cloud.key(info.name):
+        notice(f"Falta a chave do {info.label}: /chave {info.name} <chave>, ou em Configurações → Cérebro. Crie em {info.keys_url}.", "warn", "·")
+        return
+    config.set_brain(info.name, words[1] if len(words) > 1 else "")
+    llm.warmup_async()
+    cost = "dentro da cota gratuita do Google" if info.free else f"cada mensagem é cobrada na sua conta da {info.company}"
+    notice(f"Respondendo com {cloud.label(info.name)} ({cost}). O modelo local fica de reserva. "
+           f"{'' if not config.OFFLINE_MODE else 'Com o modo offline ligado, continua o local. '}"
+           "As conversas passam a ir para o serviço; para voltar: /cerebro local.")
+
+
+def _key(arg: str) -> None:
+    """Guarda (no KWallet) ou apaga a chave de API de um serviço na nuvem."""
+    from core import cloud
+    from core.wallet import WalletError
+    from ui import prompt
+
+    words = arg.split()
+    info = cloud.provider(words[0]) if words else None
+    if not info or len(words) != 2:
+        notice("Use /chave gemini|claude|gpt <chave>, ou /chave <serviço> sair.", "warn", "·")
+        return
+    if normalize_input(words[1]) in ("sair", "apagar", "remover", "off"):
+        notice(f"Apaguei a chave do {info.label} do KWallet." if cloud.disconnect(info.name) else f"Não havia chave do {info.label} no KWallet.")
+        return
+    # A chave não fica no histórico das setas nem no arquivo dele
+    prompt.forget_secret(words[1])
+    try:
+        chosen = cloud.connect(info.name, words[1])
+    except (cloud.CloudError, WalletError) as exc:
+        notice(f"Não salvei: {exc}.", "error", "✗")
+        return
+    notice(f"Chave do {info.label} guardada no KWallet. Modelo: {chosen}. Para usar: /cerebro {info.name}.")
+
+
+def _mcp(arg: str) -> None:
+    """Servidores MCP: estado, recarregar, editar o mcp.json e guardar segredos no KWallet."""
+    from core.wallet import WalletError, write as wallet_write
+    from skills.mcp import client, skill as mcp
+    from ui import prompt
+
+    words = arg.split()
+    first = normalize_input(words[0]) if words else ""
+    if first == "segredo":
+        if len(words) != 3:
+            notice("Use /mcp segredo <nome> <valor>; no mcp.json, escreva \"kwallet:<nome>\" no lugar do valor.", "warn", "·")
+            return
+        prompt.forget_secret(words[2])
+        try:
+            wallet_write(client.secret_entry(words[1]), words[2])
+        except WalletError as exc:
+            notice(f"Não salvei: {exc}.", "error", "✗")
+            return
+        notice(f"Segredo '{words[1]}' guardado no KWallet. Use \"kwallet:{words[1]}\" no mcp.json e depois /mcp recarregar.")
+        return
+    if first == "editar":
+        path = client.ensure_config()
+        subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        notice(f"Abri {path}. Depois de salvar, use /mcp recarregar.")
+        return
+    if first in ("recarregar", "reload", "reiniciar"):
+        activity.start("Conectando aos servidores MCP")
+        try:
+            mcp.reload()
+        finally:
+            activity.stop()
+    elif first:
+        notice("Use /mcp, /mcp recarregar, /mcp editar ou /mcp segredo <nome> <valor>.", "warn", "·")
+        return
+    if mcp.config_error:
+        notice(f"Não li os servidores: {mcp.config_error}.", "error", "✗")
+    servers = mcp.servers()
+    if not servers:
+        notice(f"Nenhum servidor MCP configurado. Use /mcp editar para abrir {client.CONFIG_FILE} (mesmo formato do Claude Desktop).", "warn", "·")
+        return
+    for server in servers:
+        if server.connection:
+            tools = ", ".join(tool["name"] for tool in server.tools[:8]) + ("…" if len(server.tools) > 8 else "")
+            console.print(Text(f"  ● {server.label:<20}", "accent") + Text(f"{len(server.tools)} ferramentas: {tools}", "dim2"))
+        else:
+            console.print(Text(f"  ○ {server.label:<20}", "warn") + Text(server.error or "conectando…", "dim2"))
+
+
 def _images(arg: str) -> None:
     """Mostra por onde as imagens são geradas, configura a Cloudflare ou volta ao Pollinations."""
     from skills.image import providers
@@ -812,6 +919,13 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/modelo", "/model"), "ver ou trocar o modelo de IA", _model, "Aparência e modelo", "[nome]",
             _model_names,
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar) (?:o |de )?modelo para (?:o )?(\S+)"),
+    Command(("/cerebro",), "quem responde: o modelo local ou Gemini, Claude ou GPT com a sua chave", _brain, "Modo",
+            "[local|gemini|claude|gpt] [modelo]",
+            lambda: (("local", "modelo local, no computador"), ("gemini", "Google Gemini"), ("claude", "Anthropic Claude"), ("gpt", "OpenAI GPT"))),
+    Command(("/chave",), "guarda no KWallet a chave de API do Gemini, do Claude ou do GPT", _key, "Modo", "<serviço> <chave>|sair"),
+    Command(("/mcp",), "servidores MCP: ferramentas de outros programas como habilidades", _mcp, "Modo",
+            "[recarregar|editar|segredo <nome> <valor>]",
+            lambda: (("recarregar", "reconectar depois de editar"), ("editar", "abrir o mcp.json"), ("segredo", "guardar um token no KWallet"))),
     Command(("/imagens",), "por onde as imagens são geradas (Pollinations ou Cloudflare, de graça)", _images, "Modo",
             "[cloudflare <conta> <token>|sair]"),
     Command(("/eyes", "/olhos"), "Kepler Eyes: a câmera reconhece objetos ao vivo", _eyes, "Modo", "[on|off]",

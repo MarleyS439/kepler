@@ -342,7 +342,7 @@ class InputBar:
         key = "class:toolbar.key"
         left: StyleAndTextTuples = [
             ("class:toolbar.mode", f"  {mode_name()}"),
-            ("", f" · {config.OLLAMA_MODEL} · {'offline' if config.OFFLINE_MODE else 'online'} · contexto {used}%"),
+            ("", f" · {config.model_label()} · {'offline' if config.OFFLINE_MODE else 'online'} · contexto {used}%"),
         ]
         if config.GEMINI_MODE != "off" and not config.OFFLINE_MODE:
             left.append(("", f" · gemini {config.GEMINI_MODE}"))

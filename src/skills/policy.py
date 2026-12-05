@@ -124,6 +124,12 @@ def level(skill: str, action: str = "") -> str:
     return max((_known(saved.get(k)) for k in [skill, *keys]), key=_ORDER.index)
 
 
+def chosen(skill: str) -> str:
+    """A permissão que o usuário escolheu para a habilidade; vazio se ele nunca escolheu."""
+    value = _saved().get(skill)
+    return value if value in LEVELS else ""
+
+
 def own_level(skill: str, action: str = "") -> str:
     """Permissão escolhida para a habilidade ou para a ação, sem combinar as duas."""
     return _known(_saved().get(_key(skill, action) if action else skill))

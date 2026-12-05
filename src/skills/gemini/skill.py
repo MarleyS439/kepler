@@ -2,7 +2,7 @@
 Skill de Consulta ao Google Gemini.
 
 Três caminhos:
-1. API REST, se houver GEMINI_API_KEY (ambiente, .env ou ~/.voice_assistant/gemini.key). É o mais rápido.
+1. API REST, se houver chave (ambiente, KWallet, ~/.voice_assistant/gemini.key ou .env). É o mais rápido.
 2. Sem chave, a página do Gemini em um Chromium headless (ver headless.py).
 3. 'open' abre a página na tela, com a pergunta copiada para a área de transferência.
 """
@@ -131,9 +131,11 @@ class GeminiSkill(Skill):
         return f"✨ Gemini:\n{answer}"
 
     def _get_api_key(self) -> Optional[str]:
-        """Recupera a chave da API do Gemini do ambiente, .env ou ~/.voice_assistant/gemini.key."""
-        # 1. Variável de ambiente
-        key = os.environ.get("GEMINI_API_KEY", "").strip()
+        """Recupera a chave da API do Gemini do ambiente, do KWallet, de ~/.voice_assistant/gemini.key ou do .env."""
+        # 1. Variável de ambiente ou KWallet (onde Configurações → Cérebro guarda)
+        from core import cloud
+
+        key = cloud.key("gemini")
         if key:
             return key
 
