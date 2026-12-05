@@ -220,6 +220,8 @@ class Backend(QObject):
     stateChanged = Signal()
     detailsChanged = Signal()
     todayChanged = Signal()
+    eyesChanged = Signal()
+    eyesFrameChanged = Signal()
     activityChanged = Signal()
     levelsChanged = Signal()
     busyChanged = Signal()
@@ -246,6 +248,8 @@ class Backend(QObject):
         self._state: Dict[str, Any] = {"name": "Kepler", "mode": "texto", "model": "", "offline": False, "wake": False, "context": 0, "document": ""}
         self._details: Dict[str, Any] = {}
         self._today: Dict[str, Any] = {}
+        self._eyes: Dict[str, Any] = {"on": False}
+        self._eyes_frame: Dict[str, Any] = {}
         self._activity: Dict[str, Any] = {"kind": "", "label": "", "reason": "", "speaking": False}
         self._levels: List[int] = []
         self._busy = False
@@ -295,6 +299,32 @@ class Backend(QObject):
     @Property("QVariantMap", notify=detailsChanged)
     def details(self) -> Dict[str, Any]:
         return self._details
+
+    @Property("QVariantMap", notify=eyesChanged)
+    def eyes(self) -> Dict[str, Any]:
+        """Kepler Eyes: ligados, o que veem, uso de CPU e memória e erros."""
+        return self._eyes
+
+    @Property("QVariantMap", notify=eyesFrameChanged)
+    def eyesFrame(self) -> Dict[str, Any]:
+        """Último quadro da prévia: arquivo (na pasta temporária da sessão), número e caixas."""
+        return self._eyes_frame
+
+    @Slot(bool)
+    def setEyes(self, enabled: bool) -> None:
+        self.command("/eyes on" if enabled else "/eyes off")
+
+    @Slot(bool)
+    def setEyesPreview(self, enabled: bool) -> None:
+        self.engine.send("eyes_preview", on=enabled)
+        if not enabled:
+            self._eyes_frame = {}
+            self.eyesFrameChanged.emit()
+
+    @Slot()
+    def pingEyes(self) -> None:
+        """O painel dos olhos está aberto: eles não desligam sozinhos."""
+        self.engine.send("eyes_ping")
 
     @Property("QVariantMap", notify=todayChanged)
     def today(self) -> Dict[str, Any]:
@@ -670,6 +700,15 @@ class Backend(QObject):
         elif kind == "details":
             self._details = message
             self.detailsChanged.emit()
+        elif kind == "eyes":
+            self._eyes = message
+            self.eyesChanged.emit()
+            if not message.get("on") and self._eyes_frame:
+                self._eyes_frame = {}
+                self.eyesFrameChanged.emit()
+        elif kind == "eyes_frame":
+            self._eyes_frame = message
+            self.eyesFrameChanged.emit()
         elif kind == "today":
             self._today = message
             self.todayChanged.emit()
@@ -803,6 +842,7 @@ class Desktop(QObject):
         self._tray = self._build_tray()
         backend.stateChanged.connect(self._update_tray)
         backend.activityChanged.connect(self._update_tray)
+        backend.eyesChanged.connect(self._update_tray)
         backend.balloonChanged.connect(self._on_balloon)
         backend.asked.connect(self._on_ask)
         backend.openWindow.connect(self.show)
@@ -944,7 +984,8 @@ class Desktop(QObject):
             self._tray.setIcon(_icon(icon))
         text = {"listening": "Ouvindo", "speaking": "Falando", "working": "Pensando"}.get(
             kind, f"Esperando você dizer \"{state.get('wake_word', 'Kepler')}\"" if state["wake"] else "Pronto")
-        self._tray.setToolTip(f"{state['name']}: {text}")
+        eyes = " · olhos ligados" if self.backend.eyes.get("on") else ""
+        self._tray.setToolTip(f"{state['name']}: {text}{eyes}")
         self._talk_action.setText("Parar" if active else "Falar agora")
         self._wake_action.setText(f"Esperar eu chamar \"{state.get('wake_word', 'Kepler')}\"")
         self._wake_action.setChecked(state["wake"])

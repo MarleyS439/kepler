@@ -66,7 +66,8 @@ Com `curl`, as opções vão no fim: `... | bash -s -- --text`.
 | Para | Instale |
 | :--- | :--- |
 | Ler páginas da web e consultar o Gemini sem chave | Chromium, Google Chrome, Brave ou Edge |
-| Descrever fotos, além de ler o texto delas | `ollama pull moondream` |
+| Descrever fotos, além de ler o texto delas, e a cena da câmera no Kepler Eyes | `ollama pull moondream` |
+| Kepler Eyes (a webcam reconhece objetos) | `ffmpeg` e uma webcam |
 | Capturar a tela fora do KDE | `gnome-screenshot`, `xfce4-screenshooter`, `grim` (Sway, Hyprland) ou `scrot` (X11) |
 
 ### Atualizar e remover
@@ -115,6 +116,7 @@ Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem t
 - **Conversas guardadas:** a página com o relógio lista as conversas anteriores, com busca pelas perguntas. Clique numa delas para continuar de onde parou.
 - **Tela inicial:** com a conversa vazia, ele cumprimenta conforme a hora e mostra sugestões com ícones. Com a integração do KTasks ligada, aparece o cartão **Hoje no KTasks** (blocos da rotina feitos, o próximo bloco, tarefas de hoje e atrasadas); um clique pede o resumo do dia.
 - **Mensagens e ferramentas:** cada resposta mostra o horário. Ao passar o mouse sobre uma pergunta sua aparecem o horário e os botões de copiar e de **editar e reenviar**, que põe o texto de volta na caixa de digitação. As ferramentas usadas aparecem pelo nome e ícone da habilidade e pelo que fizeram (*KTasks · Resumir o dia*), com um selo de sucesso ou erro.
+- **Kepler Eyes:** a página com a câmera, na barra lateral, liga os olhos e mostra o que eles reconhecem, o consumo de CPU e memória e, se você quiser, a imagem em tons de cinza com as caixas do que foi reconhecido. Dela também saem os pedidos de descrever a cena e de ler um texto. O botão **Olhos** da conversa liga e desliga sem sair dela.
 - **Notificações:** saem com o nome e o ícone do Kepler (antes o Plasma mostrava "notify-send" com um ícone de documento vazio). As de resposta pronta têm o botão **Abrir**, e as de temporizador têm **Mais 5 minutos** e **Dispensar**.
 - **Continuar, refazer e resumir:** abaixo da última resposta há botões para pedir o resto de uma resposta que parou antes do fim, para responder de novo a mesma pergunta e para resumir uma resposta longa.
 - **Avaliar as respostas:** use os botões abaixo de cada resposta, ou no balão, para dizer se ela funcionou. A página **Funcionamento** mostra as falhas e exporta um relatório.
@@ -156,6 +158,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `network` | IP, latência, Wi-Fi e Bluetooth | *"Qual é o meu IP?"* |
 | `ports` | Portas abertas e qual programa usa cada uma | *"Quem está usando a porta 11434?"* |
 | `docker` | Lista, monitora, inicia e para containers | *"Quais containers estão rodando?"* |
+| `eyes` | **Kepler Eyes:** a webcam reconhece objetos ao vivo, descreve a cena e lê textos mostrados à câmera. Ligue com `/eyes on` ou *"ligue os olhos"* | *"O que você está vendo?"*, *"Descreva o que você vê"*, *"Leia o que estou mostrando"* |
 
 ### KTasks
 
@@ -167,6 +170,18 @@ Com `/ktasks on`, a frase *"ativar integração com o KTasks"* ou a chave em Con
 - Ligada, os pedidos de tarefas e agenda vão para o KTasks, e "me lembre de..." vira tarefa nele. Para usar o Nextcloud direto, cite-o na frase (*"minhas tarefas no Nextcloud"*). Desligada, tudo volta como antes.
 
 O banco é procurado em `~/.local/share/ktasks/ktasks.db`; outro caminho vai em `KTASKS_DB`.
+
+### Kepler Eyes
+
+Com `/eyes on`, a frase *"ligue os olhos"*, o botão **Olhos** da conversa ou a página **Kepler Eyes** da janela, o Kepler passa a enxergar pela webcam:
+
+- **Ao vivo:** um detector pequeno (YOLOX-Nano, 3,6 MB) reconhece 80 tipos de objeto, como pessoa, celular, copo, livro, teclado, garrafa e cadeira, e conta quantos há. *"O que você está vendo?"* responde na hora, sem passar pelo modelo de IA: *"Estou vendo uma pessoa e dois celulares."*
+- **Leve:** a imagem é em tons de cinza, a 4 quadros por segundo, e só é analisada quando algo se mexe (ou a cada 2,5 s com algo à vista, para confirmar). O detector roda em outro processo, com prioridade baixa e um núcleo. No i5-1035G1, parado, ele usa uns 4% de um núcleo e 80 MB de RAM; com movimento ou com a imagem aberta, 7 a 12%. Um objeto só entra ou sai da lista depois de aparecer em duas de três análises, para não piscar.
+- **Sob demanda:** *"descreva o que você vê"* manda um quadro para o modelo visual (`moondream`), que descreve a cena; a primeira descrição leva uns 40 s e as seguintes uns 12 s, e ele sai da memória 2 minutos depois. *"Leia o que estou mostrando"* lê o texto de um papel com o Tesseract.
+- **Estável:** se o processo cair, ele volta sozinho (até 3 vezes em 2 minutos). Com a câmera ocupada por outro programa, o Kepler avisa em vez de insistir. Sem uso por 10 minutos, os olhos desligam e a câmera é solta; a página aberta conta como uso.
+- **Privado:** nenhuma imagem é gravada em disco nem sai do computador. A prévia da janela e o quadro para descrever ficam na pasta temporária da sessão (em memória, só do seu usuário) e são apagados logo depois. Os olhos sabem que há uma pessoa, não quem ela é. Desligados, não ocupam memória nem aparecem para o modelo de IA.
+
+O modelo do detector é baixado na primeira vez que os olhos ligam e conferido pelo SHA-256. Outra câmera vai em `KEPLER_EYES_DEVICE`. Por enquanto o Eyes foi feito e medido para webcams comuns; câmeras infravermelhas ficam para depois.
 
 ### Mapas e localização
 
@@ -197,6 +212,7 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | `/modelo [nome]` | Lista ou troca o modelo de IA ✱ |
 | `/desempenho [perfil]` | `economico`, `equilibrado` (padrão) ou `maximo` ✱ |
 | `/pensar [on\|off]` | Raciocinar antes de responder, nos modelos que têm esse modo (como o qwen3). Desligado por padrão |
+| `/eyes [on\|off]` | Kepler Eyes: a webcam reconhece objetos ao vivo. Sem argumento, mostra o que está vendo e quanto consome. Também `/olhos` |
 | `/ktasks [on\|off]` | Liga ou desliga a integração com o KTasks: tarefas, rotina e agenda do dia |
 | `/transcricao [modelo]` | `base` (padrão, mais leve) ou `small` (entende melhor, três vezes mais lento) ✱ |
 | `/tema [nome]` | No terminal: `kepler`, `ambar`, `matrix`, `dracula`, `nord` ou `claro` ✱ |
@@ -252,7 +268,7 @@ No terminal:
 | Nextcloud | As tarefas e os eventos que você criar ou consultar. Com ele conectado, "me lembra de..." também vira tarefa | Só o seu servidor |
 | IP e teste de conexão | Uma consulta do seu IP público e o ping | ipify e o endereço testado |
 
-A integração com o KTasks é local: o Kepler lê o banco do KTasks só para leitura, nunca o diário, e as tarefas novas passam pelo próprio KTasks. O áudio do microfone nunca sai do computador. O teste de ping é o único que funciona também com `/offline`, e só se você pedir.
+O Kepler Eyes é local: as imagens da câmera ficam só na memória e nunca vão para a internet. A integração com o KTasks é local: o Kepler lê o banco do KTasks só para leitura, nunca o diário, e as tarefas novas passam pelo próprio KTasks. O áudio do microfone nunca sai do computador. O teste de ping é o único que funciona também com `/offline`, e só se você pedir.
 
 **O que ele pode fazer sozinho:**
 
@@ -325,6 +341,9 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 | `WHISPER_LANG` | `pt` | Idioma da transcrição |
 | `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
 | `GEMINI_API_KEY` | nenhuma | Chave do Gemini, no lugar do arquivo `gemini.key` ou do `.env` da pasta do projeto |
+| `KEPLER_EYES_DEVICE` | `/dev/video0` | Câmera do Kepler Eyes |
+| `KEPLER_EYES_MINUTES` | `10` | Minutos sem uso até os olhos desligarem sozinhos |
+| `KEPLER_EYES_VLM_KEEP` | `2m` | Quanto o modelo visual fica na memória depois de descrever a cena |
 | `KTASKS_DB` | `~/.local/share/ktasks/ktasks.db` | Banco do KTasks, para a integração |
 | `KEPLER_THINKING_TOKENS` | `2048` | Tokens extras para o raciocínio, além dos da resposta |
 | `GEMINI_MODEL` | `gemini-flash-latest` | Modelo da API do Gemini, tentado antes dos padrões |

@@ -57,6 +57,10 @@ class KTasksSkill(Skill):
     def available(self) -> bool:
         return enabled()
 
+    @property
+    def unavailable_reason(self) -> str:
+        return DISABLED
+
     def execute(self, **kwargs: Any) -> str:
         actions: Dict[str, Callable[[str, str, str], str]] = {
             "day": self._day, "list_tasks": self._list_tasks, "list_routine": self._list_routine,

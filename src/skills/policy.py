@@ -63,6 +63,9 @@ CATALOG: Dict[str, Info] = {
         ("play pause toggle stop", "Tocar e pausar"), ("next previous", "Trocar de faixa"), ("status", "Ver o que está tocando"))),
     "clipboard": Info("Área de transferência", "edit-paste", "Dia a dia", "", (("read", "Ler o que está copiado"), ("write", "Copiar textos"))),
     "notify": Info("Notificações", "notifications", "Dia a dia", ""),
+    "eyes": Info("Kepler Eyes", "camera-web", "Computador", "", (
+        ("look", "Dizer o que a câmera está vendo"), ("describe", "Descrever a cena com o modelo visual"),
+        ("read", "Ler um texto mostrado à câmera"), ("start", "Ligar os olhos"), ("stop", "Desligar os olhos"))),
     "application": Info("Programas", "applications-all", "Computador", "Fechar programas", (
         ("open", "Abrir"), ("close", "Fechar"), ("list", "Listar os abertos"))),
     "desktop": Info("Tela e sessão", "video-display", "Computador", "Suspender o computador", (

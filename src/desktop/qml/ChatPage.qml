@@ -55,6 +55,14 @@ Kirigami.ScrollablePage {
             onTriggered: backend.command(backend.state.offline ? "/online" : "/offline")
         },
         Kirigami.Action {
+            text: "Olhos"
+            icon.name: "camera-web"
+            checkable: true
+            checked: backend.eyes.on ?? false
+            tooltip: backend.eyes.on ? "A câmera está reconhecendo objetos. Clique para desligar" : "Ligar a câmera para reconhecer objetos"
+            onTriggered: backend.setEyes(checked)
+        },
+        Kirigami.Action {
             text: "Nova conversa"
             icon.name: "document-new"
             shortcut: "Ctrl+N"

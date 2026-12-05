@@ -317,6 +317,11 @@ class RobustIntentRouter:
             ],
             "weight": 4,
         },
+        "eyes": {
+            "keywords": {"camera", "webcam", "olhos", "vendo", "enxerga", "enxergando", "segurando", "mostrando"},
+            "patterns": [re.compile(r"\b(o que (voce )?(ve|esta vendo)|descreva a cena|leia o que)\b")],
+            "weight": 4,
+        },
         "ktasks": {
             "keywords": {
                 "ktasks", "tarefa", "tarefas", "pendencia", "pendencias", "rotina", "agenda", "compromisso", "compromissos",
@@ -354,6 +359,7 @@ class RobustIntentRouter:
         "vision": "imagem foto print screenshot captura tela ocr figura png jpg webp descrever analisar",
         "memory": "lembrete lembrar anotar nota guardar recado",
         "nextcloud": "nextcloud tarefa pendencia agenda calendario evento compromisso reuniao marcar agendar",
+        "eyes": "camera webcam olhos ver vendo enxergar objeto frente segurando mostrando cena descrever ler",
         "ktasks": "ktasks tarefa pendencia rotina agenda dia planejamento compromisso prioridade lista lembrete",
         "browser": "pesquisar buscar procurar internet web site pagina link url preco wikipedia como fazer",
         "timer": "timer temporizador alarme cronometro pomodoro contar regressivo avisar",

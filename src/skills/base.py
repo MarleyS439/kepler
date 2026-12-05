@@ -22,6 +22,11 @@ class Skill(ABC):
         """Se a habilidade pode ser usada agora. As integrações que o usuário desliga devolvem False."""
         return True
 
+    @property
+    def unavailable_reason(self) -> str:
+        """O que dizer quando a habilidade é chamada sem estar disponível; vazio usa a mensagem padrão."""
+        return ""
+
     def is_direct(self, action: str) -> bool:
         """Indica se o resultado da ação pode ser entregue ao usuário sem nova síntese."""
         return "*" in self.direct_actions or action in self.direct_actions

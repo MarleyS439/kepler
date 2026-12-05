@@ -73,6 +73,34 @@ def _wake(arg: str) -> None:
     notice(config.set_wakeword(enabled))
 
 
+def _eyes(arg: str) -> None:
+    """Liga, desliga ou mostra os olhos (webcam)."""
+    from eyes.manager import EyesError, eyes
+    from skills.eyes import skill as eyes_skill
+
+    word = normalize_input(arg)
+    if eyes.stopped_listener is None:
+        eyes.stopped_listener = lambda reason: notice(reason, "warn", "·")
+    try:
+        if word.startswith(("desativ", "deslig", "fech")) or word in ("off", "nao", "0"):
+            notice(eyes_skill.stop())
+        elif word.startswith(("ativ", "lig", "abr")) or word in ("on", "sim", "1"):
+            activity("Abrindo os olhos")
+            notice(eyes_skill.start())
+        elif not word or word == "status":
+            state = eyes.summary()
+            if not state["on"]:
+                notice(state.get("error") or "Olhos desligados. Ligue com /eyes on.", "warn" if state.get("error") else "ok", "·")
+            else:
+                stats = state.get("stats") or {}
+                usage = f" Usando {stats['cpu_percent']:g}% de um núcleo e {stats['memory_mb']} MB." if stats else ""
+                notice(f"Olhos ligados. {eyes_skill.look()}{usage}")
+        else:
+            notice("Use /eyes on, /eyes off ou /eyes.", "warn", "·")
+    except EyesError as exc:
+        notice(str(exc), "error", "✗")
+
+
 def _ktasks(arg: str) -> None:
     """Liga ou desliga a integração com o KTasks; sem argumento, diz como está."""
     from skills.ktasks import store
@@ -737,6 +765,9 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/modelo", "/model"), "ver ou trocar o modelo de IA", _model, "Aparência e modelo", "[nome]",
             _model_names,
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar) (?:o |de )?modelo para (?:o )?(\S+)"),
+    Command(("/eyes", "/olhos"), "Kepler Eyes: a câmera reconhece objetos ao vivo", _eyes, "Modo", "[on|off]",
+            lambda: (("on", "ligar os olhos"), ("off", "desligar os olhos")),
+            pattern=r"((?:lig|abr|ativ|deslig|fech|desativ)\w*) (?:os (?:seus |teus )?olhos|o kepler eyes|kepler eyes)"),
     Command(("/ktasks",), "integração com o KTasks: tarefas, rotina e agenda do dia", _ktasks, "Modo", "[on|off]",
             lambda: (("on", "ligar a integração"), ("off", "desligar a integração")),
             pattern=r"((?:ativ|lig|desativ|deslig)\w*) (?:a )?(?:integra[cç][aã]o (?:com |do )?(?:o )?)?k ?tasks"),

@@ -33,6 +33,8 @@ As dependências delas usam licenças permissivas (MIT, BSD, Apache-2.0, PSF) ou
 | Qwen2.5 3B, o modelo de IA padrão | [Qwen Research License](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE) | **Não**, só com licença da Alibaba Cloud |
 | Qwen2.5 1.5B, usado com pouca RAM | Apache-2.0 | Sim |
 | Whisper `base` e `small`, transcrição | MIT | Sim |
+| [YOLOX-Nano](https://github.com/Megvii-BaseDetection/YOLOX), detector do Kepler Eyes, baixado no primeiro uso | Apache-2.0, © 2021 Megvii | Sim. O Kepler só executa o modelo, sem modificá-lo |
+| Moondream, descrição de imagens, opcional | Apache-2.0 | Sim |
 | Voz `pt_BR-cadu-medium` | Gravações em CC0. [O Piper não licencia as vozes](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md) | Confira a versão: cópias antigas partiram de uma voz com restrições |
 | Modelos de áudio que acompanham o openWakeWord | CC BY-NC-SA 4.0 | **Não** |
 | `kepler.onnx`, palavra de ativação, incluído neste repositório | A do projeto | Treinado com vozes `pt_BR` do Piper (cadu, faber e jeff) e com o openWakeWord |

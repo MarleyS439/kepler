@@ -1,0 +1,301 @@
+"""Kepler Eyes: detector, movimento e estabilidade, o gerente do processo, a habilidade e os pedidos."""
+
+import os
+import stat
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+
+SRC_DIR = Path(__file__).resolve().parent.parent / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from eyes import detector, manager, tracking  # noqa: E402
+from eyes.manager import Eyes, EyesError  # noqa: E402
+
+
+def candidates(*items):
+    """Saída falsa do modelo: (posição na lista, classe, confiança, deslocamento e tamanho) para cada candidato."""
+    raw = np.zeros((1, len(detector.GRID), 85), dtype=np.float32)
+    raw[0, :, 4] = 0.0
+    for index, label, score, offset, size in items:
+        raw[0, index, :2] = offset
+        raw[0, index, 2:4] = np.log(np.asarray(size, dtype=np.float32) / detector.GRID_STEP[index])
+        raw[0, index, 4] = 1.0
+        raw[0, index, 5 + label] = score
+    return raw
+
+
+class DetectorTest(unittest.TestCase):
+    def test_decode_places_the_box(self):
+        # Candidato da grade de passo 8, na célula (10, 5): centro em ((10 + 0,5) × 8, (5 + 0,5) × 8) = (84, 44)
+        index = 5 * 52 + 10
+        found = detector.decode(candidates((index, 0, 0.9, (0.5, 0.5), (40, 20))), ratio=1.0, width=416, height=416)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].name, "pessoa")
+        x, y, w, h = found[0].box
+        self.assertAlmostEqual(x * 416, 64, places=0)
+        self.assertAlmostEqual(y * 416, 34, places=0)
+        self.assertAlmostEqual(w * 416, 40, places=0)
+        self.assertAlmostEqual(h * 416, 20, places=0)
+        self.assertIsInstance(x, float, "as caixas vão em JSON")
+
+    def test_overlapping_duplicates_and_weak_guesses_are_dropped(self):
+        index = 5 * 52 + 10
+        found = detector.decode(candidates((index, 67, 0.9, (0.5, 0.5), (40, 40)), (index + 1, 67, 0.8, (-0.4, 0.5), (40, 40)),
+                                           (index + 200, 41, 0.2, (0.5, 0.5), (40, 40))), 1.0, 416, 416)
+        self.assertEqual([d.name for d in found], ["celular"])
+
+    def test_prepare_pads_like_yolox(self):
+        image, ratio = detector.prepare(np.zeros((480, 640), dtype=np.uint8))
+        self.assertEqual(image.shape, (1, 3, 416, 416))
+        self.assertAlmostEqual(ratio, 0.65)
+        self.assertEqual(image[0, 0, 0, 0], 0)
+        self.assertEqual(image[0, 0, 415, 0], detector.PAD, "a parte de baixo fica preenchida")
+
+    def test_sentences_in_portuguese(self):
+        self.assertEqual(detector.describe(["pessoa"]), "uma pessoa")
+        self.assertEqual(detector.describe(["pessoa", "celular", "celular", "copo"]), "uma pessoa, dois celulares e um copo")
+        self.assertEqual(detector.describe(["garrafa", "garrafa"]), "duas garrafas")
+        self.assertEqual(detector.describe(["cachorro-quente", "cachorro-quente", "ônibus", "ônibus"]), "dois cachorros-quentes e dois ônibus")
+        self.assertEqual(detector.describe(["vaso de planta"] * 3), "três vasos de planta")
+        self.assertEqual(len(detector.LABELS), 80)
+
+    @unittest.skipUnless(manager.MODEL_FILE.is_file(), "modelo não baixado")
+    def test_real_model_runs_on_gray(self):
+        found = detector.Detector(manager.MODEL_FILE).detect(np.full((480, 640), 128, dtype=np.uint8))
+        self.assertEqual(found, [], "uma imagem lisa não tem objetos")
+
+
+class TrackingTest(unittest.TestCase):
+    def test_motion_skips_still_scenes(self):
+        motion, frame = tracking.Motion(), np.full((480, 640), 100, dtype=np.uint8)
+        self.assertTrue(motion.should_analyze(frame, 0.0, False))
+        motion.analyzed(frame, 0.0)
+        self.assertFalse(motion.should_analyze(frame, 1.0, False))
+        moved = frame.copy()
+        moved[:, :320] = 180
+        self.assertTrue(motion.should_analyze(moved, 1.0, False))
+        self.assertTrue(motion.should_analyze(frame, tracking.CONFIRM_SECONDS + 0.1, True), "com algo à vista, confirma de tempos em tempos")
+        self.assertFalse(motion.should_analyze(frame, tracking.CONFIRM_SECONDS + 0.1, False))
+
+    def test_one_frame_mistakes_are_ignored(self):
+        stable = tracking.Stable()
+        self.assertFalse(stable.update(["pessoa", "gato"]))
+        self.assertTrue(stable.update(["pessoa"]))
+        self.assertEqual(stable.objects, {"pessoa": 1}, "o gato apareceu numa análise só")
+        stable.update(["pessoa", "celular", "celular"])
+        stable.update(["pessoa", "celular", "celular"])
+        self.assertEqual(stable.listing(), [("celular", 2), ("pessoa", 1)])
+        for _ in range(2):
+            stable.update([])
+        self.assertIn("pessoa", stable.objects, "some só depois de faltar em todas as últimas")
+        stable.update([])
+        self.assertEqual(stable.objects, {})
+
+
+FAKE_WORKER = textwrap.dedent('''
+    import json, os, sys, time
+    mode = os.environ.get("FAKE_EYES", "ok")
+    def emit(kind, **data):
+        print(json.dumps({"type": kind, **data}), flush=True)
+    if mode == "busy":
+        emit("error", text="A câmera está em uso por outro programa.")
+        sys.exit(3)
+    emit("ready", seconds=0.1)
+    emit("seen", objects=[{"name": "pessoa", "count": 1}], sentence="uma pessoa")
+    if mode == "crash":
+        counter = sys.argv[3] + ".vezes"
+        times = int(open(counter).read()) if os.path.exists(counter) else 0
+        open(counter, "w").write(str(times + 1))
+        sys.exit(1)
+    for line in sys.stdin:
+        command = json.loads(line)
+        if command["cmd"] == "snapshot":
+            open(command["path"], "wb").write(b"jpeg")
+            emit("snapshot", path=command["path"])
+        elif command["cmd"] == "stop":
+            break
+''')
+
+
+class ManagerTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        (self.folder / "worker.py").write_text(FAKE_WORKER)
+        (self.folder / "modelo.onnx").write_bytes(b"x")
+        for target in (patch.object(manager, "WORKER", self.folder / "worker.py"), patch.object(manager, "MODEL_FILE", self.folder / "modelo.onnx"),
+                       patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.folder)})):
+            target.start()
+            self.addCleanup(target.stop)
+        self.eyes = Eyes()
+        self.addCleanup(self.eyes.stop)
+        self.changes = []
+        self.eyes.listener = self.changes.append
+
+    def wait(self, condition, limit=5.0):
+        end = time.monotonic() + limit
+        while time.monotonic() < end:
+            if condition():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def test_start_see_snapshot_and_stop(self):
+        self.eyes.start()
+        self.assertTrue(self.wait(lambda: self.eyes.summary()["sentence"] == "uma pessoa"))
+        self.assertTrue(self.eyes.summary()["ready"])
+        path = self.eyes.snapshot()
+        self.assertEqual(path.parent, self.folder, "a foto fica na pasta temporária da sessão")
+        path.unlink()
+        process = self.eyes._process
+        self.eyes.stop()
+        self.assertIsNotNone(process.poll(), "o processo encerra")
+        self.assertFalse(self.eyes.summary()["on"])
+        self.assertFalse(self.changes[-1]["on"])
+
+    def test_busy_camera_is_not_retried(self):
+        with patch.dict(os.environ, {"FAKE_EYES": "busy"}):
+            self.eyes.start()
+            self.assertTrue(self.wait(lambda: not self.eyes.on))
+        state = self.eyes.summary()
+        self.assertIn("em uso", state["error"])
+        self.assertEqual(len(self.eyes._restarts), 1)
+
+    def test_crashes_are_restarted_a_few_times(self):
+        with patch.dict(os.environ, {"FAKE_EYES": "crash"}), patch.object(manager.time, "sleep", lambda _: None):
+            self.eyes.start()
+            self.assertTrue(self.wait(lambda: not self.eyes.on, limit=10))
+        preview = next(self.folder.glob("*.vezes"))
+        self.assertEqual(int(preview.read_text()), manager.MAX_RESTARTS + 1)
+        self.assertIn("várias vezes", self.eyes.summary()["error"])
+
+    def test_turns_itself_off_when_unused(self):
+        reasons = []
+        self.eyes.stopped_listener = reasons.append
+        real_sleep = time.sleep
+        with patch.object(manager, "IDLE_MINUTES", 0.001), patch.object(manager.time, "sleep", lambda _: real_sleep(0.05)):
+            self.eyes.start()
+            # O aviso vem depois do processo encerrar
+            self.assertTrue(self.wait(lambda: reasons))
+        self.assertFalse(self.eyes.on)
+        self.assertIn("sem uso", reasons[0])
+
+    def test_snapshot_needs_eyes_on(self):
+        with self.assertRaises(EyesError):
+            self.eyes.snapshot()
+
+
+class ModelTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        target = patch.object(manager, "MODEL_FILE", Path(folder.name) / "modelos" / "yolox_nano.onnx")
+        target.start()
+        self.addCleanup(target.stop)
+
+    def test_offline_without_model(self):
+        with self.assertRaises(EyesError) as raised:
+            manager.ensure_model(offline=True)
+        self.assertIn("offline", str(raised.exception))
+
+    def test_wrong_download_is_discarded(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.iter_content.return_value = [b"isto nao e o modelo"]
+        with patch("requests.get", return_value=response), self.assertRaises(EyesError):
+            manager.ensure_model()
+        self.assertFalse(manager.MODEL_FILE.exists())
+        self.assertEqual(list(manager.MODEL_FILE.parent.iterdir()), [])
+
+
+class SkillTest(unittest.TestCase):
+    def test_answers(self):
+        from skills.eyes import skill
+
+        fake = MagicMock(on=True)
+        with patch.object(skill, "eyes", fake):
+            fake.summary.return_value = {"on": True, "ready": True, "sentence": "uma pessoa e um copo", "error": ""}
+            self.assertEqual(skill.look(), "Estou vendo uma pessoa e um copo.")
+            fake.summary.return_value = {"on": True, "ready": True, "sentence": "", "error": ""}
+            self.assertIn("Não reconheço", skill.look())
+            fake.summary.return_value = {"on": True, "ready": False, "sentence": "", "error": ""}
+            self.assertIn("abrindo a câmera", skill.look())
+            fake.summary.return_value = {"on": False, "ready": False, "sentence": "", "error": ""}
+            self.assertEqual(skill.look(), skill.OFF)
+
+    def test_hidden_from_the_model_when_off(self):
+        from skills.registry import registry
+
+        with patch.object(manager.eyes, "_wanted", False):
+            self.assertNotIn("eyes", [t["function"]["name"] for t in registry.to_ollama_tools()])
+            self.assertIn("desligados", registry.execute("eyes", action="look"))
+        with patch.object(manager.eyes, "_wanted", True):
+            self.assertIn("eyes", [t["function"]["name"] for t in registry.to_ollama_tools()])
+
+    def test_read_cleans_up_the_snapshot(self):
+        from skills.eyes import skill
+
+        with tempfile.TemporaryDirectory() as folder:
+            photo = Path(folder) / "foto.jpg"
+            photo.write_bytes(b"x")
+            fake = MagicMock()
+            fake.snapshot.return_value = photo
+            with patch.object(skill, "eyes", fake), patch("skills.vision.skill.VisionSkill._run_ocr", return_value="PROMOÇÃO 50%"):
+                self.assertEqual(skill.read(), "Li isto:\nPROMOÇÃO 50%")
+            self.assertFalse(photo.exists())
+
+
+class RequestsTest(unittest.TestCase):
+    def route(self, text, on):
+        from skills.eyes import requests
+
+        calls = []
+        with patch.object(requests, "eyes", MagicMock(on=on)):
+            requests.handle(text, lambda skill, **args: calls.append(args["action"]) or "ok")
+        return calls
+
+    def test_phrases(self):
+        self.assertEqual(self.route("o que você está vendo?", False), ["look"])
+        self.assertEqual(self.route("Kepler, o que você vê agora", True), ["look"])
+        self.assertEqual(self.route("descreva o que você está vendo", True), ["describe"])
+        self.assertEqual(self.route("leia o que estou mostrando", True), ["read"])
+        self.assertEqual(self.route("o que é isso?", True), ["look"])
+        self.assertEqual(self.route("o que é isso?", False), [], "sem os olhos, é uma pergunta comum")
+        self.assertEqual(self.route("leia isso", False), [])
+        self.assertEqual(self.route("o que você acha disso?", True), [])
+
+    def test_command_phrases(self):
+        import re
+
+        from ui import commands
+
+        command = next(c for c in commands.COMMANDS if c.names[0] == "/eyes")
+        words = [re.fullmatch(command.pattern, phrase, re.IGNORECASE)[1] for phrase in
+                 ("ligue os olhos", "desligue os olhos", "ativar o Kepler Eyes", "feche os seus olhos")]
+        self.assertEqual([w.lower() for w in words], ["ligue", "desligue", "ativar", "feche"])
+        self.assertIsNone(re.fullmatch(command.pattern, "ligue a luz", re.IGNORECASE))
+
+class WorkerFilesTest(unittest.TestCase):
+    def test_snapshots_are_private_and_atomic(self):
+        from PIL import Image
+
+        from eyes import worker
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "foto.jpg"
+            worker._save_private(Image.new("L", (8, 8)), path, quality=70)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ["foto.jpg"])
+
+
+if __name__ == "__main__":
+    unittest.main()

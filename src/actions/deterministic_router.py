@@ -330,7 +330,10 @@ def handle_deterministic_command(query: str) -> Optional[str]:
 
     # Com a integração ligada, os pedidos de tarefas vão para o KTasks, a não ser que a frase cite o Nextcloud
     tasks_run = ktasks.router_for(text, _run)
-    answer = agenda.answer_pending(text, tasks_run) or ktasks.handle(text, _run) or news.handle(text, _run)
+    from skills.eyes import requests as eyes_requests
+
+    answer = (agenda.answer_pending(text, tasks_run) or eyes_requests.handle(text, _run) or ktasks.handle(text, _run)
+              or news.handle(text, _run))
     if answer:
         return answer
     for pattern, handler in _RULES:

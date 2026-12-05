@@ -109,6 +109,7 @@ class Bridge:
         config.RICH_REPLIES = True
         console.file = _Blocks()
         console.width = _BLOCK_COLUMNS
+        self._attach_eyes()
         self.send_state()
         threading.Thread(target=self._read_loop, daemon=True, name="janela").start()
         threading.Thread(target=self._query_loop, daemon=True, name="consultas").start()
@@ -118,6 +119,14 @@ class Bridge:
         self.emit("exit")
 
     # ---- envio
+
+    def _attach_eyes(self) -> None:
+        """Os olhos avisam a janela do que veem, de cada quadro da prévia e de quando desligam sozinhos."""
+        from eyes.manager import eyes
+
+        eyes.listener = lambda state: self.emit("eyes", **state)
+        eyes.frame_listener = lambda frame: self.emit("eyes_frame", **{k: v for k, v in frame.items() if k != "type"})
+        eyes.stopped_listener = lambda reason: self.emit("notice", text=reason, style="warn")
 
     def emit(self, kind: str, **data: Any) -> None:
         """Envia um evento, por qualquer thread."""
@@ -229,6 +238,14 @@ class Bridge:
                 self._interrupt()
             elif kind == "answer":
                 self._answers.put((int(message.get("id") or 0), message.get("allow") is True))
+            elif kind == "eyes_preview":
+                from eyes.manager import eyes
+
+                eyes.set_preview(message.get("on") is True)
+            elif kind == "eyes_ping":
+                from eyes.manager import eyes
+
+                eyes.touch()
             elif kind == "wake":
                 # A pessoa abriu a janela ou começou a digitar: há tempo de trazer o modelo para a RAM
                 llm.wake()

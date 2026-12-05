@@ -36,6 +36,7 @@ from skills.maps.skill import MapsSkill
 from skills.media.skill import MediaSkill
 from skills.nextcloud.skill import NextcloudSkill
 from skills.ktasks.skill import KTasksSkill
+from skills.eyes.skill import EyesSkill
 
 
 class SkillRegistry:
@@ -100,7 +101,7 @@ class SkillRegistry:
         if not skill:
             return f"Erro: Skill '{skill_name}' não encontrada."
         if not skill.available():
-            return f"Aviso: a integração '{skill_name}' está desligada. Para ligar, use /{skill_name} on."
+            return skill.unavailable_reason or f"Aviso: '{skill_name}' está desligada. Para ligar, use /{skill_name} on."
         refusal = self._refusal(skill_name, kwargs)
         if refusal:
             return refusal
@@ -215,6 +216,7 @@ class SkillRegistry:
         self.register(MediaSkill())
         self.register(NextcloudSkill())
         self.register(KTasksSkill())
+        self.register(EyesSkill())
         self.register(MapsSkill())
 
 
