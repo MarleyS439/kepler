@@ -177,7 +177,7 @@ Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é en
 | `/local endereço\|auto\|apagar` | Onde você está |
 | `/nextcloud [endereço\|sair]` | Conecta suas tarefas e sua agenda. `/nextcloud tarefas <lista>` e `/nextcloud agenda <calendário>` escolhem onde salvar |
 | `/modelo [nome]` | Lista ou troca o modelo de IA ✱ |
-| `/desempenho [perfil]` | `economico` (padrão), `equilibrado` ou `maximo` ✱ |
+| `/desempenho [perfil]` | `economico`, `equilibrado` (padrão) ou `maximo` ✱ |
 | `/transcricao [modelo]` | `base` (padrão, mais leve) ou `small` (entende melhor, três vezes mais lento) ✱ |
 | `/tema [nome]` | No terminal: `kepler`, `ambar`, `matrix`, `dracula`, `nord` ou `claro` ✱ |
 | `/nome [novo nome]` | Troca o nome do assistente ✱ |
@@ -270,7 +270,7 @@ O projeto foi feito para computadores sem placa de vídeo e com pouca RAM.
 
 - **Janela separada:** a interface roda em outro processo e não trava enquanto o modelo trabalha. Escondida por um minuto e meio, ela sai da memória; na bandeja, o Kepler ocupa cerca de 150 MB, e mais 180 MB e um décimo de um núcleo com a palavra de ativação ligada.
 
-`/desempenho` define quantos núcleos o modelo usa. Medido em um i5-1035G1 (4 núcleos) com `qwen2.5:3b-instruct`:
+`/desempenho` define quantos núcleos o modelo usa. O padrão é o `equilibrado`, que chega perto da velocidade do `maximo` e deixa um núcleo livre para o resto do computador. Medido em um i5-1035G1 (4 núcleos) com `qwen2.5:3b-instruct`:
 
 | Perfil | Núcleos | CPU da máquina | Leitura do pedido | Escrita |
 | :--- | :---: | :---: | :---: | :---: |

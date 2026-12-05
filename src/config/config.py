@@ -43,7 +43,8 @@ CPU_PROFILES: Dict[str, Tuple[int, str]] = {
     "equilibrado": (max(1, _CORES - 1), "deixa um núcleo livre para o resto do computador"),
     "maximo": (_CORES, "todos os núcleos: resposta mais rápida, com picos de uso"),
 }
-DEFAULT_CPU_PROFILE: str = "economico"
+# Quase a velocidade do máximo (cerca de 90%) com um núcleo livre para o resto do computador
+DEFAULT_CPU_PROFILE: str = "equilibrado"
 CPU_PROFILE: str = settings.load().get("cpu") if settings.load().get("cpu") in CPU_PROFILES else DEFAULT_CPU_PROFILE
 NUM_THREAD: int = int(os.getenv("KEPLER_NUM_THREAD", "0")) or CPU_PROFILES[CPU_PROFILE][0]
 
