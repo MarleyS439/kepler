@@ -322,7 +322,7 @@ class RobustIntentRouter:
             "weight": 4,
         },
         "eyes": {
-            "keywords": {"camera", "webcam", "olhos", "vendo", "enxerga", "enxergando", "segurando", "mostrando", "exibindo", "veja", "olha", "olhe"},
+            "keywords": {"camera", "webcam", "olhos", "vendo", "enxerga", "enxergando", "segurando", "mostrando", "exibindo", "veja", "olha", "olhe", "eyes", "visao"},
             "patterns": [re.compile(r"\b(o que (voce )?(ve|esta vendo)|descreva a cena|leia o que)\b")],
             "weight": 4,
         },

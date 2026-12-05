@@ -20,8 +20,10 @@ _pending: Optional[Tuple[str, float]] = None
 
 # Palavras em volta do pedido que não mudam o que se quer ("Kepler, eu preciso que você veja isso aqui agora")
 _PREFIX = re.compile(
-    r"^(?:(?:ei |oi |ola )?kepler,? |por favor,? |(?:eu )?(?:preciso|quero) que (?:voce |vc )?|(?:voce |vc )?(?:pode|poderia|consegue|conseguiria) "
-    r"|(?:use|usa|usando) (?:a |as )?(?:sua |seus |suas )?(?:habilidades? |funcao |ferramenta )?(?:de |dos |da )?(?:olhos|camera|visao|eyes) (?:e |para |pra )?"
+    r"^(?:(?:ei |oi |ola )?kepler,? |por favor,? |(?:eu )?(?:preciso|quero) que (?:voce |vc )?"
+    r"|(?:voce |vc )?(?:pode|poderia|consegue|conseguiria|deve|deveria|precisa|tem que|tem de|vai) "
+    r"|(?:use|usa|usar|usando|utilize|liga|ligue) (?:a |as |o |os )?(?:sua |seus |suas |seu )?(?:habilidades? |funcao |ferramenta |recurso )?(?:de |dos |da |do )?"
+    r"(?:olhos|camera|visao|eyes|kepler eyes)(?: e | para | pra |$)"
     r"|com (?:os )?(?:seus )?olhos,? |(?:agora|entao|e),? )+"
 )
 _SUFFIX = re.compile(r"(?:,? (?:aqui|agora|ai|para ti|para voce|pra voce|pra ti|pra mim|para mim|na camera|para a camera|pra camera|para camera"
@@ -39,6 +41,7 @@ _LOOK = re.compile(
     rf"(?:{_LOOK_VERB} )?(?:o que|que) {_YOU}(?:esta|ta|consegue) (?:vendo|enxergando|ver|enxergar)"
     rf"|(?:{_LOOK_VERB} )?(?:o que|que) {_YOU}(?:ve|enxerga)"
     r"|(?:o que|que) (?:tem|ha|aparece) na (?:minha )?(?:frente|camera)(?: da camera)?"
+    rf"|{_LOOK_VERB} (?:o que|que) (?:tem|ha)(?: ai| ali| na (?:minha )?frente| na camera)?|(?:o que|que) (?:tem|ha) (?:ai|ali)"
     rf"|{_YOU}(?:esta|ta) me vendo|(?:olhe|olha|de uma olhada) (?:ao redor|em volta|pela camera|na camera)"
 )
 _DESCRIBE = re.compile(
@@ -94,7 +97,11 @@ def _answer_offer(folded: str, run: Run) -> Optional[str]:
 
 def handle(text: str, run: Run) -> Optional[str]:
     """Atende o pedido, ou devolve None se não for para os olhos."""
+    raw = fold(" ".join(text.split()).rstrip(" .!?"))
     folded = _core(text)
+    # "Use os olhos", sem mais nada: o pedido é para olhar
+    if not folded and re.search(r"\b(?:olhos|eyes|camera|visao)\b", raw):
+        return run("eyes", action="look")
     answer = _answer_offer(folded, run)
     if answer:
         return answer

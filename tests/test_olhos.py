@@ -406,6 +406,12 @@ class RequestsTest(unittest.TestCase):
             ("o que eu estou fazendo?", True, "describe"),
             ("o que eu estou fazendo?", False, None),
             ("o que estou mostrando para a câmera?", False, "identify"),
+            ("Você deve usar os eyes e ver o que tem.", False, "look"),
+            ("usa os olhos e vê o que tem aí", True, "look"),
+            ("Kepler, use o eyes", True, "look"),
+            ("o que tem pra hoje?", True, None),
+            ("Kepler", True, None),
+            ("Kepler, por favor", False, None),
             ("o que está exibindo na tela?", True, None),
             ("o que estou exibindo na tela?", True, None),
         ]

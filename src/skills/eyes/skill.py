@@ -22,7 +22,8 @@ VISUAL_KEEP = os.getenv("KEPLER_EYES_VLM_KEEP", "2m")
 # O moondream responde só "urn" a perguntas que pedem resposta curta; descrevendo a imagem, ele acerta.
 # Por isso a pergunta é sempre a mesma, e o que se quer saber sai da descrição, na tradução.
 VISUAL_PROMPT = "Describe this image."
-DESCRIBE_TASK = "Traduza para o português do Brasil esta descrição de uma imagem da webcam, em no máximo duas frases."
+DESCRIBE_TASK = ("Traduza para o português do Brasil esta descrição de uma imagem da webcam, em no máximo duas frases. "
+                 "Não comente a qualidade, as cores ou o estilo da foto.")
 NAME_TASK = ("Translate the name of an everyday object from English to Brazilian Portuguese. "
              "Reply with only the Portuguese name, with an indefinite article (um/uma).")
 # "holding up a spiral notebook in front of", "shows a smartphone to the camera"

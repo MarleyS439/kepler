@@ -54,6 +54,10 @@ class Output:
                 os._exit(0)
 
 
+# O Y da câmera vai de 16 a 235; esticado para 0 a 255, fica igual ao cinza que o ffmpeg entregava
+_FULL_RANGE = np.clip((np.arange(256) - 16) * 255 / 219, 0, 255).round().astype(np.uint8)
+
+
 class Camera:
     """Quadros em cinza do ffmpeg. Só o mais recente é guardado: se o detector atrasar, os velhos são descartados."""
 
@@ -61,6 +65,7 @@ class Camera:
         self.device = device
         self.error = ""
         self._frame: Optional[np.ndarray] = None
+        self._raw = b""
         self._count = 0
         self._ready = threading.Condition()
         self._process: Optional[subprocess.Popen] = None
@@ -71,7 +76,7 @@ class Camera:
             raise RuntimeError(CAMERA_MISSING.format(device=self.device))
         self._process = subprocess.Popen(
             ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "v4l2", "-input_format", "yuyv422",
-             "-video_size", f"{WIDTH}x{HEIGHT}", "-i", self.device, "-r", str(RATE), "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"],
+             "-video_size", f"{WIDTH}x{HEIGHT}", "-i", self.device, "-r", str(RATE), "-f", "rawvideo", "pipe:1"],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
         )
         threading.Thread(target=self._read, daemon=True, name="camera").start()
@@ -83,7 +88,9 @@ class Camera:
 
     def _read(self) -> None:
         assert self._process and self._process.stdout
-        size = WIDTH * HEIGHT
+        # O formato da própria câmera (YUYV, 2 bytes por pixel): sem conversão, o ffmpeg usa 0,7% de um núcleo
+        # em vez de 2,7% pedindo cinza. O cinza é o byte Y de cada pixel, um sim e outro não.
+        size = WIDTH * HEIGHT * 2
         stream = self._process.stdout
         while True:
             data = bytearray()
@@ -99,7 +106,8 @@ class Camera:
             if len(data) < size:
                 break
             with self._ready:
-                self._frame = np.frombuffer(bytes(data), dtype=np.uint8).reshape(HEIGHT, WIDTH)
+                self._raw = bytes(data)
+                self._frame = _FULL_RANGE[np.frombuffer(self._raw, dtype=np.uint8)[0::2].reshape(HEIGHT, WIDTH)]
                 self._count += 1
                 self._ready.notify_all()
         busy = b"busy" in self._stderr.lower() or b"resource busy" in self._stderr.lower()
@@ -116,6 +124,18 @@ class Camera:
     def latest(self) -> Optional[np.ndarray]:
         with self._ready:
             return self._frame
+
+    def latest_color(self) -> Optional[Image.Image]:
+        """O quadro mais recente em cores, convertido só quando pedido (para descrever a cena)."""
+        with self._ready:
+            raw = self._raw
+        if not raw:
+            return None
+        pixels = np.frombuffer(raw, dtype=np.uint8).reshape(HEIGHT, WIDTH // 2, 4)
+        luma = pixels[:, :, 0::2].reshape(HEIGHT, WIDTH)
+        # U e V valem para os dois pixels do par
+        blue, red = (np.repeat(pixels[:, :, index], 2, axis=1) for index in (1, 3))
+        return Image.merge("YCbCr", [Image.fromarray(np.ascontiguousarray(channel)) for channel in (luma, blue, red)]).convert("RGB")
 
     def stop(self) -> None:
         process = self._process
@@ -165,11 +185,11 @@ class Eyes:
         self.running = False
 
     def _snapshot(self, path: str) -> None:
-        frame = self.camera.latest()
+        frame = self.camera.latest_color()
         if frame is None or not path:
             self.emit("snapshot", path="", error="Ainda não chegou nenhuma imagem da câmera.")
             return
-        _save_private(Image.fromarray(frame), Path(path), quality=90)
+        _save_private(frame, Path(path), quality=90)
         self.emit("snapshot", path=path)
 
     # ---- laço principal
