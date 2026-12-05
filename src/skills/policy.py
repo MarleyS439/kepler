@@ -64,7 +64,7 @@ CATALOG: Dict[str, Info] = {
     "clipboard": Info("Área de transferência", "edit-paste", "Dia a dia", "", (("read", "Ler o que está copiado"), ("write", "Copiar textos"))),
     "notify": Info("Notificações", "notifications", "Dia a dia", ""),
     "eyes": Info("Kepler Eyes", "camera-web", "Computador", "", (
-        ("look", "Dizer o que a câmera está vendo"), ("describe", "Descrever a cena com o modelo visual"),
+        ("look", "Dizer o que a câmera está vendo"), ("identify", "Dizer o que você mostra ou segura"), ("describe", "Descrever a cena com o modelo visual"),
         ("read", "Ler um texto mostrado à câmera"), ("start", "Ligar os olhos"), ("stop", "Desligar os olhos"))),
     "application": Info("Programas", "applications-all", "Computador", "Fechar programas", (
         ("open", "Abrir"), ("close", "Fechar"), ("list", "Listar os abertos"))),

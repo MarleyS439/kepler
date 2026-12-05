@@ -294,14 +294,44 @@ class SkillTest(unittest.TestCase):
             fake.summary.return_value = {"on": False, "ready": False, "sentence": "", "error": ""}
             self.assertEqual(skill.look(), skill.OFF)
 
-    def test_hidden_from_the_model_when_off(self):
+    def test_offers_to_turn_on_instead_of_refusing(self):
+        from skills.eyes import requests
         from skills.registry import registry
 
         with patch.object(manager.eyes, "_wanted", False):
-            self.assertNotIn("eyes", [t["function"]["name"] for t in registry.to_ollama_tools()])
-            self.assertIn("desligados", registry.execute("eyes", action="look"))
-        with patch.object(manager.eyes, "_wanted", True):
-            self.assertIn("eyes", [t["function"]["name"] for t in registry.to_ollama_tools()])
+            self.assertIn("eyes", [t["function"]["name"] for t in registry.to_ollama_tools("veja o que estou mostrando na câmera")])
+            self.assertIn("Quer que eu ligue", registry.execute("eyes", action="identify"))
+        self.assertEqual(requests._pending[0], "identify")
+        calls = []
+        with patch.object(requests, "eyes", MagicMock(on=False)):
+            requests.handle("sim, pode ligar", lambda skill, **args: calls.append(args) or "ok")
+        self.assertEqual(calls, [{"action": "start", "then": "identify"}])
+        with patch.object(requests, "eyes", MagicMock(on=False)):
+            requests.offer("look")
+            self.assertEqual(requests.handle("não", lambda *a, **k: "x"), "Tudo bem, a câmera continua desligada.")
+            self.assertIsNone(requests.handle("sim", lambda *a, **k: "x"), "a pergunta vale uma vez")
+
+    def test_identify_names_the_object_in_portuguese(self):
+        from skills.eyes import skill
+
+        cases = {
+            "A man is sitting in a room, holding up a spiral notebook in front of the camera.": "Parece um caderno.",
+            "A person is holding a small white box of medicine close to the camera.": "Parece uma caixa de remédio branca.",
+            "A woman shows a smartphone to the camera, the screen is on.": "Parece um celular.",
+            "A person holds a blue pen in their right hand near their face.": "Parece uma caneta azul.",
+            "A girl is holding a picture of a cat.": "Parece uma foto.",
+        }
+        for description, expected in cases.items():
+            with patch.object(skill, "_look_closely", return_value=description):
+                self.assertEqual(skill.identify(), expected)
+        self.assertEqual(skill.held_object("A man is holding his hand up to the camera."), "")
+        self.assertEqual(skill.held_object("A dog sits on a porch."), "")
+
+    def test_visual_model_always_gets_the_long_question(self):
+        # Perguntas curtas fazem o moondream responder só "urn"
+        from skills.eyes import skill
+
+        self.assertEqual(skill.VISUAL_PROMPT, "Describe this image.")
 
     def test_read_cleans_up_the_snapshot(self):
         from skills.eyes import skill
@@ -321,19 +351,33 @@ class RequestsTest(unittest.TestCase):
         from skills.eyes import requests
 
         calls = []
+        requests._pending = None
         with patch.object(requests, "eyes", MagicMock(on=on)):
             requests.handle(text, lambda skill, **args: calls.append(args["action"]) or "ok")
         return calls
 
     def test_phrases(self):
-        self.assertEqual(self.route("o que você está vendo?", False), ["look"])
-        self.assertEqual(self.route("Kepler, o que você vê agora", True), ["look"])
-        self.assertEqual(self.route("descreva o que você está vendo", True), ["describe"])
-        self.assertEqual(self.route("leia o que estou mostrando", True), ["read"])
-        self.assertEqual(self.route("o que é isso?", True), ["look"])
-        self.assertEqual(self.route("o que é isso?", False), [], "sem os olhos, é uma pergunta comum")
-        self.assertEqual(self.route("leia isso", False), [])
-        self.assertEqual(self.route("o que você acha disso?", True), [])
+        cases = [
+            ("Kepler, eu preciso que você vejo o que está exibindo aqui agora para ti.", False, "identify"),
+            ("Kepler use a sua habilidade de olhos e veja o que estou exibindo.", True, "identify"),
+            ("o que eu estou segurando?", False, "identify"),
+            ("que objeto é esse?", False, "identify"),
+            ("olha isso", True, "identify"),
+            ("olha isso", False, None),
+            ("o que é isso?", True, "identify"),
+            ("o que é isso?", False, None),
+            ("o que você está vendo?", False, "look"),
+            ("Kepler, o que você vê agora", True, "look"),
+            ("Kepler, olhe ao redor", True, "look"),
+            ("descreva o que você está vendo", True, "describe"),
+            ("leia o que estou mostrando", True, "read"),
+            ("leia isso", False, None),
+            ("o que você acha disso?", True, None),
+            ("veja o tempo amanhã", True, None),
+            ("olha o que eu tenho na agenda", True, None),
+        ]
+        for text, on, action in cases:
+            self.assertEqual(self.route(text, on), [action] if action else [], text)
 
     def test_command_phrases(self):
         import re

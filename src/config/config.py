@@ -382,7 +382,7 @@ TOOL_BRIEFS: Dict[str, str] = {
     "vision": "Lê e descreve imagens (arquivo ou pasta inteira) com OCR e modelo visual.",
     "memory": "Lembretes e notas pessoais: 'add' salva, 'list' mostra, 'clear' apaga tudo. Não serve para criar arquivos.",
     "nextcloud": "Tarefas e agenda do usuário no Nextcloud: 'add_task', 'add_event', 'list_tasks', 'list_events', 'complete_task'. Em when, copie a data como ele disse.",
-    "eyes": "Câmera do usuário (olhos ligados): 'look' diz o que está à vista agora, 'describe' descreve a cena, 'read' lê um texto mostrado à câmera, 'stop' desliga.",
+    "eyes": "Câmera do usuário (funciona também com os olhos desligados: a ferramenta pergunta se pode ligar): 'look' diz o que está à vista agora, 'identify' diz o que o usuário mostra ou segura (caderno, caneta, remédio), 'describe' descreve a cena, 'read' lê um texto mostrado à câmera, 'stop' desliga.",
     "ktasks": "Tarefas, rotina e agenda do usuário no KTasks: 'day' resume o dia (rotina, tarefas e compromissos), 'list_tasks', 'list_routine', 'add_task', 'complete_task', 'open'. Em when, copie a data como ele disse.",
     "media": "Música e vídeo em reprodução: 'play', 'pause', 'next', 'previous', 'stop' e 'status' (o que está tocando).",
 }
