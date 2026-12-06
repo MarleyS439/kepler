@@ -22,6 +22,7 @@ from core.tool_calls import (
 from memory.active_context import active_context
 from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, fit_history, refresh_system_prompt
+from memory.recall import FACT, fold, recall, terms
 from skills.document import finder
 from skills.guardrails import confirm_user_action, note_user_text
 from skills import policy
@@ -40,6 +41,10 @@ _DETAIL_RE = re.compile(
     r"programa|funcao|exemplos?|resum\w*|escrev\w*|redij\w*|redacao|text(?:o|inho)|crie|criar|gere|gerar|complet\w*|"
     r"todos|todas|como (?:faco|fazer|funciona|instal\w*|configur\w*|usar|uso)|por ?que|continu\w*)\b"
 )
+# Nome com que a memória pesquisável aparece entre as habilidades usadas (skills/policy.py)
+RECALL_SKILL = "memoria"
+# Quanto da pergunta uma anotação precisa conter para a resposta sair dela, sem ferramentas
+ANSWERED_COVERAGE = 0.75
 # Ponto em que uma resposta pode parar: fim de frase ou de linha, mas não depois de dois-pontos
 _BOUNDARY_RE = re.compile(r"(?<!:)(?:[.!?…][\"')\]]?(?=\s)|\n)")
 
@@ -140,6 +145,14 @@ class Reply:
     thinking_seconds: float = 0.0
     thinking_tokens: int = 0
     error: bool = False
+    # Anotações <lembrar> que o modelo escreveu por conta própria: só servem de sinal (memory/recall.py)
+    notes: List[str] = field(default_factory=list)
+    # A pergunta foi junto com conteúdo de arquivos ou trechos guardados: as anotações dela não valem
+    outside: bool = False
+    # Quantos trechos da memória acompanharam a pergunta
+    recalled: int = 0
+    # Uma anotação cobre a pergunta quase inteira: a resposta está na memória
+    from_memory: bool = False
 
 
 class Agent:
@@ -187,6 +200,29 @@ class Agent:
             raise
         reply.seconds = time.monotonic() - started
         return reply
+
+    @staticmethod
+    def _recall(query: str, question: str, reply: Reply, out: Optional["AgentOutput"] = None) -> str:
+        """
+        Acrescenta à pergunta o que a memória tem de relevante. Vale só para esta chamada: o histórico guarda o
+        texto curto. O que já está na conversa não se repete, e com um documento aberto só entram os fatos.
+        """
+        asked = {fold(" ".join(m["content"].split())) for m in HISTORY[:-1] if m["role"] == "user" and m.get("content")}
+        try:
+            block, hits = recall.context_for(query, exclude=asked, only_facts=reply.outside)
+        except Exception:
+            return question
+        if not block:
+            return question
+        reply.recalled = len(hits)
+        reply.from_memory = any(hit.kind == FACT and hit.coverage >= ANSWERED_COVERAGE for hit in hits) and len(terms(query)) >= 2
+        if any(hit.kind != FACT for hit in hits):
+            reply.outside = True
+        if out:
+            # Fica visível como uma habilidade usada, para a pessoa saber de onde veio a resposta
+            out.tool_start(RECALL_SKILL, {"lembranças": _recalled_summary(hits)})
+            out.tool_end(RECALL_SKILL, "ok", 0.0)
+        return f"{question}\n\n{block}"
 
     @staticmethod
     def _drop_current_turn() -> None:
@@ -241,10 +277,19 @@ class Agent:
                 f"{query}\n\n{active_context.get_surgical_context(query)}\n\n"
                 "(Responda com base no documento acima. Se a resposta não estiver nele, diga isso.)"
             )
+            reply.outside = True
             if active_context.has_action_intent(query):
                 tools = registry.to_ollama_tools(query=query)
         else:
             tools = registry.to_ollama_tools(query=query)
+        if document:
+            reply.outside = True
+        else:
+            question = self._recall(query, question, reply, out)
+            if reply.from_memory and not active_context.has_action_intent(query):
+                # "qual o IP do meu servidor?" com o IP anotado: oferecer a ferramenta de rede só faria o modelo
+                # consultar este computador e misturar as respostas
+                tools = []
 
         turn_start = len(HISTORY) - 1
         offered = {t["function"]["name"] for t in tools}
@@ -446,6 +491,7 @@ class Agent:
             resolved = (resolve_call(name, args, tools) for name, args in extract_text_tool_calls(content))
             calls = [call for call in resolved if call]
         emit(text_filter.flush(skill.name for skill in registry.all()))
+        reply.notes.extend(text_filter.notes)
         return strip_tool_calls(content), calls
 
     @staticmethod
@@ -473,6 +519,16 @@ class Agent:
             if not skill or not skill.is_direct(str(args.get("action") or "")) or result.startswith("Erro"):
                 return False
         return True
+
+
+def _recalled_summary(hits: List[Any]) -> str:
+    """'1 anotação, 2 conversas': o que a memória trouxe, para mostrar."""
+    names = {"fato": ("anotação", "anotações"), "turno": ("conversa", "conversas"),
+             "documento": ("trecho de arquivo", "trechos de arquivos"), "estudo": ("trecho estudado", "trechos estudados")}
+    counts: Dict[str, int] = {}
+    for hit in hits:
+        counts[hit.kind] = counts.get(hit.kind, 0) + 1
+    return ", ".join(f"{n} {names[k][n > 1]}" for k, n in counts.items() if k in names)
 
 
 def _add_senses(messages: List[Dict[str, Any]], position: int) -> None:

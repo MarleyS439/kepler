@@ -143,7 +143,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `gemini` 🌐 | Consulta o Google Gemini quando você pede ou autoriza | *"Pergunte ao Gemini como funciona X"* |
 | **Arquivos e estudo** | | |
 | `document` | Lê PDF, Word, planilha e texto pelo nome aproximado, sem precisar do formato. Edita planilhas e responde perguntas sobre o documento aberto | *"Analise o termo de aceite que está em Downloads"* |
-| `knowledge` | Indexa uma pasta de materiais e responde com base neles | *"Estude o diretório ~/estudos"* |
+| `knowledge` | Estuda uma pasta de materiais (até 300 arquivos e PDFs de até 400 páginas) e responde com base neles. Os trechos certos também acompanham as perguntas sozinhos, pela [memória](#memória) | *"Estude o diretório ~/estudos"* |
 | `filesystem` | Cria, lê, lista e procura arquivos na sua pasta pessoal | *"Crie um script Python em ~/Downloads"* |
 | `vision` | Lê o texto de imagens e, com um modelo visual, descreve o que aparece | *"Analise o print erro.png"* |
 | **Dia a dia** | | |
@@ -165,6 +165,19 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `ports` | Portas abertas e qual programa usa cada uma | *"Quem está usando a porta 11434?"* |
 | `docker` | Lista, monitora, inicia e para containers | *"Quais containers estão rodando?"* |
 | `eyes` | **Kepler Eyes:** a webcam reconhece objetos ao vivo, descreve a cena e lê textos mostrados à câmera. Ligue com `/eyes on` ou *"ligue os olhos"* | *"O que você está vendo?"*, *"O que estou segurando?"*, *"Descreva o que você vê"*, *"Leia o que estou mostrando"* |
+
+### Memória
+
+O Kepler aprende com o uso, sem gastar processamento: nenhum modelo extra, nenhuma chamada a mais ao modelo de IA. Tudo fica num banco SQLite com busca de texto (FTS5, o mesmo BM25 dos buscadores, escrito em C) em `~/.voice_assistant/memoria.db`, e uma busca leva menos de 1 ms.
+
+- **O que você conta:** *"eu uso o Neovim"*, *"meu servidor de casa é o 192.168.0.50"*, *"prefiro respostas curtas"*. Fica guardado com as suas palavras. O modelo de IA nunca escreve na memória, então ela não guarda nada inventado.
+- **O que já conversaram:** as perguntas e respostas de outros dias. As que usaram a internet, a tela ou a área de transferência ficam de fora, para nenhuma página plantar memórias.
+- **O que ele leu:** os trechos dos últimos 60 arquivos abertos e das pastas estudadas.
+- **Quando entra:** a cada pergunta, só o que tem bastante a ver com ela (no máximo uns 500 tokens) vai junto, e aparece como **Memória** entre as habilidades usadas, com o que foi lembrado. Se uma anotação já responde, ele responde direto, sem consultar o computador à toa: *"qual o IP do meu servidor de casa?"* sai em uns 5 s, em vez de 20.
+- **Correções:** *"não, é a 8097"* ou *"errado"* logo depois de uma resposta tiram ela da memória e guardam a correção, que passa a valer o dobro. Avaliar uma resposta como ruim também a tira da memória.
+- **Você controla:** `/memoria` (ou *"o que você lembra sobre mim?"*) mostra o que ele anotou; `/memoria apagar N` esquece uma anotação, *"esquece isso"* esquece a última conversa e `/memoria limpar` esquece tudo, menos as pastas estudadas. Apagar uma conversa apaga o que veio dela, e `/conversas off` desliga o aprendizado também.
+
+A busca é por palavras, com plurais e flexões: *"backup"* não acha *"cópia de segurança"*. Ela precisa de duas palavras em comum com a pergunta (uma, se for rara, para as anotações), e conversas com mais de 90 dias pesam metade.
 
 ### KTasks
 
@@ -311,6 +324,7 @@ As ferramentas entram no mesmo roteador das outras habilidades: dizer o nome do 
 | `/copiar` | Copia a última resposta |
 | `/refazer` | Responde de novo a última pergunta, sem usar a resposta guardada |
 | `/preferencias [texto\|apagar N\|limpar]` | O que ele deve lembrar sobre você em todas as conversas |
+| `/memoria [apagar N\|isso\|limpar]` | O que ele aprendeu nas conversas e nos arquivos lidos, e como esquecer. `/esquecer` esquece a última conversa |
 | `/conversas [buscar termo\|abrir N\|apagar N\|on\|off]` | Lista, busca, reabre e apaga as conversas guardadas |
 | `/salvar [arquivo]` | Salva a conversa em Markdown |
 | `/doc [limpar]` | Mostra ou fecha o documento aberto |
@@ -374,6 +388,7 @@ O Kepler Eyes é local: as imagens da câmera ficam só na memória e nunca vão
 - **Páginas:** passam por um proxy local que recusa endereços da rede interna. Links que você não escreveu e que não vieram de uma busca pedem autorização.
 - **Registro:** as ações sensíveis ficam em `~/.voice_assistant/audit.log`. Veja também a [política de segurança](SECURITY.md).
 - **Conversas guardadas:** as perguntas e respostas ficam em `~/.voice_assistant/historico`, legíveis só pelo seu usuário, para você reabrir depois. O que páginas, arquivos e outras habilidades devolveram não é guardado. Ficam as 200 conversas mais recentes; `/conversas apagar` ou **Excluir** apagam uma conversa, e `/conversas off` deixa de guardar.
+- **Memória:** fica em `~/.voice_assistant/memoria.db`, no computador. Só o que você mesmo disse vira anotação, e o que veio da internet, da tela ou da área de transferência não é guardado. Os trechos lembrados vão junto da pergunta marcados como consulta, nunca como ordem. Veja e apague com `/memoria`.
 - **Funcionamento:** cada pedido gera uma linha com as habilidades usadas, o tempo e as falhas, sem o texto da conversa. O pedido só é guardado quando você avalia a resposta; se a avaliação for ruim, vão junto a resposta e o que as habilidades devolveram. Nada é enviado, e `/avaliacoes off` desliga o registro.
 
 **Onde ficam seus dados:**
@@ -383,7 +398,7 @@ O Kepler Eyes é local: as imagens da câmera ficam só na memória e nunca vão
 ├── settings.json     # Tema, modelo, nome, local, preferências lembradas e outras opções
 ├── input_history     # O que você digitou
 ├── notes.txt         # Notas e lembretes
-├── knowledge.json    # Índice dos materiais de estudo
+├── memoria.db        # Memória: o que você contou, conversas, trechos de arquivos lidos e das pastas estudadas
 ├── conversas/        # Conversas salvas com /salvar
 ├── historico/        # Conversas guardadas para reabrir (só perguntas e respostas)
 ├── screenshots/      # Capturas de tela
@@ -469,7 +484,7 @@ src/
 ├── audio/                # Microfone, transcrição e voz
 ├── ui/                   # Tela, barra de digitação, comandos, temas e a ligação com a janela (bridge.py)
 ├── desktop/              # Janela do KDE Plasma, bandeja e KRunner, com o Python e o Qt do sistema
-├── memory/               # Histórico, documento aberto e cache
+├── memory/               # Histórico, documento aberto, cache e a memória pesquisável (recall.py)
 ├── config/               # Configuração e pastas
 └── skills/               # Uma pasta por habilidade, mais as regras de segurança
 ```

@@ -169,10 +169,21 @@ def delete(conversation: str) -> bool:
     path = _path(conversation)
     if conversation == _current:
         _current = None
+    _forget(conversation)
     if not path.exists():
         return False
     path.unlink()
     return True
+
+
+def _forget(conversation: str) -> None:
+    """Apagar uma conversa apaga também o que a memória pesquisável guardou dela."""
+    try:
+        from memory.recall import recall
+
+        recall.forget_conversation(conversation)
+    except Exception:
+        pass
 
 
 def drop_last() -> None:
@@ -183,6 +194,12 @@ def drop_last() -> None:
         data = load(_current)
     except (OSError, ValueError):
         return
+    try:
+        from memory.recall import recall
+
+        recall.forget_last()
+    except Exception:
+        pass
     if len(data.get("turns", [])) >= 2:
         data["turns"] = data["turns"][:-2]
         try:

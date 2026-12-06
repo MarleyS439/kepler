@@ -741,6 +741,43 @@ def _preferences(arg: str) -> None:
     refresh_system_prompt()
 
 
+def _memory(arg: str) -> None:
+    """Mostra e apaga o que a memória pesquisável aprendeu (memory/recall.py)."""
+    from memory.recall import DOC, FACT, STUDY, TURN, recall
+
+    action, _, rest = arg.strip().partition(" ")
+    folded = normalize_input(action)
+    facts = recall.facts()
+    if folded in ("apagar", "esquecer") and rest.strip().isdigit():
+        number = int(rest)
+        removed = 1 <= number <= len(facts) and recall.forget(facts[number - 1][0])
+        notice("Esqueci essa." if removed else "Não há anotação com esse número.", "ok" if removed else "warn", "✓" if removed else "·")
+    elif folded in ("isso", "ultima", "esquecer") and not rest.strip():
+        if recall.forget_last():
+            notice("Esqueci a última conversa e o que anotei dela.")
+        else:
+            notice("Não guardei nada da última resposta.", "dim2", "·")
+    elif folded == "limpar" and not rest.strip():
+        recall.clear((TURN, FACT, DOC))
+        notice("Esqueci as conversas, as anotações e os documentos lidos. As pastas estudadas continuam (/memoria estudo limpar).")
+    elif folded == "estudo" and normalize_input(rest) == "limpar":
+        recall.clear((STUDY,))
+        notice("Esqueci as pastas estudadas.")
+    else:
+        if not conversations.enabled():
+            notice("O aprendizado está desligado junto com o guardar conversas (/conversas on liga).", "warn", "·")
+        if facts:
+            console.print(Text("  O que anotei sobre você:", "dim2"))
+            for number, (_, text) in enumerate(facts, 1):
+                console.print(Text(f"  {number}  {text}"))
+        else:
+            notice("Ainda não anotei nada sobre você. Conte, por exemplo, \"eu uso o Neovim\".", "dim2", "·")
+        console.print(Text(
+            f"  Também lembro de {recall.count(TURN)} perguntas, {recall.count(DOC)} trechos de documentos lidos "
+            f"e {recall.count(STUDY)} de pastas estudadas.", "dim2"))
+        console.print(Text("  /memoria apagar N esquece uma anotação; /memoria isso, a última conversa; /memoria limpar, tudo.", "dim2"))
+
+
 def _export(arg: str) -> None:
     turns = [m for m in HISTORY if m["role"] in ("user", "assistant") and m.get("content")]
     if not turns:
@@ -968,6 +1005,12 @@ COMMANDS: Tuple[Command, ...] = (
             lambda: (("apagar ", "esquecer uma preferência"), ("limpar", "esquecer todas")),
             phrases=("minhas preferencias", "o que voce sabe sobre mim"),
             pattern=r"(?:lembr[ea](?:-se)?|guard[ea]|memoriz[ea]|saiba) (?:que |de que )((?:eu |meu |minha |meus |minhas ).{3,160})"),
+    Command(("/memoria", "/memória"), "o que aprendi nas conversas e nos documentos lidos", _memory, "Conversa",
+            "[apagar N|isso|limpar]",
+            lambda: (("apagar ", "esquecer uma anotação"), ("isso", "esquecer a última conversa"), ("limpar", "esquecer tudo")),
+            phrases=("o que voce lembra sobre mim", "o que voce lembra de mim", "o que voce aprendeu sobre mim", "sua memoria")),
+    Command(("/esquecer",), "esquecer a última conversa", lambda _: _memory("isso"), "Conversa",
+            phrases=("esquece isso", "esqueca isso", "esquece o que eu disse", "esqueca o que eu disse")),
     Command(("/refazer", "/redo"), "responder de novo a última pergunta", _redo, "Conversa",
             phrases=("refaca a resposta", "responda de novo", "refazer a resposta")),
     Command(("/salvar", "/export"), "salvar a conversa em Markdown", _export, "Conversa", "[arquivo]"),

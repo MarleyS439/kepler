@@ -1,162 +1,24 @@
 """
-Skill de Base de Conhecimento Local e RAG via BM25 (Zero VRAM / 100% Offline).
+Skill de Base de Conhecimento Local (RAG offline, sem GPU e sem modelo de embeddings).
 
-Indexa documentos locais (.txt, .md, .pdf, scripts de código, notas de aula)
-em chunks de texto usando algoritmo BM25 puro em Python. Permite pesquisa
-semântica rápida, sem sobrecarga de modelos pesados de embeddings ou uso de GPU.
+Estuda pastas de arquivos (.txt, .md, .pdf, código, notas de aula): divide o texto em trechos que se sobrepõem e
+os guarda na memória pesquisável do Kepler (memory/recall.py, SQLite FTS5 com BM25). O índice fica em disco e
+cresce sem ser refeito, e os trechos relevantes também acompanham as perguntas sozinhos, sem chamar a skill.
 """
 
-import json
-import math
 import os
-import re
-import unicodedata
+import shutil
+import subprocess
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, List, Tuple
+
 from skills.base import Skill
 from skills.guardrails import is_private_path
 from config.paths import KNOWLEDGE_FILE
+from memory.recall import STUDY, recall
 
 # A pasta do próprio assistente não é documento do usuário
 PROJECT_DIR: Path = Path(__file__).resolve().parents[3]
-
-
-def normalize_text(text: str) -> str:
-    """
-    Remove acentos, caracteres diacríticos e converte texto para minúsculas.
-
-    Args:
-        text: Texto de entrada.
-
-    Returns:
-        str: Texto normalizado em formato plano.
-    """
-    text = text.lower()
-    text = unicodedata.normalize("NFKD", text)
-    text = "".join(c for c in text if not unicodedata.combining(c))
-    return text
-
-
-def tokenize(text: str) -> List[str]:
-    """
-    Segmenta o texto em palavras e bigramas compostos para correspondência de busca.
-
-    Args:
-        text: Texto bruto.
-
-    Returns:
-        List[str]: Lista de tokens individuais e bigramas.
-    """
-    clean = normalize_text(text)
-    words = re.findall(r"\b\w{2,}\b", clean)
-    bigrams = [f"{words[i]}_{words[i+1]}" for i in range(len(words) - 1)]
-    return words + bigrams
-
-
-class BM25Index:
-    """
-    Motor de indexação invertida BM25 leve para RAG em memória.
-    """
-
-    def __init__(self, k1: float = 1.5, b: float = 0.75) -> None:
-        """
-        Inicializa os hiperparâmetros de relevância do BM25.
-
-        Args:
-            k1: Parâmetro de saturação de frequência do termo.
-            b: Parâmetro de penalização por comprimento do documento.
-        """
-        self.k1 = k1
-        self.b = b
-        self.corpus_size = 0
-        self.avg_doc_len = 0.0
-        self.doc_lens: List[int] = []
-        self.doc_frequencies: Dict[str, int] = {}
-        self.inverted_index: Dict[str, List[tuple]] = {}
-        self.documents: List[Dict[str, Any]] = []
-
-    def build(self, documents: List[Dict[str, Any]]) -> None:
-        """
-        Constrói o índice invertido a partir da lista de chunks de documentos.
-
-        Args:
-            documents: Lista de dicionários contendo metadados e 'text'.
-        """
-        self.documents = documents
-        self.corpus_size = len(documents)
-        self.doc_lens = []
-        self.doc_frequencies = {}
-        self.inverted_index = {}
-
-        if self.corpus_size == 0:
-            self.avg_doc_len = 0.0
-            return
-
-        total_len = 0
-        for doc_id, doc in enumerate(documents):
-            tokens = tokenize(doc.get("text", ""))
-            doc_len = len(tokens)
-            self.doc_lens.append(doc_len)
-            total_len += doc_len
-
-            term_counts: Dict[str, int] = {}
-            for t in tokens:
-                term_counts[t] = term_counts.get(t, 0) + 1
-
-            for term, count in term_counts.items():
-                if term not in self.inverted_index:
-                    self.inverted_index[term] = []
-                self.inverted_index[term].append((doc_id, count))
-                self.doc_frequencies[term] = self.doc_frequencies.get(term, 0) + 1
-
-        self.avg_doc_len = total_len / self.corpus_size if self.corpus_size > 0 else 0.0
-
-    def query(self, query_text: str, top_k: int = 4) -> List[Dict[str, Any]]:
-        """
-        Calcula o ranking de relevância dos chunks para a consulta do usuário.
-
-        Args:
-            query_text: Pergunta ou termo de pesquisa.
-            top_k: Número máximo de trechos mais relevantes a retornar.
-
-        Returns:
-            List[Dict[str, Any]]: Documentos com score BM25 ordenados decrescentemente.
-        """
-        if self.corpus_size == 0:
-            return []
-
-        query_tokens = tokenize(query_text)
-        if not query_tokens:
-            return []
-
-        scores: Dict[int, float] = {}
-
-        for term in set(query_tokens):
-            if term not in self.inverted_index:
-                continue
-
-            df = self.doc_frequencies.get(term, 0)
-            # Cálculo de IDF (Inverted Document Frequency) com suavização
-            idf = math.log(1.0 + (self.corpus_size - df + 0.5) / (df + 0.5))
-
-            for doc_id, tf in self.inverted_index[term]:
-                doc_len = self.doc_lens[doc_id]
-                denom = tf + self.k1 * (1.0 - self.b + self.b * (doc_len / (self.avg_doc_len or 1.0)))
-                term_score = idf * ((tf * (self.k1 + 1.0)) / denom)
-                scores[doc_id] = scores.get(doc_id, 0.0) + term_score
-
-        if not scores:
-            return []
-
-        ranked_doc_ids = sorted(scores.keys(), key=lambda did: scores[did], reverse=True)[:top_k]
-
-        results = []
-        for did in ranked_doc_ids:
-            doc_data = dict(self.documents[did])
-            doc_data["score"] = round(scores[did], 3)
-            results.append(doc_data)
-
-        return results
 
 
 class KnowledgeSkill(Skill):
@@ -164,15 +26,16 @@ class KnowledgeSkill(Skill):
     Controlador de Base de Conhecimento RAG Local sem consumo de VRAM.
     """
 
-    DB_FILE: Path = KNOWLEDGE_FILE
+    # Base antiga, em JSON: migrada para a memória pesquisável na primeira vez
+    LEGACY_FILE: Path = KNOWLEDGE_FILE
 
     # Guardrails de Proteção de Memória e Escopo
-    MAX_INDEX_FILES: int = 150
-    MAX_CHUNKS: int = 2500
+    MAX_INDEX_FILES: int = 300
     MAX_FILE_BYTES: int = 25 * 1024 * 1024  # 25 MB por arquivo (suporta apostilas e PDFs de aulas)
     MAX_DIR_DEPTH: int = 5
-    CHUNK_SIZE: int = 700
-    CHUNK_OVERLAP: int = 100
+    MAX_PDF_PAGES: int = 400
+    # Quanto de cada trecho a consulta mostra ao modelo
+    SNIPPET_CHARS: int = 1100
 
     BLOCKED_ROOT_DIRS: set = {
         "/", "/etc", "/var", "/usr", "/sys", "/proc", "/dev", "/boot",
@@ -180,9 +43,11 @@ class KnowledgeSkill(Skill):
     }
 
     def __init__(self) -> None:
-        """Inicializa a skill e carrega os chunks persistidos no disco."""
-        self.index = BM25Index()
-        self._load_and_rebuild()
+        """Inicializa a skill; uma base antiga em JSON vai para a memória pesquisável."""
+        try:
+            recall.migrate_knowledge(self.LEGACY_FILE)
+        except Exception:
+            pass
 
     @property
     def name(self) -> str:
@@ -336,27 +201,25 @@ class KnowledgeSkill(Skill):
         if not found_files:
             return f"Nenhum arquivo de texto ou documento suportado foi encontrado em '{p}'."
 
-        chunks = self._load_data().get("chunks", [])
-        existing_sources = set(self._load_data().get("sources", []))
-
-        chunks = [c for c in chunks if not c.get("file", "").startswith(str(p))]
+        recall.drop_source_prefix(STUDY, str(p))
 
         new_chunks_count = 0
         indexed_files_count = 0
+        partial: List[str] = []
         summaries = []
 
         for fp in found_files:
-            text = self._extract_text(fp)
+            text, pages_cut = self._extract_text(fp)
             if not text or len(text.strip()) < 30:
                 continue
 
-            file_chunks = self._chunk_text(text, str(fp))
-            if len(chunks) + len(file_chunks) > self.MAX_CHUNKS:
-                break
-
-            chunks.extend(file_chunks)
-            new_chunks_count += len(file_chunks)
+            count, cut = recall.index_document(str(fp), text, STUDY)
+            if not count:
+                continue
+            new_chunks_count += count
             indexed_files_count += 1
+            if cut or pages_cut:
+                partial.append(fp.name)
 
             if len(summaries) < 6:
                 first_lines = [l.strip() for l in text.splitlines() if l.strip() and len(l.strip()) > 3][:3]
@@ -365,119 +228,88 @@ class KnowledgeSkill(Skill):
                     sample = sample[:180] + "..."
                 summaries.append(f"  • {fp.name}: {sample}")
 
-        existing_sources.add(str(p))
-
-        self._save_data({"sources": sorted(list(existing_sources)), "chunks": chunks})
-        self.index.build(chunks)
-
+        recall.add_studied(str(p))
         files_summary_text = "\n".join(summaries) if summaries else "Nenhum detalhe extraível."
+        warning = (
+            f"• Grandes demais para entrar inteiros (só o começo foi estudado): {', '.join(partial[:5])}"
+            + (f" e mais {len(partial) - 5}" if len(partial) > 5 else "") + "\n"
+        ) if partial else ""
+        limit = (
+            f"• Parei em {self.MAX_INDEX_FILES} arquivos; estude as subpastas restantes separadamente.\n"
+            if len(found_files) >= self.MAX_INDEX_FILES else ""
+        )
 
         return (
             f"✅ Estudo concluído com sucesso para '{p.name}'!\n"
             f"• Arquivos indexados ({indexed_files_count} arquivo(s)):\n{files_summary_text}\n"
             f"• Trechos de conhecimento gerados: {new_chunks_count} fragmentos\n"
-            f"• Total acumulado na base: {len(chunks)} trechos de {len(existing_sources)} pasta(s).\n"
+            f"{warning}{limit}"
+            f"• Total acumulado na base: {recall.count(STUDY)} trechos de {len(recall.studied())} pasta(s).\n"
             f"Agora você pode fazer perguntas específicas sobre esses documentos!"
         )
 
     def _query_knowledge(self, question: str, top_k: int = 4) -> str:
         """Consulta os trechos mais relevantes indexados na base."""
-        if not self.index.documents:
+        if not recall.count(STUDY):
             return (
                 "A base de conhecimento local ainda está vazia. "
                 "Peça para estudar uma pasta de arquivos primeiro (ex: 'Estude a pasta ~/estudos')."
             )
 
-        results = self.index.query(question, top_k=top_k)
+        results = recall.search(question, kinds=(STUDY,), limit=max(1, min(top_k, 8)), strict=False)
         if not results:
             return f"Não foram encontrados trechos relevantes nos documentos estudados para: '{question}'."
 
         formatted = [f"Resultados dos documentos estudados para '{question}':\n"]
-        for idx, r in enumerate(results, 1):
-            fname = Path(r.get("file", "")).name
-            snippet = r.get("text", "").replace("\n", " ")
-            if len(snippet) > 350:
-                snippet = snippet[:350] + "..."
-            formatted.append(f"[{idx}] Arquivo: {fname} (relevância: {r.get('score', 0)})\n   \"{snippet}\"")
+        for idx, hit in enumerate(results, 1):
+            snippet = " ".join(hit.text.split())
+            if len(snippet) > self.SNIPPET_CHARS:
+                snippet = snippet[:self.SNIPPET_CHARS].rsplit(" ", 1)[0] + "..."
+            formatted.append(f"[{idx}] Arquivo: {Path(hit.source).name}\n   \"{snippet}\"")
 
         return "\n\n".join(formatted)
 
     def _list_sources(self) -> str:
         """Lista as pastas e arquivos presentes na base de conhecimento."""
-        data = self._load_data()
-        sources = data.get("sources", [])
-        total_chunks = len(data.get("chunks", []))
+        sources = recall.studied()
         if not sources:
             return "A base de conhecimento local está vazia no momento."
-        lines = [f"Base de Conhecimento Local ({total_chunks} fragmentos indexados):"]
-        for s in sources:
-            lines.append(f" • {s}")
+        lines = [f"Base de Conhecimento Local ({recall.count(STUDY)} fragmentos indexados):"]
+        for source in sources:
+            lines.append(f" • {source}")
         return "\n".join(lines)
 
     def _clear_knowledge(self) -> str:
         """Limpa todo o índice e arquivos da base de conhecimento."""
-        if self.DB_FILE.exists():
-            self.DB_FILE.unlink()
-        self.index = BM25Index()
+        recall.clear((STUDY,))
         return "A base de conhecimento local foi totalmente limpa."
 
-    def _extract_text(self, fp: Path) -> str:
-        """Extrai texto puro de arquivos suportados."""
-        ext = fp.suffix.lower()
-        if ext == ".pdf":
-            try:
-                from skills.document.skill import DocumentSkill
-                res = DocumentSkill().execute(action="read_pdf", path=str(fp), max_pages=15)
-                return res if not res.startswith("Erro") else ""
-            except Exception:
-                return ""
+    def _extract_text(self, fp: Path) -> Tuple[str, bool]:
+        """Texto puro de um arquivo suportado e se ele foi cortado (PDF com páginas demais)."""
+        if fp.suffix.lower() == ".pdf":
+            return self._pdf_text(fp)
         try:
-            return fp.read_text(encoding="utf-8", errors="ignore")
+            return fp.read_text(encoding="utf-8", errors="ignore"), False
         except Exception:
-            return ""
+            return "", False
 
-    def _chunk_text(self, text: str, file_path: str) -> List[Dict[str, Any]]:
-        """Divide o texto em janelas deslizantes (chunks)."""
-        words = text.split()
-        chunks = []
-        step = max(50, self.CHUNK_SIZE - self.CHUNK_OVERLAP)
-
-        for i in range(0, len(words), step):
-            chunk_words = words[i : i + self.CHUNK_SIZE]
-            if len(chunk_words) < 25:
-                continue
-            chunk_str = " ".join(chunk_words)
-            chunks.append({
-                "file": file_path,
-                "chunk_idx": len(chunks),
-                "text": chunk_str,
-            })
-            if len(chunks) >= 200:
-                break
-
-        return chunks
-
-    def _load_data(self) -> Dict[str, Any]:
-        """Lê os chunks armazenados em JSON."""
-        if not self.DB_FILE.exists():
-            return {"sources": [], "chunks": []}
+    def _pdf_text(self, fp: Path) -> Tuple[str, bool]:
+        """Lê o PDF direto, sem passar pela skill de documentos: estudar uma pasta não troca o documento aberto."""
         try:
-            with open(self.DB_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {"sources": [], "chunks": []}
+            from pypdf import PdfReader
 
-    def _save_data(self, data: Dict[str, Any]) -> None:
-        """Grava dados no disco de forma segura."""
-        try:
-            with open(self.DB_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False)
+            reader = PdfReader(str(fp))
+            total = len(reader.pages)
+            pages = [(reader.pages[i].extract_text() or "").strip() for i in range(min(total, self.MAX_PDF_PAGES))]
+            return "\n\n".join(page for page in pages if page), total > self.MAX_PDF_PAGES
         except Exception:
             pass
-
-    def _load_and_rebuild(self) -> None:
-        """Reconstrói o índice invertido em memória ao inicializar."""
-        data = self._load_data()
-        chunks = data.get("chunks", [])
-        if chunks:
-            self.index.build(chunks)
+        if shutil.which("pdftotext"):
+            try:
+                res = subprocess.run(["pdftotext", "-l", str(self.MAX_PDF_PAGES), str(fp), "-"],
+                                     capture_output=True, text=True, timeout=60)
+                if res.returncode == 0:
+                    return res.stdout, False
+            except Exception:
+                pass
+        return "", False

@@ -8,10 +8,11 @@ e sem dispersão de atenção do LLM por chamadas desnecessárias de ferramentas
 """
 
 import json
+import math
 import re
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set
 
 from config.paths import SCRATCH_DIR, ACTIVE_DOC_FILE
 
@@ -127,11 +128,30 @@ class ActiveDocumentManager:
         self._current_doc = doc_data
         if self.attached:
             return
+        self._remember(path, doc_type, full_text)
 
         try:
             SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
             CACHE_FILE.write_text(json.dumps(doc_data, ensure_ascii=False, indent=2), encoding="utf-8")
             CACHE_TEXT_FILE.write_text(full_text, encoding="utf-8")
+        except Exception:
+            pass
+
+    @staticmethod
+    def _remember(path: str, doc_type: str, full_text: str) -> None:
+        """
+        Arquivos locais lidos entram na memória pesquisável (memory/recall.py), para perguntas de outro dia
+        acharem o trecho sem reabrir o arquivo. Texto de tela (OCR) fica de fora: pode ser de qualquer página.
+        Desligar o "guardar conversas" desliga isso também.
+        """
+        if not path or doc_type == "ocr" or not full_text.strip():
+            return
+        try:
+            from memory import conversations
+            from memory.recall import recall
+
+            if conversations.enabled():
+                recall.index_document(path, full_text)
         except Exception:
             pass
 
@@ -273,7 +293,7 @@ class ActiveDocumentManager:
         }
         for line in lines:
             clean_l = line.strip()
-            # Identifica linhas como 'MURILO DOS SANTOS SILVA VIEIRA, 04252053;'
+            # Identifica linhas como 'JOAO DA SILVA, 01234567;'
             m_student = re.search(r"^([A-ZÁÉÍÓÚÂÊÎÔÛÃÕÇ\s]{8,50}),?\s*(\d{6,9})?", clean_l)
             if m_student:
                 name_candidate = m_student.group(1).strip()
@@ -320,30 +340,50 @@ class ActiveDocumentManager:
         if len(full_text) <= max_chars:
             return f"{fact_card_block}[DOCUMENTO ATIVO: '{doc_name}']:\n{full_text.strip()}"
 
-        q_words = set(re.findall(r"\b[A-Za-zÀ-ÖØ-öø-ÿ0-9]{3,}\b", query.lower())) - self.STOP_WORDS
+        # Sem divisão por páginas, o texto vira janelas de umas 180 palavras que se sobrepõem
+        if not pages:
+            from memory.recall import chunks
 
-        # Se possuir divisão por páginas, seleciona as páginas com maior correlação
-        if pages:
-            scored_pages: List[Tuple[int, int, str]] = []
-            for idx, p_text in enumerate(pages, 1):
-                p_lower = p_text.lower()
-                score = sum(1 for w in q_words if w in p_lower)
-                scored_pages.append((score, idx, p_text))
+            pages = chunks(full_text)
+        selected = self._best_pages(query, pages, max_chars - len(fact_card_block))
+        if not selected:
+            return fact_card_block + f"[DOCUMENTO ATIVO: '{doc_name}']: \n{full_text[:max_chars].strip()}..."
+        # Uma página sozinha maior que o orçamento entra cortada
+        budget = max(500, max_chars - len(fact_card_block))
+        body = "\n\n".join(f"--- Página/Trecho {idx} ---\n{pages[idx - 1].strip()[:budget]}" for idx in selected)
+        return fact_card_block + f"[DOCUMENTO ATIVO: '{doc_name}' - Trechos Relevantes]:\n" + body
 
-            scored_pages.sort(key=lambda x: x[0], reverse=True)
+    def _best_pages(self, query: str, pages: List[str], budget: int) -> List[int]:
+        """
+        Números (a partir de 1) das páginas mais ligadas à pergunta, em ordem de leitura, dentro do orçamento.
+        Cada palavra da pergunta vale mais quanto mais rara for no documento (o IDF do BM25): "multa" numa
+        página pesa mais que "contrato", que está em todas. Plurais e flexões contam pelo radical.
+        """
+        from memory.recall import fold, terms
 
-            selected_chunks = []
-            curr_len = len(fact_card_block)
-            for score, idx, p_text in scored_pages:
-                if curr_len + len(p_text) > max_chars and selected_chunks:
-                    break
-                selected_chunks.append(f"--- Página/Trecho {idx} ---\n{p_text.strip()}")
-                curr_len += len(p_text)
+        wanted = terms(query)
+        folded = [fold(page) for page in pages]
+        weights = {}
+        for term in wanted:
+            pattern = re.compile(rf"\b{re.escape(term)}")
+            df = sum(1 for page in folded if pattern.search(page))
+            if df:
+                weights[pattern] = math.log(1 + (len(pages) - df + 0.5) / (df + 0.5))
+        scored = []
+        for idx, page in enumerate(folded, 1):
+            score = sum(weight * min(3, len(pattern.findall(page))) ** 0.5 for pattern, weight in weights.items())
+            scored.append((score, -idx))
+        scored.sort(reverse=True)
 
-            selected_chunks.sort(key=lambda s: s)
-            return fact_card_block + f"[DOCUMENTO ATIVO: '{doc_name}' - Trechos Relevantes]:\n" + "\n\n".join(selected_chunks)
-
-        return fact_card_block + f"[DOCUMENTO ATIVO: '{doc_name}']: \n{full_text[:max_chars].strip()}..."
+        chosen, used = [], 0
+        for score, neg_idx in scored:
+            idx = -neg_idx
+            size = len(pages[idx - 1])
+            if chosen and (used + size > budget or score <= 0):
+                break
+            chosen.append(idx)
+            used += size
+        return sorted(chosen)
 
 
 # Instância global singleton

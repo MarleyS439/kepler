@@ -173,6 +173,14 @@ def rate(entry_id: str, verdict: str, reasons: Iterable[str] = (), comment: str 
     if not entry or verdict not in (GOOD, BAD, ""):
         return False
     ratings = [r for r in ratings if r.get("id") != entry_id]
+    if verdict == BAD:
+        # Resposta ruim não pode virar memória
+        try:
+            from memory.recall import recall
+
+            recall.forget_answer(entry.get("question", ""))
+        except Exception:
+            pass
     if verdict:
         saved = {key: value for key, value in entry.items() if key != "moment"}
         if verdict == GOOD:

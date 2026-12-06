@@ -17,6 +17,17 @@ _OPENERS = ("certamente", "com certeza", "com prazer", "claro", "ótima pergunta
 _OPENER_RE = re.compile(rf"^\s*(?:{'|'.join(_OPENERS)})\s*[!.,]+\s*", re.IGNORECASE)
 _CALL_START_RE = re.compile(r'<tool_call|<think>|\{\s*"(?:name|tool|action)"\s*:')
 _PARTIAL_CALL_RE = re.compile(r'\{\s*(?:"\w*"?\s*)?|<[a-z_]{0,9}')
+# Anotação do modelo para a memória (memory/recall.py): sai do texto e nunca é exibida nem falada
+# Aceita as grafias que o modelo pequeno erra (<lembra>, <lembre>) e engole a pontuação solta que sobraria
+_NOTE_RE = re.compile(r"[ \t]*<lembr\w{0,3}>(.*?)</lembr\w{0,3}>(?:[ \t]*[.!](?=\s|$))?", re.S | re.I)
+# O que sobra quando a anotação estava entre parênteses
+_EMPTY_PARENS_RE = re.compile(r"[ \t]*\(\s*\)")
+_NOTE_OPEN_RE = re.compile(r"<lembr\w{0,3}>", re.I)
+# O modelo pequeno às vezes escreve a anotação sem as marcas: "lembrar: uso o Neovim", até o fim da linha
+_PLAIN_NOTE_RE = re.compile(r"(?:^|(?<=\n)|(?<=[.!?…] ))\(?lembrar\s*:\s*([^\n]*?)\)?\s*(?:\n|$)", re.I)
+_PLAIN_NOTE_START_RE = re.compile(r"(?:^|(?<=\n)|(?<=[.!?…] ))\(?lembrar\s*:", re.I)
+# Final que ainda pode virar "lembrar:"
+_PLAIN_NOTE_PARTIAL_RE = re.compile(r"(?:^|(?<=\n)|(?<=[.!?…] ))\(?l(?:e(?:m(?:b(?:r(?:a(?:r\s*)?)?)?)?)?)?$", re.I)
 
 
 _INSTRUCTIONS = """# Tools
@@ -174,6 +185,7 @@ def strip_tool_calls(text: str) -> str:
     if not text:
         return ""
     text = re.sub(r"<(tool_call|think)>[\s\S]*?(?:</\1>|$)", "", text)
+    text = re.sub(r"\s*<lembr\w{0,3}>[\s\S]*?(?:</lembr\w{0,3}>|$)", "", text, flags=re.I)
     return _OPENER_RE.sub("", _scan(text)[1]).strip()
 
 
@@ -187,10 +199,32 @@ class ToolTextFilter:
         self._buffer = ""
         self._started = False
         self.suppressed = False
+        # O que o modelo anotou com <lembrar>, para a memória
+        self.notes: List[str] = []
+
+    def _take_notes(self, final: bool = False) -> None:
+        def keep(match: "re.Match[str]") -> str:
+            note = " ".join(match.group(1).split())
+            if note:
+                self.notes.append(note)
+            return ""
+
+        cleaned = _NOTE_RE.sub(keep, self._buffer)
+        self._buffer = _EMPTY_PARENS_RE.sub("", cleaned) if cleaned != self._buffer else cleaned
+        # Sem as marcas, só quando a linha terminou (ou no fim da resposta)
+        start = _PLAIN_NOTE_START_RE.search(self._buffer)
+        if start and (final or "\n" in self._buffer[start.end():]):
+            self._buffer = _PLAIN_NOTE_RE.sub(keep, self._buffer).rstrip(" ") if final else _PLAIN_NOTE_RE.sub(keep, self._buffer)
+        if final:
+            # Anotação cortada no fim da resposta: some sem virar memória
+            opened = _NOTE_OPEN_RE.search(self._buffer)
+            if opened:
+                self._buffer = self._buffer[:opened.start()].rstrip()
 
     def feed(self, delta: str) -> str:
         """Recebe um fragmento e devolve a parte que já pode ser exibida."""
         self._buffer += delta
+        self._take_notes()
         if self.suppressed:
             return ""
 
@@ -202,6 +236,12 @@ class ToolTextFilter:
 
         # Segura apenas o final que ainda pode se tornar o início de uma chamada
         hold = len(self._buffer)
+        opened = _NOTE_OPEN_RE.search(self._buffer)
+        if opened:
+            hold = opened.start()
+        plain = _PLAIN_NOTE_START_RE.search(self._buffer) or _PLAIN_NOTE_PARTIAL_RE.search(self._buffer)
+        if plain:
+            hold = min(hold, plain.start())
         for pos in (self._buffer.rfind("{"), self._buffer.rfind("<")):
             if pos != -1 and _PARTIAL_CALL_RE.fullmatch(self._buffer, pos):
                 hold = min(hold, pos)
@@ -213,6 +253,7 @@ class ToolTextFilter:
         Encerra o fluxo e devolve o que restou, exceto chamadas de ferramenta.
         Um JSON comum (ex: {"name": "Ana"}) pedido pelo usuário é devolvido intacto.
         """
+        self._take_notes(final=True)
         rest, self._buffer = self._buffer, ""
         if not self.suppressed:
             return self._begin(rest, final=True)

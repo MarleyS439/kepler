@@ -87,9 +87,16 @@ CATALOG: Dict[str, Info] = {
 }
 
 
+# Aparecem entre as habilidades usadas, mas o modelo não as chama: a memória pesquisável (memory/recall.py)
+# acompanha a pergunta sozinha
+SHOWN: Dict[str, Info] = {
+    "memoria": Info("Memória", "view-history", "Conversa", ""),
+}
+
+
 def info(skill: str) -> Info:
     """Apresentação de uma habilidade; as que não estão no catálogo aparecem pelo próprio nome."""
-    return CATALOG.get(skill) or Info(skill, "preferences-plugin", "Outras", "")
+    return CATALOG.get(skill) or SHOWN.get(skill) or Info(skill, "preferences-plugin", "Outras", "")
 
 
 def action_label(skill: str, action: str) -> str:

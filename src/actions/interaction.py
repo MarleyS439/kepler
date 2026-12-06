@@ -16,6 +16,8 @@ from config import config
 from core.agent import AgentOutput, Reply, agent, is_unsure
 from core import feedback, llm
 from memory import conversations
+from memory.fast_cache import fast_cache
+from memory.recall import recall
 from ui import prompt
 from ui.render import (
     StreamRenderer, activity, assistant_header, bars, clear_line, footer, notice, status_line, tool_line, user_line,
@@ -204,10 +206,11 @@ class Interaction:
         asked = datetime.now()
         reply: Optional[Reply] = None
         try:
+            Interaction._learn_correction(text)
             reply = agent.run(text, output)
             ref = feedback.record(text, reply, by_voice, unsure=is_unsure(reply.text))
             if not reply.error:
-                conversations.record(text, reply.text, asked)
+                Interaction._learn(text, reply, conversations.record(text, reply.text, asked))
             output.finish(reply, ref)
             return reply.text
         except KeyboardInterrupt:
@@ -215,6 +218,28 @@ class Interaction:
                 feedback.record(text, Reply(seconds=time.monotonic() - started), by_voice, interrupted=True)
             output.abort()
             return ""
+
+    @staticmethod
+    def _learn_correction(text: str) -> None:
+        """Com a memória ligada, uma correção ("não, é a 8097") desfaz a resposta anterior na memória e no cache."""
+        if not conversations.enabled():
+            return
+        try:
+            corrected = recall.learn_correction(text)
+        except Exception:
+            return
+        if corrected:
+            fast_cache.forget(corrected)
+
+    @staticmethod
+    def _learn(text: str, reply: Reply, conversation: Optional[str]) -> None:
+        """Guarda o pedido na memória pesquisável. Desligar o "guardar conversas" desliga o aprendizado também."""
+        if not conversation:
+            return
+        try:
+            recall.learn(text, reply, conversation)
+        except Exception:
+            pass
 
     @staticmethod
     def talk(text: str) -> None:
