@@ -56,8 +56,18 @@ Kirigami.ApplicationWindow {
         collapsed: sidebarSettings.collapsed
         onCollapsedChanged: sidebarSettings.collapsed = collapsed
         showHeaderWhenCollapsed: false
-        // O botão do Kirigami vem em inglês ("Close Sidebar"); o da lista de ações faz o mesmo
+        // O botão do Kirigami vem em inglês ("Close Sidebar"); o do rodapé, abaixo, faz o mesmo em português
         collapseButtonVisible: false
+        footer: QQC2.ToolButton {
+            icon.name: sidebar.collapsed ? "sidebar-expand-left" : "sidebar-collapse-left"
+            text: sidebar.collapsed ? "" : "Recolher a barra"
+            display: sidebar.collapsed ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
+            Accessible.name: sidebar.collapsed ? "Abrir a barra" : "Recolher a barra"
+            onClicked: sidebar.collapsed = !sidebar.collapsed
+            QQC2.ToolTip.visible: sidebar.collapsed && hovered
+            QQC2.ToolTip.text: "Abrir a barra"
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
 
         // A largura é controlada aqui, com uma animação só: a barra e a página andam juntas.
         // (A do Kirigami anima o conteúdo da barra e pula a página, e um corre atrás do outro.)
@@ -162,11 +172,6 @@ Kirigami.ApplicationWindow {
                 shortcut: "Ctrl+,"
                 checked: root.current === "settings"
                 onTriggered: root.openPage("settings")
-            },
-            Kirigami.Action {
-                text: sidebar.collapsed ? "Abrir a barra" : "Recolher a barra"
-                icon.name: sidebar.collapsed ? "sidebar-expand-left" : "sidebar-collapse-left"
-                onTriggered: sidebar.collapsed = !sidebar.collapsed
             }
         ]
     }
