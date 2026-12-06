@@ -73,7 +73,7 @@
     w1Title: "No Terminal",
     w1Desc: "<code>kepler</code> para voz, <code>kepler --text</code> para digitar. O <code>kp</code> responde uma pergunta e encerra, e lê o que outros programas mandam: <code>git diff | kp resuma as mudanças</code>.",
     w2Title: "Em uma Janela do KDE Plasma",
-    w2Desc: "Respostas formatadas em Markdown (listas, tabelas e blocos de código), uma fila para as mensagens digitadas durante a resposta, com edição e cancelamento, conversas guardadas para buscar e reabrir, botões para continuar, refazer ou resumir uma resposta, as cores do seu sistema, arquivos arrastados para a janela, um ícone na bandeja que o deixa pronto e um balão de voz no canto da tela quando a janela está fechada.",
+    w2Desc: "Respostas formatadas em Markdown (listas, tabelas e blocos de código com as cores da linguagem), o que ele está fazendo mostrado na própria conversa, busca com Ctrl+F, a escolha do modelo e o uso do contexto na barra de digitação, atalhos no F1, uma fila para as mensagens digitadas durante a resposta, com edição e cancelamento, conversas guardadas para buscar e reabrir, botões para continuar, refazer ou resumir uma resposta, as cores do seu sistema, arquivos arrastados para a janela, um ícone na bandeja que o deixa pronto e um balão de voz no canto da tela quando a janela está fechada.",
     w3Title: "Pelo KRunner",
     w3Desc: "Aperte <code>Alt+Espaço</code> e digite <code>kp:</code> seguido do pedido, como <code>kp: timer de 10 minutos</code>. A resposta aparece em um balão onde dá para continuar perguntando.",
     privEyebrow: "Privacidade e segurança",
