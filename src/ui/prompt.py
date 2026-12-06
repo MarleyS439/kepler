@@ -43,6 +43,7 @@ from prompt_toolkit.widgets import SearchToolbar
 from config import config
 from config.paths import BASE_DIR
 from core import llm
+from memory.active_context import active_context
 from memory.memory import get_history_token_estimate
 from ui import events, theme
 from ui.completion import AssistantCompleter
@@ -346,6 +347,9 @@ class InputBar:
         ]
         if config.GEMINI_MODE != "off" and not config.OFFLINE_MODE:
             left.append(("", f" · gemini {config.GEMINI_MODE}"))
+        document = active_context.get_active_document()
+        if document:
+            left.append(("", f" · doc {str(document.get('name', ''))[:24]}"))
         waiting = self._messages.qsize()
         if waiting:
             left.append((key, f" · {waiting} na fila"))

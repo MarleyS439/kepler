@@ -50,6 +50,13 @@ BALLOON_MS = 9_000
 DISPATCH_MS = 4_000
 EXIT_MS = 7_000
 
+_RUNNABLE_SUFFIXES = {".desktop", ".sh", ".bash", ".zsh", ".fish", ".py", ".pl", ".rb", ".appimage", ".run", ".bin", ".exe",
+                      ".jar", ".command", ".flatpakref"}
+
+
+def _runnable(path: Path) -> bool:
+    """Arquivo que o sistema poderia executar se fosse "aberto": tem permissão de execução ou é script ou atalho."""
+    return path.suffix.lower() in _RUNNABLE_SUFFIXES or (path.is_file() and os.access(path, os.X_OK))
 
 class Conversation(QAbstractListModel):
     """
@@ -738,12 +745,31 @@ class Backend(QObject):
 
     @Slot(str)
     def openLink(self, link: str) -> None:
-        """Abre um link da conversa. Só endereços da web: o texto pode vir de uma página ou de um arquivo."""
+        """
+        Abre um link da conversa: um site, uma pasta ou um arquivo, com o programa padrão.
+
+        O texto pode vir de uma página ou de um arquivo, então nada é executado a partir de um link: um programa,
+        script ou atalho .desktop abre a pasta onde ele está, com ele selecionado.
+        """
         url = QUrl(link)
         if url.scheme() in ("http", "https", "mailto"):
             QDesktopServices.openUrl(url)
+            return
+        if url.scheme() != "file":
+            self.toast.emit("Esse link não é um site nem um arquivo.")
+            return
+        path = Path(url.toLocalFile())
+        if not path.exists():
+            self.toast.emit(f"Não encontrei {path.name or path}.")
+        elif path.is_dir() or not _runnable(path):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
         else:
-            self.toast.emit("Esse link não é um endereço da web.")
+            # O gerenciador de arquivos mostra o item sem executar
+            if not QProcess.startDetached("dbus-send", ["--session", "--dest=org.freedesktop.FileManager1", "--type=method_call",
+                                                        "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems",
+                                                        f"array:string:{QUrl.fromLocalFile(str(path)).toString()}", "string:"]):
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+            self.toast.emit("É um programa: abri a pasta dele, sem executar.")
 
     @Slot(str, str)
     @Slot(str, str, "QVariantList", str)

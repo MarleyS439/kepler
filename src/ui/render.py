@@ -8,10 +8,12 @@ import time
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from rich.cells import cell_len
+from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
 from config import config
+from desktop.links import find_links, link_for
 from ui import events, theme
 from ui.live import screen
 from ui.theme import console
@@ -171,7 +173,8 @@ class StreamRenderer:
             self._newline()
 
     def _write(self, text: str, style: str = "") -> None:
-        console.print(Text(text, style), end="", soft_wrap=True)
+        if text:
+            console.print(Text(text, style), end="", soft_wrap=True)
 
     def _newline(self) -> None:
         console.file.write("\n")
@@ -231,8 +234,19 @@ class StreamRenderer:
                 self._code = not self._code
             elif part:
                 style = "code" if self._code else "heading" if self._heading else "strong" if self._bold else ""
-                self._write(part, style)
+                self._write_linked(part, style)
         self._column += space + width
+
+    def _write_linked(self, text: str, style: str) -> None:
+        """Escreve com as URLs e os caminhos clicáveis (hyperlinks OSC 8: Ctrl+clique na maioria dos terminais)."""
+        links = [(0, len(text), url)] if self._code and (url := link_for(text)) else \
+            [(link.start, link.end, link.url) for link in find_links(text)]
+        position = 0
+        for start, end, url in links:
+            self._write(text[position:start], style)
+            console.print(Text(text[start:end], console.get_style(style or "none") + Style(underline=True, link=url)), end="", soft_wrap=True)
+            position = end
+        self._write(text[position:], style)
 
 
 def assistant_header(note: str = "", at: str = "") -> None:
@@ -241,6 +255,8 @@ def assistant_header(note: str = "", at: str = "") -> None:
         return
     line = Text("\n")
     line.append(f"✦ {config.ASSISTANT_NAME}", "heading")
+    if at:
+        line.append(f"  {at[11:16]}", "dim2")
     if note:
         line.append(f"  ⚡ {note}", "second")
     console.print(line)
@@ -266,25 +282,29 @@ def describe_args(args: Dict[str, Any], limit: int = 70) -> str:
 
 def tool_line(name: str, args: Dict[str, Any], result: str, seconds: float) -> None:
     """Linha que registra uma ferramenta executada e o início do resultado."""
-    failed = result.startswith(("Erro", "🛡️", "Falha"))
-    if events.active():
-        from skills import policy
+    from skills import policy
 
+    failed = result.startswith(("Erro", "🛡️", "Falha"))
+    about = policy.info(name)
+    action = str(args.get("action") or "")
+    label = policy.action_label(name, action)
+    # A ferramenta aparece pelo nome que o usuário conhece, e a ação pelo que ela faz
+    shown = {key: value for key, value in args.items() if key != "action" or not label}
+    if events.active():
         error = result.splitlines()[0][:200] if failed else ""
-        about = policy.info(name)
-        action = str(args.get("action") or "")
-        # Na janela, a ferramenta aparece pelo nome que o usuário conhece, e a ação pelo que ela faz
-        shown = {key: value for key, value in args.items() if key != "action" or not policy.action_label(name, action)}
         events.emit("tool", name=name, detail=describe_args(shown, 200), ok=not failed, seconds=round(seconds, 1), error=error,
-                    title=about.title, icon=about.icon, action=policy.action_label(name, action))
+                    title=about.title, icon=about.icon, action=label)
         return
     line = Text(_GUTTER)
     line.append("✗ " if failed else "✓ ", "error" if failed else "ok")
-    line.append(name, "accent")
-    detail = describe_args(args)
+    line.append(about.title or name, "accent")
+    if label:
+        line.append(f" · {label}", "accent")
+    detail = describe_args(shown, max(30, console.width - 30))
     if detail:
-        line.append(f" {detail}", "dim2")
-    line.append(f"  {seconds:.1f}s", "dim2")
+        line.append(f"  {detail}", "dim2")
+    if seconds >= 0.05:
+        line.append(f"  {seconds:.1f}s", "dim2")
     line.truncate(max(20, console.width - 1), overflow="ellipsis")
     console.print(line)
     if failed:
@@ -307,6 +327,8 @@ def user_line(text: str, at: str = "") -> None:
     line = Text("\n")
     line.append("❯ ", "accent")
     line.append(text)
+    if at:
+        line.append(f"  {at[11:16]}", "dim2")
     console.print(line)
 
 
@@ -319,6 +341,8 @@ def notice(message: str, style: str = "ok", icon: str = "✓", action: str = "",
     line.append(f"{icon} ", style)
     line.append(message)
     console.print(line)
+    if extra:
+        console.print(Text(f"{_GUTTER}  → {action_label}: ", "dim2") + Text(action, "accent"))
 
 
 def mode_name() -> str:

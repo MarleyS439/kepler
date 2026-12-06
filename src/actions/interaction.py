@@ -68,7 +68,9 @@ class TerminalOutput(AgentOutput):
     def tool_start(self, name: str, args: Dict[str, Any]) -> None:
         self._close_text()
         self._args = args
-        activity.start(f"Usando {name}")
+        from skills import policy
+
+        activity.start(f"Usando {policy.info(name).title or name}")
 
     def tool_end(self, name: str, result: str, seconds: float) -> None:
         activity.stop()

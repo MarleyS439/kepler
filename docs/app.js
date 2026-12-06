@@ -56,7 +56,7 @@
     f3Title: "Respostas Instantâneas",
     f3Desc: "Hora, volume, timers, contas, programas, clima e mapas nem passam pelo modelo. Só o que precisa de IA vai para ela, só com as ferramentas necessárias, e perguntas simples têm respostas curtas: “continue” traz o resto.",
     f4Title: "Documentos & Estudo",
-    f4Desc: "Lê PDF, Word, planilhas e texto pelo nome aproximado, responde perguntas sobre eles, estuda pastas e lê ou descreve imagens. E lembra o que você contou e o que já leu, com uma busca local de menos de 1 ms, sem gastar o modelo.",
+    f4Desc: "Lê PDF, Word, planilhas e texto pelo nome aproximado, responde perguntas sobre eles, estuda pastas e lê ou descreve imagens. E lembra o que você contou e o que já leu, com uma busca local de menos de 1 ms, sem gastar o modelo. Caminhos e sites citados viram links que abrem com um clique.",
     f5Title: "Web, Mapas & Notícias",
     f5Desc: "Pesquisa e lê páginas, acha lugares e rotas no OpenStreetMap, lê as últimas notícias e a previsão do tempo. O /offline desliga tudo isso.",
     f6Title: "Controla o Computador",

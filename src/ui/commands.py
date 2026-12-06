@@ -518,6 +518,8 @@ def _meter(percent: float, width: int = 20) -> Text:
 
 
 def _status(_: str) -> None:
+    from core import cloud
+
     memory, disk = psutil.virtual_memory(), psutil.disk_usage("/")
     used = get_history_token_estimate()
     document = active_context.get_active_document()
@@ -530,7 +532,7 @@ def _status(_: str) -> None:
     table.add_row("Disco", _meter(disk.percent) + Text(f"  {disk.free / 1024**3:.0f} GB livres", "dim2"))
     table.add_row("Contexto", _meter(used * 100 / config.NUM_CTX) + Text(f"  ~{used} de {config.NUM_CTX} tokens", "dim2"))
     table.add_row("Ollama", Text(f"ativo, {len(models)} modelos", "ok") if models else Text("sem resposta", "error"))
-    table.add_row("Modelo", f"{config.OLLAMA_MODEL} · {config.NUM_THREAD} núcleos")
+    table.add_row("Modelo", config.model_label() if cloud.active() else f"{config.OLLAMA_MODEL} · {config.NUM_THREAD} núcleos")
     table.add_row("Modo", f"{render.mode_name()} · {'offline' if config.OFFLINE_MODE else 'online'}")
     table.add_row("Documento", document["name"] if document else Text("nenhum", "dim2"))
     console.print()
@@ -775,6 +777,9 @@ def _memory(arg: str) -> None:
         console.print(Text(
             f"  Também lembro de {recall.count(TURN)} perguntas, {recall.count(DOC)} trechos de documentos lidos "
             f"e {recall.count(STUDY)} de pastas estudadas.", "dim2"))
+        folders = recall.studied()
+        if folders:
+            console.print(Text("  Pastas estudadas: " + ", ".join(folders) + " (/memoria estudo limpar esquece).", "dim2"))
         console.print(Text("  /memoria apagar N esquece uma anotação; /memoria isso, a última conversa; /memoria limpar, tudo.", "dim2"))
 
 
@@ -853,14 +858,20 @@ def _delete(arg: str) -> None:
 
 
 def _rate(arg: str) -> None:
-    """Avalia a última resposta."""
+    """Avalia a última resposta: /avaliar ruim [motivos] [o que deveria ter acontecido]."""
     word, _, comment = arg.strip().partition(" ")
     verdict = {"boa": feedback.GOOD, "bom": feedback.GOOD, "certo": feedback.GOOD, "ruim": feedback.BAD, "errado": feedback.BAD}.get(normalize_input(word))
+    # Os motivos da janela (ouviu, demorou...) vêm no começo do comentário, separados por vírgula ou espaço
+    reasons: List[str] = []
+    words = comment.split()
+    while words and all(normalize_input(part) in feedback.REASONS for part in words[0].split(",") if part):
+        reasons += [normalize_input(part) for part in words.pop(0).split(",") if part]
+    comment = " ".join(words)
     if not verdict:
-        notice("Use /avaliar boa ou /avaliar ruim, seguido do que deveria ter acontecido.", "dim2", "·")
+        notice("Use /bom ou /ruim, seguido do motivo (" + ", ".join(feedback.REASONS) + ") e do que deveria ter acontecido.", "dim2", "·")
     elif not feedback.last_id():
         notice("Ainda não há resposta para avaliar nesta conversa.", "dim2", "·")
-    elif feedback.rate(feedback.last_id(), verdict, comment=comment):
+    elif feedback.rate(feedback.last_id(), verdict, reasons, comment):
         events.emit("rated", ref=feedback.last_id(), verdict=verdict)
         notice("Avaliação salva neste computador. Veja o resumo com /avaliacoes.")
     else:
@@ -1021,8 +1032,11 @@ COMMANDS: Tuple[Command, ...] = (
             phrases=tuple(f"{verb} {what}" for verb in ("excluir", "exclua", "exclui", "apagar", "apague", "apaga", "deletar", "delete", "deleta")
                           for what in ("conversa", "a conversa", "esta conversa", "essa conversa"))),
     Command(("/status",), "computador, modelo e uso do contexto", _status, "Informações"),
-    Command(("/avaliar",), "dizer se a última resposta funcionou", _rate, "Informações", "boa|ruim [o que você esperava]",
+    Command(("/avaliar",), "dizer se a última resposta funcionou", _rate, "Informações", "boa|ruim [motivo] [o que você esperava]",
             lambda: (("boa", "funcionou"), ("ruim ", "algo deu errado"))),
+    Command(("/bom", "/boa"), "a última resposta funcionou", lambda arg: _rate(f"boa {arg}"), "Informações", "[comentário]"),
+    Command(("/ruim",), "a última resposta deu errado", lambda arg: _rate(f"ruim {arg}"), "Informações", "[motivo] [o que você esperava]",
+            lambda: tuple(feedback.REASONS.items())),
     Command(("/avaliacoes", "/avaliações"), "como tenho funcionado e o que deu errado", _ratings, "Informações", "[exportar|apagar|on|off]",
             lambda: (("exportar", "salvar um relatório"), ("apagar", "apagar o registro e as avaliações"), ("on", "ligar o registro automático"), ("off", "desligar"))),
     Command(("/skills",), "ver o que o assistente sabe fazer e limitar cada habilidade", _skills, "Informações", "[nome] [permissão]", _skill_arguments,

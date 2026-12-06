@@ -8,9 +8,12 @@ import re
 from functools import lru_cache
 from typing import List, NamedTuple, Tuple
 
+from links import find_links, link_for
+
 _FENCE_RE = re.compile(r"^[ \t]*```[ \t]*([\w+#.-]*)[^\n`]*$")
 _CODE_SPAN_RE = re.compile(r"(`+[^`\n]+`+)")
 _BLOCK_RE = re.compile(r"\s*(?:\||#{1,6}\s|>|$)")
+_MD_LINK_RE = re.compile(r"(\[[^\]\n]*\]\([^)\n]*\))")
 
 
 class Segment(NamedTuple):
@@ -72,8 +75,8 @@ def safe_markdown(text: str) -> str:
     kept = _KEPLER_IMAGE_RE.findall(text)
     text = _KEPLER_IMAGE_RE.sub("\x00", text)
     parts = _CODE_SPAN_RE.split(text)
-    for index in range(0, len(parts), 2):
-        parts[index] = parts[index].replace("&", "&amp;").replace("<", "&lt;").replace("![", "[")
+    for index, part in enumerate(parts):
+        parts[index] = _linked(part) if index % 2 == 0 else _linked_code(part)
     joined = "".join(parts)
     for image in kept:
         joined = joined.replace("\x00", image, 1)
@@ -83,6 +86,32 @@ def safe_markdown(text: str) -> str:
         plain = _BLOCK_RE.match(line) or _BLOCK_RE.match(following)
         result.append(line if plain else line.rstrip() + "  ")
     return "\n".join(result)
+
+
+def _escape(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace("![", "[")
+
+
+def _linked(text: str) -> str:
+    """Texto comum escapado, com URLs e caminhos soltos virando links. Links que já vêm em Markdown ficam como estão."""
+    pieces = _MD_LINK_RE.split(text.replace("![", "["))
+    for index, piece in enumerate(pieces):
+        if index % 2:
+            pieces[index] = _escape(piece)
+            continue
+        out, position = [], 0
+        for link in find_links(piece):
+            label = re.sub(r"([\\`*_\[\]])", r"\\\1", link.text)
+            out += [_escape(piece[position:link.start]), f"[{_escape(label)}]({link.url.replace('&', '&amp;')})"]
+            position = link.end
+        pieces[index] = "".join(out) + _escape(piece[position:])
+    return "".join(pieces)
+
+
+def _linked_code(span: str) -> str:
+    """Um caminho ou URL entre crases (pode ter espaços) vira link, ainda com a fonte de código."""
+    url = link_for(span.strip("`"))
+    return f"[{span}]({url.replace('&', '&amp;')})" if url else span
 
 
 def safe_document(text: str) -> str:

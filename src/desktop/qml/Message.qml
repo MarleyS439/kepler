@@ -143,7 +143,8 @@ Item {
             cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor
         }
         QQC2.ToolTip.visible: hoveredLink.length > 0
-        QQC2.ToolTip.text: hoveredLink
+        // Um arquivo aparece como o caminho, sem file:// nem %20
+        QQC2.ToolTip.text: hoveredLink.startsWith("file://") ? decodeURIComponent(hoveredLink.slice(7)) : hoveredLink
     }
 
     Component {
