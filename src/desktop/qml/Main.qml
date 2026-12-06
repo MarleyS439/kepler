@@ -33,83 +33,80 @@ Kirigami.ApplicationWindow {
 
     Component.onCompleted: openPage("chat")
 
-    // A barra lateral lembra se ficou aberta ou recolhida
+    // A barra lateral lembra se ficou aberta ou recolhida, e a largura que a pessoa escolheu
     Settings {
         id: sidebarSettings
 
         category: "sidebar"
         property bool collapsed: true
+        property real width: Kirigami.Units.gridUnit * 13
     }
 
     globalDrawer: Kirigami.GlobalDrawer {
         id: sidebar
+
+        // Recolhida, só os ícones; mais estreita que isto, aberta não cabe o texto
+        readonly property real narrowWidth: collapsedSize + leftPadding + rightPadding
+        readonly property real minimumOpen: Kirigami.Units.gridUnit * 9
+        readonly property real maximumOpen: Math.max(minimumOpen, root.width * 0.45)
+        property real dragWidth: 0
 
         modal: false
         collapsible: true
         collapsed: sidebarSettings.collapsed
         onCollapsedChanged: sidebarSettings.collapsed = collapsed
         showHeaderWhenCollapsed: false
+        // O botão do Kirigami vem em inglês ("Close Sidebar"); o da lista de ações faz o mesmo
+        collapseButtonVisible: false
 
-        // Aberta: quem está usando, com a foto e o nome das Configurações do Sistema
-        topContent: [
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.margins: Kirigami.Units.smallSpacing
-                visible: !sidebar.collapsed
-                spacing: Kirigami.Units.largeSpacing
+        // A largura é controlada aqui, com uma animação só: a barra e a página andam juntas.
+        // (A do Kirigami anima o conteúdo da barra e pula a página, e um corre atrás do outro.)
+        width: grip.pressed ? dragWidth
+             : collapsed ? narrowWidth
+             : Math.min(Math.max(sidebarSettings.width, minimumOpen), maximumOpen)
+        Behavior on width {
+            enabled: !grip.pressed
+            NumberAnimation { duration: Kirigami.Units.longDuration; easing.type: Easing.OutCubic }
+        }
 
-                Kirigami.Avatar {
-                    implicitWidth: Kirigami.Units.iconSizes.large
-                    implicitHeight: implicitWidth
-                    name: backend.today.user || backend.state.name
-                    source: backend.today.avatar ? "file://" + backend.today.avatar : ""
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 0
-
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        text: backend.today.user ? `Olá, ${backend.today.user}` : "Olá!"
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                    }
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        text: `${backend.state.name} · ${backend.state.offline ? "sem internet" : "online"}`
-                        font: Kirigami.Theme.smallFont
-                        color: Kirigami.Theme.disabledTextColor
-                        elide: Text.ElideRight
-                    }
-                }
-            }
-        ]
-
-        // Borda que se arrasta com o mouse: para a direita abre, para a esquerda recolhe; duplo clique alterna
+        // Borda arrastável: leva a barra a qualquer largura; soltando estreita demais, ela recolhe. Duplo clique alterna
         MouseArea {
-            parent: sidebar.contentItem?.parent ?? sidebar
-            anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
-            width: Kirigami.Units.smallSpacing * 1.5
-            z: 100
+            id: grip
+
+            parent: sidebar.background?.parent ?? sidebar
+            anchors { top: parent.top; bottom: parent.bottom; right: parent.right; rightMargin: -width / 2 }
+            width: Kirigami.Units.smallSpacing * 2
+            z: 999
             hoverEnabled: true
-            cursorShape: Qt.SizeHorCursor
+            preventStealing: true
+            cursorShape: Qt.SplitHCursor
             property real startX: 0
-            onPressed: mouse => startX = mouse.x
+            property real startWidth: 0
+
+            onPressed: mouse => {
+                startX = mapToItem(null, mouse.x, 0).x;
+                startWidth = sidebar.width;
+                sidebar.dragWidth = startWidth;
+            }
             onPositionChanged: mouse => {
                 if (!pressed)
                     return;
-                if (mouse.x - startX > Kirigami.Units.gridUnit && sidebar.collapsed)
-                    sidebar.collapsed = false;
-                else if (startX - mouse.x > Kirigami.Units.gridUnit && !sidebar.collapsed)
-                    sidebar.collapsed = true;
+                const wanted = startWidth + mapToItem(null, mouse.x, 0).x - startX;
+                sidebar.dragWidth = Math.min(Math.max(wanted, sidebar.narrowWidth), sidebar.maximumOpen);
+                // O texto aparece assim que cabe e some quando não cabe mais
+                sidebar.collapsed = sidebar.dragWidth < (sidebar.narrowWidth + sidebar.minimumOpen) / 2;
+            }
+            onReleased: {
+                if (!sidebar.collapsed)
+                    sidebarSettings.width = Math.max(sidebar.dragWidth, sidebar.minimumOpen);
             }
             onDoubleClicked: sidebar.collapsed = !sidebar.collapsed
             QQC2.ToolTip.visible: containsMouse && !pressed
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-            QQC2.ToolTip.text: sidebar.collapsed ? "Arraste para a direita para abrir" : "Arraste para a esquerda para recolher"
+            QQC2.ToolTip.text: "Arraste para mudar a largura; duplo clique abre ou recolhe"
 
             Rectangle {
-                anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
+                anchors { top: parent.top; bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
                 width: 2
                 color: Kirigami.Theme.highlightColor
                 opacity: parent.containsMouse || parent.pressed ? 0.8 : 0
@@ -165,6 +162,11 @@ Kirigami.ApplicationWindow {
                 shortcut: "Ctrl+,"
                 checked: root.current === "settings"
                 onTriggered: root.openPage("settings")
+            },
+            Kirigami.Action {
+                text: sidebar.collapsed ? "Abrir a barra" : "Recolher a barra"
+                icon.name: sidebar.collapsed ? "sidebar-expand-left" : "sidebar-collapse-left"
+                onTriggered: sidebar.collapsed = !sidebar.collapsed
             }
         ]
     }

@@ -112,7 +112,9 @@ class KTasksSkill(Skill):
         summary = _summary(label, blocks, tasks, agenda, today)
         focus = _focus(blocks, agenda, now) if is_today else \
             f"Começa às {blocks[0].start:%H:%M} ({blocks[0].title}) e vai até as {max(b.end for b in blocks):%H:%M}." if blocks and first > today else ""
-        return "\n".join(part for part in (summary, focus) if part) + "\n\n" + "\n\n".join(sections)
+        text = "\n".join(part for part in (summary, focus) if part) + "\n\n" + "\n\n".join(sections)
+        _show_card(text, label, summary, focus, blocks, tasks, agenda, today, now if is_today else None, single, first)
+        return text
 
     def _list_tasks(self, title: str, moment: str, wanted: str) -> str:
         list_name = self._list(wanted) if wanted else ""
@@ -224,6 +226,54 @@ def _created(task: store.Task) -> str:
     where = f" (lista {task.list_name})" if task.list_name else ""
     late = " Atenção: esse horário já passou." if task.due and not task.all_day and task.due < datetime.now() else ""
     return f"Tarefa criada no KTasks: {task.title}{due}{repeat}{where}.{late}"
+
+
+def _state(block: store.Block, now: Optional[datetime]) -> str:
+    """Situação de um bloco da rotina: done, skipped, now, passed, ou upcoming (ainda vem, ou outro dia)."""
+    if block.status == store.ROUTINE_DONE:
+        return "done"
+    if block.status == store.ROUTINE_SKIPPED:
+        return "skipped"
+    if now and block.start <= now.time() < block.end:
+        return "now"
+    if now and block.end <= now.time():
+        return "passed"
+    return "upcoming"
+
+
+def _show_card(text: str, label: str, summary: str, focus: str, blocks: List[store.Block], tasks: List[store.Task],
+               agenda: List[store.Event], today: date, now: Optional[datetime], single: bool, first: date) -> None:
+    """
+    Na janela, o resumo vira um cartão: progresso da rotina e uma linha do tempo com cores pela situação.
+    'text' é a resposta em texto; a janela mostra o cartão no lugar dela (a fala e o histórico seguem com o texto).
+    """
+    from ui import events
+
+    if not events.active():
+        return
+    items: List[Dict[str, str]] = []
+    for block in blocks:
+        state = _state(block, now)
+        note = {"done": "feito", "skipped": "pulado", "now": f"agora, até {block.end:%H:%M}", "passed": "passou"}.get(state, "")
+        items.append({"section": "Rotina", "time": f"{block.start:%H:%M}–{block.end:%H:%M}", "title": block.title,
+                      "state": state, "detail": note})
+    for task in tasks[:MAX_SHOWN]:
+        late = bool(task.day and task.day < today)
+        notes = ["atrasada"] if late else []
+        if task.due and (not single or task.day != today):
+            notes.append(describe(When(task.due.date(), None if task.all_day else task.due.time())))
+        high = store.importance(task) == 3
+        if high:
+            notes.append("prioridade alta")
+        items.append({"section": "Tarefas", "time": "" if task.all_day or not task.due else f"{task.due:%H:%M}",
+                      "title": task.title, "state": "late" if late else "high" if high else "task", "detail": " · ".join(notes)})
+    for event in agenda[:MAX_SHOWN]:
+        when = _hour(event) if single else f"{describe_day(event.start.date())}, {_hour(event)}"
+        items.append({"section": "Agenda", "time": when, "title": event.title, "state": "event", "detail": ""})
+    done = sum(b.status == store.ROUTINE_DONE for b in blocks)
+    title = label[0].upper() + label[1:]
+    events.emit("agenda", text=text, title=title, summary=summary.split(": ", 1)[-1].rstrip("."), focus=focus,
+                done=done, total=len(blocks) if first <= today else 0, items=items)
 
 
 def _block(block: store.Block, now: Optional[datetime] = None) -> str:

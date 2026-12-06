@@ -119,5 +119,40 @@ class OpenLinkTest(unittest.TestCase):
             self.assertFalse(app._runnable(Path(folder, "doc.pdf")))
 
 
+
+class CardTest(unittest.TestCase):
+    """A janela mostra o cartão do dia no lugar do texto igual; um texto diferente vem abaixo dele."""
+
+    def setUp(self):
+        try:
+            import app
+        except (ImportError, SystemExit):
+            self.skipTest("sem o PySide6")
+        self.backend = app.Backend.__new__(app.Backend)
+        self.shown, self.fed = [], []
+        conversation = type("C", (), {"add_card": lambda _, kind, data: self.shown.append(kind),
+                                      "feed": lambda _, text: self.fed.append(text)})()
+        self.backend._conversation = conversation
+
+    def start(self, text):
+        self.backend._card = {"kind": "agenda", "data": {"text": text}, "seen": ""}
+
+    def test_same_text_is_replaced_by_the_card(self):
+        self.start("Hoje no KTasks: 1 bloco.\n\nRotina")
+        self.assertEqual(self.backend._card_text("Hoje no KTasks: "), "")
+        self.assertEqual(self.backend._card_text("1 bloco.\n\nRotina"), "")
+        self.assertEqual(self.shown, ["agenda"])
+        self.assertEqual(self.fed, [])
+
+    def test_other_text_comes_after_the_card(self):
+        self.start("Hoje no KTasks: 1 bloco.")
+        self.assertEqual(self.backend._card_text("Seu dia está tranquilo"), "Seu dia está tranquilo")
+        self.assertEqual(self.shown, ["agenda"])
+
+    def test_text_after_the_card_text_is_kept(self):
+        self.start("Resumo.")
+        self.assertEqual(self.backend._card_text("Resumo. Quer que eu abra o KTasks?"), " Quer que eu abra o KTasks?")
+
+
 if __name__ == "__main__":
     unittest.main()

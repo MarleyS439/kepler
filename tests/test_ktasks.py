@@ -170,6 +170,23 @@ class SkillTest(unittest.TestCase):
         self.assertIn("prioridade alta", answer)
         self.assertNotIn("Algum dia", answer, "o resumo do dia só traz o que tem data")
 
+    def test_window_gets_the_day_as_a_card(self):
+        today = date.today()
+        self.db.block("Estágio", 540, 405)
+        self.db.task("Pagar luz", f"{(today - timedelta(days=2)).isoformat()}T00:00:00")
+        sent = []
+        with patch("ui.events.active", return_value=True), \
+                patch("ui.events.emit", side_effect=lambda kind, **data: sent.append((kind, data)) or True):
+            answer = self.skill.execute(action="day")
+        kind, card = sent[-1]
+        self.assertEqual(kind, "agenda")
+        self.assertEqual(card["text"], answer, "a janela troca exatamente este texto pelo cartão")
+        self.assertEqual((card["done"], card["total"]), (0, 1))
+        states = {item["title"]: item["state"] for item in card["items"]}
+        self.assertIn(states["Estágio"], ("upcoming", "now", "passed"))
+        self.assertEqual(states["Pagar luz"], "late")
+        self.assertTrue(all({"title", "detail", "section", "time"} <= set(item) for item in card["items"]))
+
     def test_disabled_integration_does_nothing(self):
         with patch.object(config, "KTASKS", False):
             self.assertFalse(self.skill.available())

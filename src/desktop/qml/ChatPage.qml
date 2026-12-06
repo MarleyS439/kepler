@@ -333,7 +333,6 @@ Kirigami.ScrollablePage {
             id: welcome
 
             readonly property bool planner: backend.today.routine_total !== undefined
-            readonly property var weather: backend.today.weather ?? ({})
             readonly property var examples: backend.today.examples ?? []
             // Ideias sorteadas entre os exemplos que funcionam agora; "Outras ideias" sorteia de novo
             property var ideas: []
@@ -391,20 +390,6 @@ Kirigami.ScrollablePage {
                 text: "Pergunte, peça ou fale. Eu uso as habilidades do computador por você."
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.disabledTextColor
-            }
-
-            // O tempo agora no local salvo; sem local, um convite para consultar
-            HomeCard {
-                Layout.fillWidth: true
-                Layout.topMargin: Kirigami.Units.smallSpacing
-                visible: !backend.state.offline
-                iconName: welcome.weather.icon ?? "weather-few-clouds"
-                title: welcome.weather.temp !== undefined ? `${welcome.weather.temp}° em ${welcome.weather.city} · ${welcome.weather.condition}` : "Que tal ver o clima agora?"
-                subtitle: welcome.weather.temp !== undefined
-                    ? `Hoje: mínima de ${welcome.weather.min}°, máxima de ${welcome.weather.max}°` + (welcome.weather.rain >= 30 ? ` · ${welcome.weather.rain}% de chance de chuva` : "")
-                    : "Eu descubro onde você está e trago a previsão dos próximos dias"
-                hint: "Ver a previsão completa"
-                onClicked: backend.send("como está o tempo agora?")
             }
 
             // Hoje no KTasks: rotina, próximo bloco e tarefas. Clicar pede o resumo completo

@@ -177,6 +177,15 @@ class Conversation(QAbstractListModel):
         if row >= 0 and self._rows[row]["kind"] == "reasoning":
             self.dataChanged.emit(self.index(row), self.index(row))
 
+    def add_card(self, kind: str, card: Dict[str, Any]) -> None:
+        """Um cartão no meio da resposta (o resumo do dia); o texto que vier depois continua abaixo dele."""
+        replying = self._start >= 0
+        self.end_reply()
+        meta = {key: value for key, value in card.items() if key not in ("items", "text")}
+        self.add(kind, str(card.get("title", "")), json.dumps(meta, ensure_ascii=False), items=list(card.get("items", [])))
+        if replying:
+            self._raw, self._start, self._frozen, self._offset = "", len(self._rows), 0, 0
+
     def end_reasoning(self, seconds: float = 0.0) -> None:
         """O modelo parou de raciocinar: a linha recolhe e mostra quanto tempo levou."""
         row = len(self._rows) - 1
@@ -371,6 +380,8 @@ class Backend(QObject):
         self._busy = False
         self._ask: Dict[str, Any] = {}
         self._heard = ""
+        # Cartão à espera do texto da resposta: o texto igual ao do cartão não é repetido na conversa
+        self._card: Optional[Dict[str, Any]] = None
         self._balloon = False
         # Respostas e avisos do pedido atual, em Markdown, para o balão
         self._parts: List[str] = []
@@ -857,16 +868,46 @@ class Backend(QObject):
 
     # ---- eventos do assistente
 
+    def _card_text(self, delta: str) -> str:
+        """
+        Com um cartão à espera, o texto da resposta que repete o cartão some (o cartão entra no lugar dele). Um texto
+        diferente (o modelo comentando o resumo) aparece abaixo do cartão. Devolve o que ainda deve ir para a conversa.
+        """
+        if not self._card:
+            return delta
+        text, seen = self._card["data"].get("text", ""), self._card["seen"] + delta
+        if text.startswith(seen) and seen != text:
+            self._card["seen"] = seen
+            return ""
+        self._show_card(feed_seen=False)
+        return seen[len(text):] if seen.startswith(text) else seen
+
+    def _show_card(self, feed_seen: bool = True) -> None:
+        """Põe na conversa o cartão que esperava o texto da resposta."""
+        card, self._card = self._card, None
+        if not card:
+            return
+        self._conversation.add_card(card["kind"], card["data"])
+        if feed_seen and card["seen"]:
+            self._conversation.feed(card["seen"])
+
     def _on_event(self, message: Dict[str, Any]) -> None:
         kind = message.pop("type", "")
         quiet = message.pop("quiet", False)
+        if self._card and kind not in ("text", "status", "reply", "agenda", "tool", "busy"):
+            self._show_card()
         if kind == "status":
             self._on_status(message)
         elif kind == "text":
             self._set_answered(True)
             self._parts = self._parts or [""]
             self._parts[-1] += message["delta"]
-            self._conversation.feed(message["delta"])
+            delta = self._card_text(message["delta"])
+            if delta:
+                self._conversation.feed(delta)
+        elif kind == "agenda":
+            self._show_card()
+            self._card = {"kind": kind, "data": message, "seen": ""}
         elif kind == "reasoning":
             self._conversation.end_reply()
             self._conversation.add_reasoning(message["delta"])

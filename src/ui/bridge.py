@@ -328,11 +328,10 @@ class Bridge:
 
     @staticmethod
     def _home() -> Dict[str, Any]:
-        """Tela inicial: o tempo agora, o primeiro nome e a foto do usuário e os exemplos que funcionam agora."""
+        """Tela inicial: o primeiro nome do usuário e os exemplos que funcionam agora."""
         from memory import profile
         from skills.ktasks.skill import enabled as ktasks_enabled
         from skills.registry import registry
-        from skills.weather.skill import glance as weather
         from ui import examples
 
         eyes = registry.get("eyes")
@@ -343,8 +342,7 @@ class Bridge:
             examples.CAMERA: bool(eyes and eyes.available()),
         }
         me = profile.load()
-        return {"weather": weather(), "user": me.get("first_name", ""), "avatar": me.get("avatar", ""),
-                "examples": examples.as_list(ready)}
+        return {"user": me.get("first_name", ""), "examples": examples.as_list(ready)}
 
     @staticmethod
     def _memory() -> Dict[str, Any]:

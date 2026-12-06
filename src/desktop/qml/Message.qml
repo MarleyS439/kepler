@@ -65,7 +65,7 @@ Item {
         x: Math.round((message.width - message.columnWidth) / 2)
         width: message.columnWidth
         sourceComponent: ({ user: userRow, header: headerRow, text: textRow, code: codeRow, tool: toolRow, block: blockRow, footer: footerRow, day: dayRow,
-                            reasoning: reasoningRow })[message.kind] ?? noticeRow
+                            reasoning: reasoningRow, agenda: agendaRow })[message.kind] ?? noticeRow
     }
 
     // Uma ferramenta usada: o ícone e o nome da habilidade, o que ela fez e, num selo, se deu certo
@@ -659,6 +659,207 @@ Item {
                     }
                     // Enquanto pensa, acompanha o fim do texto
                     onTextChanged: if (thought.live) Qt.callLater(() => scroller.QQC2.ScrollBar.vertical.position = 1 - scroller.QQC2.ScrollBar.vertical.size)
+                }
+            }
+        }
+    }
+
+    Component {
+        id: agendaRow
+
+        // O resumo do dia do KTasks como cartão: progresso da rotina, o que vem agora e uma linha do tempo colorida
+        Rectangle {
+            id: card
+
+            readonly property var meta: {
+                try {
+                    return JSON.parse(message.detail);
+                } catch (e) {
+                    return {};
+                }
+            }
+            readonly property var sections: {
+                const found = [];
+                for (const item of message.items)
+                    if (!found.includes(item.section))
+                        found.push(item.section);
+                return found;
+            }
+
+            function tint(state: string): color {
+                return ({ done: Kirigami.Theme.positiveTextColor, now: Kirigami.Theme.highlightColor, passed: Kirigami.Theme.neutralTextColor,
+                          late: Kirigami.Theme.negativeTextColor, high: Kirigami.Theme.neutralTextColor, event: Kirigami.Theme.linkColor,
+                          skipped: Kirigami.Theme.disabledTextColor })[state] ?? Kirigami.Theme.textColor;
+            }
+            function mark(state: string): string {
+                return ({ done: "checkmark", now: "media-playback-start", passed: "clock", late: "emblem-important", high: "flag",
+                          event: "view-calendar-day", skipped: "media-skip-forward", task: "view-task" })[state] ?? "";
+            }
+
+            implicitHeight: content.implicitHeight + Kirigami.Units.largeSpacing * 2
+            radius: Kirigami.Units.cornerRadius * 2
+
+            TextMetrics {
+                id: timeWidth
+
+                font: Kirigami.Theme.smallFont
+                text: "00:00–00:00"
+            }
+            color: Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, 0.06)
+            border.width: 1
+            border.color: Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, 0.3)
+
+            ColumnLayout {
+                id: content
+
+                anchors { fill: parent; margins: Kirigami.Units.largeSpacing }
+                spacing: Kirigami.Units.smallSpacing
+
+                // Título e tamanho do dia
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Kirigami.Icon {
+                        implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                        implicitHeight: implicitWidth
+                        source: "view-calendar-day"
+                        color: Kirigami.Theme.highlightColor
+                    }
+                    Kirigami.Heading {
+                        Layout.fillWidth: true
+                        level: 4
+                        text: message.body
+                        elide: Text.ElideRight
+                    }
+                    QQC2.Label {
+                        text: card.meta.summary ?? ""
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.disabledTextColor
+                        elide: Text.ElideLeft
+                        Layout.maximumWidth: card.width * 0.5
+                    }
+                }
+
+                // Agora / próximo, em destaque
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: (card.meta.focus ?? "") !== ""
+                    implicitHeight: focusRow.implicitHeight + Kirigami.Units.smallSpacing * 2
+                    radius: Kirigami.Units.cornerRadius
+                    color: Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, 0.18)
+
+                    RowLayout {
+                        id: focusRow
+
+                        anchors { fill: parent; leftMargin: Kirigami.Units.largeSpacing; rightMargin: Kirigami.Units.largeSpacing }
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Kirigami.Icon {
+                            implicitWidth: Kirigami.Units.iconSizes.small
+                            implicitHeight: implicitWidth
+                            source: "chronometer"
+                            color: Kirigami.Theme.highlightColor
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            text: card.meta.focus ?? ""
+                            textFormat: Text.PlainText
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+
+                // Progresso da rotina
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Kirigami.Units.smallSpacing
+                    visible: (card.meta.total ?? 0) > 0
+                    spacing: Kirigami.Units.largeSpacing
+
+                    QQC2.Label {
+                        text: `Rotina: ${card.meta.done ?? 0} de ${card.meta.total ?? 0}`
+                        font: Kirigami.Theme.smallFont
+                    }
+                    QQC2.ProgressBar {
+                        Layout.fillWidth: true
+                        from: 0
+                        to: Math.max(1, card.meta.total ?? 1)
+                        value: card.meta.done ?? 0
+                    }
+                }
+
+                Repeater {
+                    model: card.sections
+
+                    ColumnLayout {
+                        id: section
+
+                        required property string modelData
+
+                        Layout.fillWidth: true
+                        Layout.topMargin: Kirigami.Units.smallSpacing
+                        spacing: 0
+
+                        QQC2.Label {
+                            text: section.modelData
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.disabledTextColor
+                            Layout.bottomMargin: Kirigami.Units.smallSpacing / 2
+                        }
+                        Repeater {
+                            model: message.items.filter(item => item.section === section.modelData)
+
+                            // Uma linha da linha do tempo: marca colorida, horário, título e situação
+                            RowLayout {
+                                id: entry
+
+                                required property var modelData
+                                readonly property color color: card.tint(modelData.state)
+
+                                Layout.fillWidth: true
+                                spacing: Kirigami.Units.smallSpacing
+
+                                Rectangle {
+                                    implicitWidth: 3
+                                    Layout.fillHeight: true
+                                    Layout.minimumHeight: Kirigami.Units.gridUnit * 1.2
+                                    radius: 1
+                                    color: entry.color
+                                    opacity: entry.modelData.state === "upcoming" || entry.modelData.state === "task" ? 0.35 : 1
+                                }
+                                Kirigami.Icon {
+                                    implicitWidth: Kirigami.Units.iconSizes.small
+                                    implicitHeight: implicitWidth
+                                    source: card.mark(entry.modelData.state)
+                                    color: entry.color
+                                }
+                                QQC2.Label {
+                                    // Coluna de horários alinhada
+                                    Layout.minimumWidth: timeWidth.width + Kirigami.Units.smallSpacing
+                                    text: entry.modelData.time
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.disabledTextColor
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    text: entry.modelData.title
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    font.strikeout: entry.modelData.state === "done" || entry.modelData.state === "skipped"
+                                    font.weight: entry.modelData.state === "now" ? Font.DemiBold : Font.Normal
+                                    color: entry.modelData.state === "done" || entry.modelData.state === "skipped" ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
+                                }
+                                QQC2.Label {
+                                    text: entry.modelData.detail
+                                    visible: text !== ""
+                                    font: Kirigami.Theme.smallFont
+                                    color: entry.color
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
