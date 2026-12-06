@@ -66,7 +66,7 @@ Com `curl`, as opções vão no fim: `... | bash -s -- --text`.
 | Para | Instale |
 | :--- | :--- |
 | Ler páginas da web e abrir o Gemini na tela | Chromium, Google Chrome, Brave ou Edge |
-| Descrever fotos, além de ler o texto delas, e a cena da câmera no Kepler Eyes | `ollama pull moondream` |
+| Descrever fotos, além de ler o texto delas, e a cena da câmera no Kepler Eyes. O moondream só fala inglês: a pergunta vai traduzida e a descrição volta em português | `ollama pull moondream` |
 | Kepler Eyes (a webcam reconhece objetos) | `ffmpeg` e uma webcam |
 | Reconhecer músicas | `songrec` (no Arch: `sudo pacman -S songrec`) |
 | Capturar a tela fora do KDE | `gnome-screenshot`, `xfce4-screenshooter`, `grim` (Sway, Hyprland) ou `scrot` (X11) |
@@ -273,7 +273,7 @@ Por padrão, quem responde é o modelo local, no computador: de graça e sem env
 | **GPT** (OpenAI) | Pago: cada mensagem é cobrada na sua conta | [platform.openai.com](https://platform.openai.com/api-keys) |
 
 1. Ponha a chave em **Configurações → Quem responde** (**Adicionar uma chave**) ou com `/chave gemini|claude|gpt <chave>`. Ela é conferida (listar os modelos não custa nada) e guardada no **KWallet**, nunca em arquivo, e não aparece na conversa nem no histórico das setas.
-2. Escolha em **Quem responde**, no nome do modelo da barra de digitação ou com `/cerebro gemini|claude|gpt`. O modelo é escolhido sozinho (o de melhor custo-benefício que a conta tiver, como `claude-haiku-5-5`, `gemini-2.5-flash` ou `gpt-5-mini`); para outro, use a lista **Modelo** do serviço em Configurações → Quem responde, que mostra os modelos da sua conta, ou `/cerebro claude claude-sonnet-5-5`. As configurações mostram de onde vem cada chave (KWallet ou variável de ambiente) e o final dela.
+2. Escolha em **Quem responde**, no nome do modelo da barra de digitação ou com `/cerebro gemini|claude|gpt`. O modelo é escolhido sozinho (o de melhor custo-benefício que a conta tiver, como `claude-haiku-5-5`, `gemini-3.5-flash` ou `gpt-5-mini`); para outro, use a lista **Modelo** do serviço em Configurações → Quem responde, que mostra os modelos da sua conta, ou `/cerebro claude claude-sonnet-5-5`. As configurações mostram de onde vem cada chave (KWallet ou variável de ambiente) e o final dela. Se o serviço tirar do ar o modelo em uso, o Kepler troca sozinho pelo que o próprio serviço indica (ou o melhor que a conta tiver), avisa e responde, sem cair no modelo local.
 3. `/cerebro` mostra as opções e `/cerebro local` volta ao modelo local. `/chave claude sair` apaga a chave.
 
 As habilidades funcionam igual. O modelo local fica de **reserva**: no modo offline, ou se o serviço falhar antes de responder (sem internet, conexão caída, resposta vazia, chave recusada, cota ou crédito esgotados), a resposta sai dele, com um aviso. Depois de uma falha, o serviço fica dois minutos de lado e a barra mostra *reserva do Claude*; o botão do aviso, ou `/cerebro claude`, tenta de novo na hora. Com um serviço na nuvem respondendo, o modelo local sai da RAM.

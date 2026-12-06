@@ -10,6 +10,7 @@ Custos: o Gemini tem uma cota gratuita; o Claude e o GPT cobram cada mensagem na
 
 import json
 import os
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional, Tuple
@@ -30,6 +31,14 @@ class CloudError(LLMError):
     """Falha de um serviço na nuvem, com mensagem pronta para o usuário."""
 
 
+class ModelGone(CloudError):
+    """O modelo escolhido saiu do ar ou não existe mais para esta conta. 'suggested' é o que o serviço indica no lugar."""
+
+    def __init__(self, message: str, suggested: str = "") -> None:
+        super().__init__(message)
+        self.suggested = suggested
+
+
 @dataclass(frozen=True)
 class Provider:
     name: str
@@ -44,7 +53,8 @@ class Provider:
 
 PROVIDERS: Dict[str, Provider] = {
     "gemini": Provider("gemini", "Gemini", "Google", "GEMINI_API_KEY",
-                       ("gemini-3-flash", "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"), True,
+                       ("gemini-3.5-flash", "gemini-3-flash", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"),
+                       True,
                        "https://aistudio.google.com/apikey"),
     "claude": Provider("claude", "Claude", "Anthropic", "ANTHROPIC_API_KEY",
                        ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "claude-sonnet-4-5"), False,
@@ -62,6 +72,8 @@ _keys: Dict[str, Optional[str]] = {}
 _models: Dict[str, List[str]] = {}
 # Até quando cada serviço fica de lado depois de falhar, e por quê
 _paused: Dict[str, Tuple[float, str]] = {}
+# Modelos que o serviço disse que saíram do ar, nesta sessão: a lista de modelos da conta ainda pode mostrá-los
+_gone: Dict[str, set] = {}
 
 
 def provider(name: str) -> Optional[Provider]:
@@ -254,6 +266,7 @@ def disconnect(name: str) -> bool:
 
 def choose_model(name: str, models: List[str]) -> str:
     """O melhor modelo da lista de preferência que a conta tem; uma versão datada também vale."""
+    models = [m for m in models if m not in _gone.get(name, set())]
     for wanted in PROVIDERS[name].preferred:
         if wanted in models:
             return wanted
@@ -336,6 +349,9 @@ def _raise_for(response: requests.Response, info: Provider) -> None:
         raise CloudError(f"o {info.label} recusou a chave")
     if response.status_code == 429:
         raise CloudError(f"o {info.label} pediu para esperar (limite de uso ou cota): {message[:160]}")
+    if response.status_code == 404 or "no longer available" in message.lower():
+        suggested = re.search(r"\buse (?:models/)?([\w.-]+-[\w.-]*\d[\w.-]*)", message)
+        raise ModelGone(f"o {info.label} tirou do ar o modelo escolhido: {message[:160]}", suggested[1].rstrip(".") if suggested else "")
     if response.status_code == 402 or "credit" in message.lower() or "billing" in message.lower():
         raise CloudError(f"a conta do {info.label} está sem crédito")
     raise CloudError(f"o {info.label} respondeu com erro {response.status_code}: {message[:200]}")
@@ -358,7 +374,36 @@ def _claude_headers(value: str) -> Dict[str, str]:
 
 
 def stream(name: str, messages: List[Dict[str, Any]], num_predict: int = 700, temperature: float = 0.25) -> Iterator[Chunk]:
-    """Conversa em streaming com o serviço. Raises CloudError."""
+    """
+    Conversa em streaming com o serviço. Se o modelo escolhido saiu do ar, troca pelo melhor que a conta ainda tem e
+    tenta de novo uma vez (o erro chega antes de qualquer texto). Raises CloudError.
+    """
+    try:
+        yield from _stream(name, messages, num_predict, temperature)
+    except ModelGone as gone:
+        replacement = replace_model(name, gone.suggested)
+        if not replacement:
+            raise
+        from core.llm import _fallback_notice
+
+        _fallback_notice(f"o {PROVIDERS[name].label} tirou do ar o modelo que estava em uso; passei para o {replacement}.")
+        yield from _stream(name, messages, num_predict, temperature)
+
+
+def replace_model(name: str, suggested: str = "") -> str:
+    """Marca o modelo atual como fora do ar e escolhe outro (o indicado pelo serviço, se a conta tem). Vazio se não há."""
+    dead = model(name)
+    _gone.setdefault(name, set()).add(dead)
+    available = [m for m in (_models.get(name) or load_models(name)) if m not in _gone[name]]
+    replacement = suggested if suggested and suggested not in _gone[name] and (not available or suggested in available) else \
+        (choose_model(name, available) if available else "")
+    if not replacement or replacement == dead:
+        return ""
+    set_model(name, replacement)
+    return replacement
+
+
+def _stream(name: str, messages: List[Dict[str, Any]], num_predict: int, temperature: float) -> Iterator[Chunk]:
     info, value, chosen = PROVIDERS[name], key(name), model(name)
     if not value:
         raise CloudError(f"falta a chave do {info.label}")

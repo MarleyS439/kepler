@@ -586,14 +586,7 @@ Item {
 
             // Continuar, refazer e resumir valem só para a resposta mais recente
             readonly property bool latest: message.ref.length > 0 && message.ref === backend.answerRef
-            // Avaliar aparece ao passar o mouse (ou com o foco do teclado); uma avaliação feita fica à vista
-            readonly property bool rating: footerHover.hovered || goodButton.activeFocus || badButton.activeFocus || message.rating.length > 0
-
             spacing: Kirigami.Units.smallSpacing
-
-            HoverHandler {
-                id: footerHover
-            }
 
             QQC2.ToolButton {
                 icon.name: "edit-copy"
@@ -606,26 +599,18 @@ Item {
             RatingButton {
                 id: goodButton
 
+                // Sempre à vista, para avaliar sem procurar
                 visible: message.ref.length > 0
-                opacity: footer.rating ? 1 : 0
                 good: true
-
-                Behavior on opacity {
-                    NumberAnimation { duration: Kirigami.Units.shortDuration }
-                }
                 checked: message.rating === "boa"
                 onClicked: backend.rate(message.ref, message.rating === "boa" ? "" : "boa")
             }
             RatingButton {
                 id: badButton
 
+                // Sempre à vista, para avaliar sem procurar
                 visible: message.ref.length > 0
-                opacity: footer.rating ? 1 : 0
                 good: false
-
-                Behavior on opacity {
-                    NumberAnimation { duration: Kirigami.Units.shortDuration }
-                }
                 checked: message.rating === "ruim"
                 onClicked: message.rating === "ruim" ? backend.rate(message.ref, "") : backend.explainProblem(message.ref)
             }

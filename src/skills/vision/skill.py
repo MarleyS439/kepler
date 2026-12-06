@@ -9,6 +9,7 @@ com suporte a modelos visuais multimodais do Ollama com descarregamento imediato
 import base64
 import io
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -17,6 +18,37 @@ from config import config
 from skills.base import Skill
 from config.paths import SCRATCH_DIR
 
+
+
+# Modelos visuais que só falam inglês
+ENGLISH_ONLY_MODELS = ("moondream",)
+TO_ENGLISH = "Translate this question about an image to English. Reply with only the translation."
+TO_PORTUGUESE = ("Traduza para o português do Brasil esta descrição de uma imagem, sem acrescentar nada. "
+                 "Mantenha nomes próprios e textos que aparecem na imagem como estão.")
+_ENGLISH_WORDS = frozenset("the a an is are of with and in on this there image shows it its to has".split())
+_PORTUGUESE_WORDS = frozenset("o a os as um uma de do da dos das com e em no na é são há imagem mostra que para".split())
+
+
+def looks_english(text: str) -> bool:
+    """Se a resposta do modelo visual veio em inglês, contando palavras comuns de cada língua."""
+    words = re.findall(r"[a-zà-ú]+", text.lower())
+    english = sum(word in _ENGLISH_WORDS for word in words)
+    portuguese = sum(word in _PORTUGUESE_WORDS and word not in _ENGLISH_WORDS for word in words)
+    return english >= 3 and english > portuguese * 2
+
+
+def translate(text: str, task: str) -> str:
+    """Traduz com o modelo principal; se ele falhar, devolve o original, avisando a língua."""
+    from core import llm
+
+    try:
+        translated = llm.complete([{"role": "system", "content": task}, {"role": "user", "content": text}],
+                                  num_predict=min(600, 40 + len(text) // 2))
+    except llm.LLMError:
+        translated = ""
+    if translated:
+        return translated
+    return text if task == TO_ENGLISH else f"(em inglês, não consegui traduzir) {text}"
 
 class VisionSkill(Skill):
     """
@@ -344,6 +376,9 @@ class VisionSkill(Skill):
 
         vlm_model = self._find_available_vlm()
         effective_prompt = prompt or "Descreva detalhadamente o que há nesta imagem em português."
+        # O moondream só entende e responde em inglês: a pergunta vai traduzida, e a resposta volta traduzida
+        if vlm_model and vlm_model.lower().startswith(ENGLISH_ONLY_MODELS):
+            effective_prompt = translate(prompt, TO_ENGLISH) if prompt else "Describe this image in detail."
 
         if not vlm_model:
             # Fallback transparente para OCR
@@ -380,6 +415,8 @@ class VisionSkill(Skill):
             resp = requests.post(config.OLLAMA_URL, json=chat_payload, timeout=60)
             if resp.status_code == 200:
                 answer = resp.json().get("message", {}).get("content", "").strip()
+                if answer and looks_english(answer):
+                    answer = translate(answer, TO_PORTUGUESE)
                 if answer:
                     return f"{resolve_info}Análise Visual ({vlm_model}) de '{img_path.name}':\n{answer}"
         except Exception:
