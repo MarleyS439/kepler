@@ -26,7 +26,7 @@ from prompt_toolkit.document import Document
 
 from config import config
 from core import feedback, llm, settings, wallet
-from memory import conversations
+from memory import conversations, preferences
 from memory.active_context import active_context
 from memory.memory import get_history_token_estimate
 from skills import policy
@@ -315,7 +315,20 @@ class Bridge:
             examples=[{"text": text, "kind": kind} for text, kind in SUGGESTIONS],
             conversations=conversations.listing(),
             conversations_enabled=conversations.enabled(),
+            memory=self._memory(),
+            preferences=preferences.load(),
         )
+
+    @staticmethod
+    def _memory() -> Dict[str, Any]:
+        """O que a memória pesquisável aprendeu, para a página de configurações."""
+        from memory.recall import DOC, STUDY, TURN, recall
+
+        try:
+            return {"facts": [text for _, text in recall.facts()], "turns": recall.count(TURN), "documents": recall.count(DOC),
+                    "study": recall.count(STUDY), "folders": recall.studied()}
+        except Exception:
+            return {"facts": [], "turns": 0, "documents": 0, "study": 0, "folders": []}
 
     @staticmethod
     def _feedback() -> Dict[str, Any]:

@@ -64,7 +64,7 @@ class ApplicationsSkill(Skill):
                 },
                 "application": {
                     "type": "string",
-                    "description": "Nome do aplicativo (ex: 'firefox', 'kate', 'dolphin', 'konsole', 'dbeaver', 'code', 'calc').",
+                    "description": "Nome do aplicativo, ex.: 'firefox', 'kate', 'dolphin'.",
                 },
             },
             "required": ["action"],

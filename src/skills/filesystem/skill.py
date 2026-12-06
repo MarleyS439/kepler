@@ -89,11 +89,11 @@ class FileSystemSkill(Skill):
                 "subaction": {
                     "type": "string",
                     "enum": ["write", "read", "clear"],
-                    "description": "Sub-ação para 'scratch': 'write' (salvar rascunho), 'read' (ler rascunho) ou 'clear' (limpar temporários).",
+                    "description": "Para 'scratch': 'write', 'read' ou 'clear'.",
                 },
                 "query": {
                     "type": "string",
-                    "description": "O que buscar na ação 'search': parte do nome (ex: 'termo de aceite') ou padrão (ex: '*.java').",
+                    "description": "Para 'search': parte do nome ou padrão, ex.: '*.java'.",
                 },
             },
             "required": ["action"],

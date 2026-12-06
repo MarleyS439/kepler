@@ -387,6 +387,15 @@ def set_offline_mode(enabled: bool = True) -> str:
 
 # Descrição curta de cada ferramenta enviada ao modelo no lugar da descrição longa da skill.
 # Cada token aqui é reprocessado pela CPU a cada pergunta que usa a ferramenta.
+# Parâmetros opcionais que ficam fora do schema mostrado ao modelo: a habilidade usa o padrão (skills/registry.py)
+TOOL_HIDDEN_PARAMS: Dict[str, Tuple[str, ...]] = {
+    "browser": ("engine", "lang"),
+    "document": ("max_pages", "max_rows"),
+    "knowledge": ("top_k",),
+    "notify": ("urgency",),
+    "gemini": ("style",),
+}
+
 TOOL_BRIEFS: Dict[str, str] = {
     "browser": "Internet: 'search' pesquisa na web (query curta, só o assunto), 'visit' lê uma página, 'open' abre o site ou resultado (index) no navegador do usuário. Use para preços e fatos atuais.",
     "gemini": "Google Gemini na nuvem: 'ask' envia a pergunta em 'prompt' e traz a resposta, 'open' abre no Chromium. Use quando o usuário citar o Gemini.",

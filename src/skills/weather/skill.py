@@ -85,7 +85,7 @@ class WeatherSkill(Skill):
             "properties": {
                 "city": {
                     "type": "string",
-                    "description": "Nome da cidade para consultar o clima (ex: 'Curitiba'). Vazio usa o local salvo do usuário.",
+                    "description": "Cidade, ex.: 'Curitiba'. Vazio usa o local do usuário.",
                 }
             },
             "required": [],

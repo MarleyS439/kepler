@@ -60,7 +60,7 @@ class PortsSkill(Skill):
                 },
                 "port": {
                     "type": "string",
-                    "description": "Número da porta a ser inspecionada quando action for 'check' (ex: '8080', '3000', '11434').",
+                    "description": "Porta, para 'check', ex.: '8080'.",
                 },
             },
             "required": ["action"],

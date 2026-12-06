@@ -15,7 +15,7 @@ from typing import Any, List, Tuple
 from skills.base import Skill
 from skills.guardrails import is_private_path
 from config.paths import KNOWLEDGE_FILE
-from memory.recall import STUDY, recall
+from memory.recall import STUDY, excerpt, recall
 
 # A pasta do próprio assistente não é documento do usuário
 PROJECT_DIR: Path = Path(__file__).resolve().parents[3]
@@ -34,8 +34,8 @@ class KnowledgeSkill(Skill):
     MAX_FILE_BYTES: int = 25 * 1024 * 1024  # 25 MB por arquivo (suporta apostilas e PDFs de aulas)
     MAX_DIR_DEPTH: int = 5
     MAX_PDF_PAGES: int = 400
-    # Quanto de cada trecho a consulta mostra ao modelo
-    SNIPPET_CHARS: int = 1100
+    # Quanto de cada trecho a consulta mostra ao modelo: a parte com mais palavras da pergunta
+    SNIPPET_CHARS: int = 600
 
     BLOCKED_ROOT_DIRS: set = {
         "/", "/etc", "/var", "/usr", "/sys", "/proc", "/dev", "/boot",
@@ -262,9 +262,7 @@ class KnowledgeSkill(Skill):
 
         formatted = [f"Resultados dos documentos estudados para '{question}':\n"]
         for idx, hit in enumerate(results, 1):
-            snippet = " ".join(hit.text.split())
-            if len(snippet) > self.SNIPPET_CHARS:
-                snippet = snippet[:self.SNIPPET_CHARS].rsplit(" ", 1)[0] + "..."
+            snippet = excerpt(hit.text, question, self.SNIPPET_CHARS)
             formatted.append(f"[{idx}] Arquivo: {Path(hit.source).name}\n   \"{snippet}\"")
 
         return "\n\n".join(formatted)

@@ -31,7 +31,10 @@ from skills.registry import registry
 MAX_TURNS = 5
 # Um script completo precisa caber nos argumentos da chamada, senão o JSON chega cortado.
 WRITING_TOKENS = 2048
-MAX_TOOL_RESULT_CHARS = 6000
+# Quanto do resultado de uma habilidade o modelo lê. Nesta classe de CPU, cada 1.000 caracteres custam uns 4 s antes
+# da primeira palavra; a maioria das habilidades já devolve bem menos, e o documento precisa do texto
+MAX_TOOL_RESULT_CHARS = 3000
+TOOL_RESULT_CHARS: Dict[str, int] = {"document": 4400}
 # Resposta simples: passando disto, a geração para no fim da frase e o resto fica para um "continue".
 # O modelo pequeno obedece pouco a "seja breve", e cada token custa cerca de 0,1 s na CPU.
 SHORT_ANSWER_CHARS = 700
@@ -501,8 +504,9 @@ class Agent:
         result = str(registry.execute(name, **args))
         out.tool_end(name, result, time.monotonic() - started)
         reply.tools.append(name)
-        if len(result) > MAX_TOOL_RESULT_CHARS:
-            result = result[:MAX_TOOL_RESULT_CHARS] + "\n... [resultado truncado]"
+        limit = TOOL_RESULT_CHARS.get(name, MAX_TOOL_RESULT_CHARS)
+        if len(result) > limit:
+            result = result[:limit] + "\n... [resultado truncado]"
         HISTORY.append({"role": "tool", "content": result})
         return result
 

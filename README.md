@@ -111,7 +111,7 @@ Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem t
 - **Respostas formatadas:** na janela, o Kepler responde em Markdown quando isso ajuda a leitura: listas para passos, **negrito** no essencial, `código` para comandos e caminhos (com fundo), tabelas com bordas para comparar opções, citações destacadas e blocos de código com as cores da linguagem e botão de copiar. Blocos com mais de 25 linhas aparecem recolhidos (**Mostrar tudo**), e dois botões quebram as linhas longas e numeram as linhas; a escolha fica guardada. O balão de voz mostra a mesma formatação, e a fala e as notificações leem só o texto. Por segurança, HTML e imagens nunca são carregados. No terminal, as respostas continuam em texto simples.
 - **Fila de mensagens:** pode escrever enquanto ele responde. A mensagem entra numa fila acima da barra de digitação e é enviada quando a resposta termina, voz incluída. Cada item pode ser editado (lápis, ou clique duplo) ou tirado da fila, e enquanto você edita nada sai da fila. **Parar** cancela só a resposta atual, e a fila continua; **Nova conversa** e **Excluir** limpam a fila.
 - **Bandeja:** ao fechar a janela, ele continua na bandeja. Clique no ícone para abrir ou esconder e use o botão do meio para falar. O botão direito mostra as outras opções.
-- **Palavra de ativação:** ligue em Configurações → Voz, ou no menu da bandeja, e diga "Kepler" mesmo com a janela fechada. Um balão no canto da tela mostra o que ele ouviu e a resposta.
+- **Palavra de ativação:** ligue em Configurações → Voz e fala, ou no menu da bandeja, e diga "Kepler" mesmo com a janela fechada. Um balão no canto da tela mostra o que ele ouviu e a resposta.
 - **KRunner:** aperte `Alt+Espaço` e digite `kp:` seguido do pedido, como `kp: timer de 10 minutos`. A resposta aparece em um balão no alto da tela, onde dá para continuar perguntando.
 - **Habilidades:** mostra o que cada uma pode fazer e deixa escolher entre *livre*, *perguntar* e *desligada*, para a habilidade inteira ou para cada ação.
 - **Conversas guardadas:** a página com o relógio lista as conversas anteriores, com busca pelas perguntas. Clique numa delas para continuar de onde parou.
@@ -125,6 +125,7 @@ Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem t
 - **Continuar, refazer e resumir:** abaixo da última resposta há botões para pedir o resto de uma resposta que parou antes do fim, para responder de novo a mesma pergunta e para resumir uma resposta longa.
 - **Avaliar as respostas:** passe o mouse abaixo de uma resposta (ou use o balão) para dizer se ela funcionou. A página **Funcionamento** mostra as falhas e exporta um relatório.
 - **Excluir a conversa:** no menu ⋮, no alto da janela.
+- **Configurações:** divididas em Conversa, Inteligência, Conexões e Sistema. Cada categoria mostra o estado dela numa linha e abre os seus ajustes; os campos de chaves e contas só aparecem quando você pede para adicionar. Em **Memória** você vê e apaga o que ele anotou sobre você.
 - **Início automático:** em Configurações → Janela e bandeja. O modelo de IA só vai para a memória quando você usar.
 
 Para criar um atalho de teclado, abra Configurações do Sistema → Teclado → Atalhos, adicione o Kepler e escolha a tecla de "Falar agora" ou "Nova conversa". Pela linha de comando há `kepler --desktop --listen`, `--toggle`, `--ask "pergunta"`, `--quit` e outras opções (`kepler --desktop --help`).
@@ -148,7 +149,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `vision` | Lê o texto de imagens e, com um modelo visual, descreve o que aparece | *"Analise o print erro.png"* |
 | **Dia a dia** | | |
 | `timer` | Temporizadores com som e notificação | *"Timer de 15 minutos para o café"* |
-| `ktasks` | Integração com o [KTasks](https://github.com/MarleyS439/ktasks): resumo do dia (rotina, tarefas e agenda do KOrganizer), tarefas pendentes, rotina de um dia e criação de tarefas. O diário fica de fora. Ligue com `/ktasks on` ou em Configurações → Integrações | *"Como está meu dia?"*, *"Minha rotina de amanhã"*, *"Crie a tarefa pagar boleto amanhã às 9h"* |
+| `ktasks` | Integração com o [KTasks](https://github.com/MarleyS439/ktasks): resumo do dia (rotina, tarefas e agenda do KOrganizer), tarefas pendentes, rotina de um dia e criação de tarefas. O diário fica de fora. Ligue com `/ktasks on` ou em Configurações → Internet e integrações | *"Como está meu dia?"*, *"Minha rotina de amanhã"*, *"Crie a tarefa pagar boleto amanhã às 9h"* |
 | `nextcloud` 🌐 | Cria, lista e conclui tarefas, e cria e lista eventos na sua agenda. Conecte com `/nextcloud` | *"Marque dentista sexta às 15h"* |
 | `memory` | Notas e lembretes | *"Quais são minhas notas?"* |
 | Preferências | Lembra o que você pedir em todas as conversas, como o estilo de resposta ou os programas que usa. Veja com `/preferencias` | *"Lembre que eu prefiro respostas em tópicos"* |
@@ -181,7 +182,7 @@ A busca é por palavras, com plurais e flexões: *"backup"* não acha *"cópia d
 
 ### KTasks
 
-Com `/ktasks on`, a frase *"ativar integração com o KTasks"* ou a chave em Configurações → Integrações, o Kepler passa a usar o KTasks como central do dia:
+Com `/ktasks on`, a frase *"ativar integração com o KTasks"* ou a chave em Configurações → Internet e integrações, o Kepler passa a usar o KTasks como central do dia:
 
 - **Lê** tarefas, listas, a rotina (com o que você marcou como feito ou pulado) e os calendários do KOrganizer que o KTasks mostra. A leitura é direta no banco do KTasks, aberto **só para leitura**. O **diário nunca é lido**: nenhuma consulta toca nas tabelas dele.
 - **Cria** tarefas pelo próprio KTasks (`ktasks --add`), que cuida da sincronização com o Nextcloud. O Kepler resolve a data antes ("sexta às 15h" vira `2026-12-11 15:00`) para os dois entenderem o mesmo, e confirma lendo a tarefa criada. Repetições como *"academia toda segunda às 7h"* ficam com o leitor do KTasks. Se o KTasks estiver fechado, ele abre na bandeja.
@@ -256,7 +257,7 @@ Os dados são do OpenStreetMap, um mapa colaborativo: pode faltar comércio em c
 
 Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é encaminhada ao Google Gemini. O padrão é `off`.
 
-- **Precisa de chave:** guarde uma chave gratuita do Google AI Studio com `/chave gemini <chave>` ou em **Configurações → Cérebro**. Ela fica no KWallet (o antigo `~/.voice_assistant/gemini.key` ainda funciona). Sem chave, nada é encaminhado: automatizar a página do Gemini contraria os termos de uso do Google.
+- **Precisa de chave:** guarde uma chave gratuita do Google AI Studio com `/chave gemini <chave>` ou em **Configurações → Quem responde**. Ela fica no KWallet (o antigo `~/.voice_assistant/gemini.key` ainda funciona). Sem chave, nada é encaminhado: automatizar a página do Gemini contraria os termos de uso do Google.
 - **Na tela:** "abra o Gemini" abre a página no navegador com a pergunta já copiada, para você colar.
 - **Limite:** depende de o modelo admitir que não sabe. Uma resposta errada dada com confiança não é detectada.
 
@@ -270,8 +271,8 @@ Por padrão, quem responde é o modelo local, no computador: de graça e sem env
 | **Claude** (Anthropic) | Pago: cada mensagem é cobrada na sua conta | [console.anthropic.com](https://console.anthropic.com/settings/keys) |
 | **GPT** (OpenAI) | Pago: cada mensagem é cobrada na sua conta | [platform.openai.com](https://platform.openai.com/api-keys) |
 
-1. Ponha a chave em **Configurações → Cérebro** (campo de senha) ou com `/chave gemini|claude|gpt <chave>`. Ela é conferida (listar os modelos não custa nada) e guardada no **KWallet**, nunca em arquivo, e não aparece na conversa nem no histórico das setas.
-2. Escolha em **Quem responde**, no nome do modelo da barra de digitação ou com `/cerebro gemini|claude|gpt`. O modelo é escolhido sozinho (o de melhor custo-benefício que a conta tiver, como `claude-haiku-5-5`, `gemini-2.5-flash` ou `gpt-5-mini`); para outro, use a lista **Modelo do …** em Configurações → Cérebro, que mostra os modelos da sua conta, ou `/cerebro claude claude-sonnet-5-5`. As configurações mostram de onde vem cada chave (KWallet ou variável de ambiente) e o final dela.
+1. Ponha a chave em **Configurações → Quem responde** (**Adicionar uma chave**) ou com `/chave gemini|claude|gpt <chave>`. Ela é conferida (listar os modelos não custa nada) e guardada no **KWallet**, nunca em arquivo, e não aparece na conversa nem no histórico das setas.
+2. Escolha em **Quem responde**, no nome do modelo da barra de digitação ou com `/cerebro gemini|claude|gpt`. O modelo é escolhido sozinho (o de melhor custo-benefício que a conta tiver, como `claude-haiku-5-5`, `gemini-2.5-flash` ou `gpt-5-mini`); para outro, use a lista **Modelo** do serviço em Configurações → Quem responde, que mostra os modelos da sua conta, ou `/cerebro claude claude-sonnet-5-5`. As configurações mostram de onde vem cada chave (KWallet ou variável de ambiente) e o final dela.
 3. `/cerebro` mostra as opções e `/cerebro local` volta ao modelo local. `/chave claude sair` apaga a chave.
 
 As habilidades funcionam igual. O modelo local fica de **reserva**: no modo offline, ou se o serviço falhar antes de responder (sem internet, conexão caída, resposta vazia, chave recusada, cota ou crédito esgotados), a resposta sai dele, com um aviso. Depois de uma falha, o serviço fica dois minutos de lado e a barra mostra *reserva do Claude*; o botão do aviso, ou `/cerebro claude`, tenta de novo na hora. Com um serviço na nuvem respondendo, o modelo local sai da RAM.
@@ -422,7 +423,9 @@ O projeto foi feito para computadores sem placa de vídeo e com pouca RAM.
 - **Resposta em tempo real:** o texto aparece e a voz começa enquanto o restante ainda é gerado.
 - **Respostas breves:** numa pergunta simples, a resposta para no fim da frase depois de uns 700 caracteres e avisa que tem mais; "continue" traz o resto. Pedidos de explicação, passo a passo, comparação, listas ou código ficam inteiros. Na CPU, cada palavra a menos é tempo a menos.
 - **Sem reescrever o que já está pronto:** o resultado de clima, notícias, mapas, timers e outras ações vai direto para a resposta, sem uma segunda passada pelo modelo.
-- **Memória devolvida:** a voz e a transcrição saem da RAM após 3 minutos parados, e o modelo de IA após 10 minutos ou ao encerrar. Voltam quando você começa a digitar ou falar.
+- **Memória devolvida:** a voz (130 a 300 MB) e a transcrição só entram na RAM quando você começa a digitar ou falar, a tempo da resposta, e saem após 3 minutos parados; o modelo de IA sai após 10 minutos ou ao encerrar.
+- **Ferramentas descritas em poucas palavras:** cada habilidade vai ao modelo sem os parâmetros que quase nunca mudam (como o motor de busca) e sem espaços no JSON. A busca na web, por exemplo, caiu de 1.668 para 1.168 caracteres, e a primeira palavra chega até 2 s antes nos pedidos com ferramenta, com os mesmos acertos na avaliação.
+- **Resultados na medida:** o modelo lê até 3.000 caracteres do que uma habilidade devolve (4.400 de um documento). A memória e a base de estudo mandam só a parte de cada trecho com mais palavras da pergunta.
 
 - **Janela separada:** a interface roda em outro processo e não trava enquanto o modelo trabalha. Escondida por um minuto e meio, ela sai da memória; na bandeja, o Kepler ocupa cerca de 150 MB, e mais 180 MB e um décimo de um núcleo com a palavra de ativação ligada.
 
@@ -436,7 +439,9 @@ O projeto foi feito para computadores sem placa de vídeo e com pouca RAM.
 | `equilibrado` | 3 | 37% | 76 tokens/s | 10,6 tokens/s |
 | `maximo` | 4 | 49% | 97 tokens/s | 11,6 tokens/s |
 
-Se faltar RAM, use um modelo menor com `/modelo` ou reduza `KEPLER_NUM_CTX` para `4096`. No serviço do Ollama, `OLLAMA_FLASH_ATTENTION=1` e `OLLAMA_KV_CACHE_TYPE=q8_0` também reduzem a memória do contexto.
+Se faltar RAM, use um modelo menor com `/modelo` ou reduza `KEPLER_NUM_CTX` para `4096`. No serviço do Ollama, `OLLAMA_FLASH_ATTENTION=1` e `OLLAMA_KV_CACHE_TYPE=q8_0` também reduzem a memória do contexto (uns 140 MB com o padrão), sem mudar o que o Kepler responde.
+
+**Modelos num HD:** se a pasta de modelos do Ollama estiver num disco mecânico, carregar o modelo leva uns 30 s; num SSD, poucos segundos. Isso acontece ao abrir e depois de 10 minutos parado.
 
 ## Configuração
 

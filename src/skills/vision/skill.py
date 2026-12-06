@@ -73,7 +73,7 @@ class VisionSkill(Skill):
                 },
                 "path": {
                     "type": "string",
-                    "description": "Caminho da imagem ou da pasta onde estão as imagens (ex: '~/Downloads', '~/Imagens/foto.png').",
+                    "description": "Imagem ou pasta de imagens, ex.: '~/Imagens/foto.png'.",
                 },
                 "prompt": {
                     "type": "string",

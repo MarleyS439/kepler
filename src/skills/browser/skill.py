@@ -101,11 +101,11 @@ class BrowserSkill(Skill):
                 },
                 "url": {
                     "type": "string",
-                    "description": "URL completa para visitar ou abrir no navegador (quando action for 'visit' ou 'open').",
+                    "description": "URL completa, para 'visit' ou 'open'.",
                 },
                 "index": {
                     "type": "integer",
-                    "description": "Número do link da pesquisa anterior para abrir (ex: 1 para o primeiro resultado, 2 para o segundo).",
+                    "description": "Número do resultado da última pesquisa (1 é o primeiro).",
                 },
                 "engine": {
                     "type": "string",

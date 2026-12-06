@@ -39,8 +39,10 @@ MAX_FACTS = 400
 MAX_TURNS = 20000
 FACT_CHARS = 200
 TURN_ANSWER_CHARS = 1200
-# Quanto a memória acrescenta a uma pergunta (uns 500 tokens)
-CONTEXT_CHARS = 1800
+# Quanto a memória acrescenta a uma pergunta (uns 300 tokens, uns 4 s de leitura numa CPU sem GPU)
+CONTEXT_CHARS = 1000
+# De cada conversa ou trecho lembrado, só a parte mais ligada à pergunta
+EXCERPT_CHARS = 420
 # Habilidades cujo resultado pode trazer texto de terceiros (páginas, telas, área de transferência)
 UNTRUSTED_TOOLS = frozenset({"vision", "eyes", "desktop", "clipboard"})
 
@@ -113,6 +115,32 @@ def strip_notes(text: str) -> str:
 
 def find_notes(text: str) -> List[str]:
     return [" ".join(note.split()) for note in _NOTE_RE.findall(text) if note.strip()]
+
+
+def excerpt(text: str, query: str, size: int) -> str:
+    """
+    A janela de uns 'size' caracteres do texto com mais palavras da pergunta, sem cortar palavras.
+    Um trecho de 180 palavras costuma ter a resposta numa frase só: o resto custaria tempo de leitura ao modelo.
+    """
+    text = " ".join(text.split())
+    if len(text) <= size:
+        return text
+    words = text.split(" ")
+    wanted = terms(query)
+    hits = [1 if any(fold(word).strip(".,;:!?()\"'").startswith(t) for t in wanted) else 0 for word in words]
+    # Quantas palavras cabem, em média, na janela
+    span = max(5, int(len(words) * size / len(text)))
+    counts, current = [], sum(hits[:span])
+    for start in range(0, max(1, len(words) - span + 1)):
+        if start:
+            current += hits[start + span - 1] - hits[start - 1]
+        counts.append(current)
+    # Entre as janelas com mais palavras da pergunta, a do meio: a frase que importa fica no centro, não na borda
+    best = max(counts)
+    ties = [start for start, count in enumerate(counts) if count == best]
+    best_start = ties[len(ties) // 2]
+    piece = " ".join(words[best_start:best_start + span])
+    return ("…" if best_start else "") + piece + ("…" if best_start + span < len(words) else "")
 
 
 def chunks(text: str, words_per_chunk: int = CHUNK_WORDS, overlap: int = CHUNK_OVERLAP) -> List[str]:
@@ -399,7 +427,7 @@ class Recall:
         hits = self.search(query, kinds, limit=6, exclude=exclude)
         lines, used, size = [], [], len(HEADER)
         for hit in hits:
-            line = _describe(hit)
+            line = _describe(hit, query)
             if size + len(line) > max_chars:
                 if used:
                     break
@@ -438,14 +466,14 @@ class Recall:
         return total
 
 
-def _describe(hit: Hit) -> str:
+def _describe(hit: Hit, query: str = "") -> str:
     if hit.kind == FACT:
         return f"- (anotado) {hit.text}"
     if hit.kind == TURN:
         question, _, answer = hit.text.partition("\n")
         day = datetime.fromtimestamp(hit.created).strftime("%d/%m")
-        return f"- (conversa de {day}) O usuário perguntou: {question} → Você respondeu: {answer}"
-    return f"- (trecho de {Path(hit.source).name}) {hit.text}"
+        return f"- (conversa de {day}) O usuário perguntou: {question[:150]} → Você respondeu: {excerpt(answer, query, EXCERPT_CHARS - 150)}"
+    return f"- (trecho de {Path(hit.source).name}) {excerpt(hit.text, query, EXCERPT_CHARS)}"
 
 
 recall = Recall()

@@ -17,6 +17,8 @@ class LazyModel:
         self._lock = threading.Lock()
         self._model: Any = None
         self._timer: Optional[threading.Timer] = None
+        # Uma pré-carga em andamento: várias teclas seguidas não abrem várias threads
+        self._loading = False
 
     @property
     def loaded(self) -> bool:
@@ -37,7 +39,8 @@ class LazyModel:
 
     def preload(self) -> None:
         """Começa a carregar em segundo plano, quando já se sabe que o modelo será usado em seguida."""
-        if not self.loaded:
+        if not self.loaded and not self._loading:
+            self._loading = True
             threading.Thread(target=self._try_get, daemon=True).start()
 
     def _try_get(self) -> None:
@@ -46,6 +49,8 @@ class LazyModel:
         except Exception:
             # O uso de verdade repete a tentativa e mostra o erro
             pass
+        finally:
+            self._loading = False
 
     def release(self) -> None:
         """Libera a memória. Quem estiver usando o modelo neste momento termina normalmente."""

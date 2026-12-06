@@ -127,7 +127,7 @@ class TerminalSkill(Skill):
                 },
                 "service_name": {
                     "type": "string",
-                    "description": "Nome do serviço systemd para consultar com action='service' (ex: 'mariadb', 'docker', 'ollama', 'bluetooth').",
+                    "description": "Serviço systemd, para 'service', ex.: 'docker'.",
                 },
                 "volume_param": {
                     "type": "string",

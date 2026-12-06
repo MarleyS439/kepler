@@ -27,7 +27,7 @@ PROJECT_DIR = Path(__file__).resolve().parents[3]
 
 NO_KEY = (
     "Para perguntar ao Gemini, preciso de uma chave gratuita do Google AI Studio "
-    "(aistudio.google.com/apikey): guarde com /chave gemini <chave> ou em Configurações → Cérebro. "
+    "(aistudio.google.com/apikey): guarde com /chave gemini <chave> ou em Configurações → Quem responde. "
     "Sem chave, posso abrir o Gemini na tela com a pergunta copiada: peça \"abra o Gemini\"."
 )
 
@@ -130,7 +130,7 @@ class GeminiSkill(Skill):
 
     def _get_api_key(self) -> Optional[str]:
         """Recupera a chave da API do Gemini do ambiente, do KWallet, de ~/.voice_assistant/gemini.key ou do .env."""
-        # 1. Variável de ambiente ou KWallet (onde Configurações → Cérebro guarda)
+        # 1. Variável de ambiente ou KWallet (onde Configurações → Quem responde guarda)
         from core import cloud
 
         key = cloud.key("gemini")

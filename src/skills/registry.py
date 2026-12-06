@@ -7,6 +7,7 @@ a execução segura com respeito ao modo Offline.
 """
 
 import copy
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -39,6 +40,19 @@ from skills.ktasks.skill import KTasksSkill
 from skills.eyes.skill import EyesSkill
 from skills.song.skill import SongSkill
 from skills.image.skill import ImageSkill
+
+
+# Partes das descrições de parâmetros que não ajudam o modelo a preencher o valor
+_DESCRIPTION_NOISE = re.compile(
+    r"\s*\((?:opcional|padr[ãa]o)[^)]*\)|\s*Padr[ãa]o:[^.]*\.?|\s*\(?quando (?:a )?(?:a[çc][ãa]o|action) ?(?:for|=)[^).]*\)?|"
+    r"\s*\(usado com [^)]*\)|\s*Suporta ~\.",
+    re.IGNORECASE,
+)
+
+
+def _brief_description(text: str) -> str:
+    """Descrição de parâmetro sem 'padrão', 'opcional' e afins."""
+    return " ".join(_DESCRIPTION_NOISE.sub("", text).split()).strip()
 
 
 class SkillRegistry:
@@ -183,7 +197,16 @@ class SkillRegistry:
 
         brief = config.TOOL_BRIEFS.get(skill.name)
         parameters = copy.deepcopy(skill.parameters)
-        action = parameters.get("properties", {}).get("action")
+        properties = parameters.get("properties", {})
+        # Opcionais que quase nunca mudam: a skill usa o padrão, e o modelo lê menos a cada pedido
+        required = set(parameters.get("required", []))
+        for name in config.TOOL_HIDDEN_PARAMS.get(skill.name, ()):
+            if name not in required:
+                properties.pop(name, None)
+        for value in properties.values():
+            if "description" in value:
+                value["description"] = _brief_description(value["description"])
+        action = properties.get("action")
         if brief and action and action.get("enum"):
             action.pop("description", None)
             action["enum"] = policy.allowed_actions(skill.name, action["enum"]) or action["enum"]

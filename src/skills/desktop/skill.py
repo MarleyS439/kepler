@@ -73,15 +73,15 @@ class DesktopSkill(Skill):
                 },
                 "monitor": {
                     "type": "string",
-                    "description": "Monitor a ser capturado: '1' (monitor primário/laptop), '2' (segundo monitor/HDMI), 'all' (todos os monitores juntos) ou 'current' (onde o cursor/janela ativa está). O padrão é 'current' ou 'all'.",
+                    "description": "'1' (principal), '2' (segundo), 'all' (todos) ou 'current' (o da janela ativa).",
                 },
                 "prompt": {
                     "type": "string",
-                    "description": "Pergunta ou instrução sobre o que analisar na tela capturada (usado com 'screenshot').",
+                    "description": "O que analisar na captura.",
                 },
                 "analyze": {
                     "type": "boolean",
-                    "description": "Se verdadeiro, analisa imediatamente o print tirado usando OCR ou visão computacional.",
+                    "description": "Analisa a captura logo em seguida.",
                 },
             },
             "required": ["action"],

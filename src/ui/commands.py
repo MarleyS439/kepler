@@ -101,7 +101,7 @@ def _brain(arg: str) -> None:
         notice("Use /cerebro local, gemini, claude ou gpt (e, se quiser, o modelo).", "warn", "·")
         return
     if not cloud.key(info.name):
-        notice(f"Falta a chave do {info.label}: /chave {info.name} <chave>, ou em Configurações → Cérebro. Crie em {info.keys_url}.", "warn", "·")
+        notice(f"Falta a chave do {info.label}: /chave {info.name} <chave>, ou em Configurações → Quem responde. Crie em {info.keys_url}.", "warn", "·")
         return
     config.set_brain(info.name, words[1] if len(words) > 1 else "")
     # Escolher de novo é pedir para tentar já, sem esperar a pausa depois de uma falha

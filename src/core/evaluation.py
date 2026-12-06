@@ -12,6 +12,7 @@ import json
 import re
 import statistics
 import subprocess
+import tempfile
 import time
 import unicodedata
 from dataclasses import asdict, dataclass, field
@@ -158,6 +159,7 @@ def run_case(case: Case) -> Result:
     from core.agent import Agent
     from memory.fast_cache import fast_cache
     from memory.memory import reset_history
+    from memory.recall import Recall
     from skills.registry import registry
 
     reset_history()
@@ -165,8 +167,13 @@ def run_case(case: Case) -> Result:
     calls: List[str] = []
     started = time.monotonic()
     # Mede só o modelo local: nada vai para o Gemini
-    with patch.object(registry, "execute", _fake_execute(calls)), patch.object(config, "GEMINI_MODE", "off"):
-        reply = Agent().run(case.pergunta)
+    # Uma memória vazia: o que a pessoa já conversou não pode mudar o resultado
+    with tempfile.TemporaryDirectory() as folder, patch.object(registry, "execute", _fake_execute(calls)), \
+            patch.object(config, "GEMINI_MODE", "off"), patch("core.agent.recall", Recall(Path(folder) / "memoria.db")) as empty:
+        try:
+            reply = Agent().run(case.pergunta)
+        finally:
+            empty.close()
     problems = check(case, reply.text, calls)
     if reply.error:
         problems.insert(0, f"erro: {reply.text}")

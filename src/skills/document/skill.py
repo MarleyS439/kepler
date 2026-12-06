@@ -70,7 +70,7 @@ class DocumentSkill(Skill):
                 },
                 "path": {
                     "type": "string",
-                    "description": "Pasta e nome do arquivo. O nome pode ser aproximado e sem extensão. Ex: '~/Downloads/termo de aceite'.",
+                    "description": "Pasta e nome do arquivo, aproximado e sem extensão, ex.: '~/Downloads/termo de aceite'.",
                 },
                 "page": {
                     "type": "integer",
@@ -94,10 +94,7 @@ class DocumentSkill(Skill):
                 },
                 "row_data": {
                     "type": "string",
-                    "description": (
-                        "Dados de uma nova linha a adicionar na planilha, separados por vírgula "
-                        "ou como JSON array. Ex: '2026-11-15, Supermercado, 150.00' ou '[\"A\", \"B\", 12]'"
-                    ),
+                    "description": "Nova linha da planilha, separada por vírgulas, ex.: '2026-11-15, Mercado, 150.00'.",
                 },
                 "max_rows": {
                     "type": "integer",

@@ -97,12 +97,13 @@ def configure(args: argparse.Namespace) -> None:
 
 
 def warm_audio() -> None:
-    """Carrega em segundo plano a voz e o detector da palavra de ativação. O Whisper só carrega quando alguém fala."""
+    """
+    Carrega em segundo plano o detector da palavra de ativação. A voz (uns 130 a 300 MB) e o Whisper só carregam quando
+    alguém começa a digitar ou a falar (core/llm.py, wake), a tempo da resposta.
+    """
 
     def _run() -> None:
         try:
-            if config.SPEAK_ENABLED:
-                config.piper.get()
             if config.WAKEWORD_ENABLED:
                 from actions.wakeword import wakeword_detector
 

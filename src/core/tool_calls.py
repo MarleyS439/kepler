@@ -49,7 +49,8 @@ Se o próximo pedido depende de uma dessas funções, responda SOMENTE com o <to
 
 def render_tools(tools: List[Dict[str, Any]]) -> str:
     """Descreve as ferramentas disponíveis para o modelo."""
-    return _INSTRUCTIONS.format(tools="\n".join(json.dumps(tool, ensure_ascii=False) for tool in tools))
+    # Sem os espaços depois de ',' e ':', o mesmo JSON custa menos tokens
+    return _INSTRUCTIONS.format(tools="\n".join(json.dumps(tool, ensure_ascii=False, separators=(",", ":")) for tool in tools))
 
 
 def render_call(name: str, args: Dict[str, Any]) -> str:

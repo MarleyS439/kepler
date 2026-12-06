@@ -263,8 +263,13 @@ def warmup() -> None:
 
 
 def wake() -> None:
-    """Recarrega o modelo em segundo plano se ele já saiu da RAM por falta de uso."""
+    """
+    A pessoa abriu a janela, começou a digitar ou a falar: recarrega em segundo plano o modelo, se ele já saiu da RAM
+    por falta de uso, e a voz, que leva cerca de 1 s e fica pronta antes da primeira frase da resposta.
+    """
     global _last_used
+    if config.SPEAK_ENABLED:
+        config.piper.preload()
     if time.monotonic() - _last_used > KEEP_ALIVE:
         _last_used = time.monotonic()
         warmup_async()
