@@ -40,8 +40,10 @@ As dependências delas usam licenças permissivas (MIT, BSD, Apache-2.0, PSF) ou
 | Moondream, descrição de imagens, opcional | Apache-2.0 | Sim |
 | Voz `pt_BR-cadu-medium` | Gravações em CC0. [O Piper não licencia as vozes](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md) | Confira a versão: cópias antigas partiram de uma voz com restrições |
 | Modelos de áudio que acompanham o openWakeWord | CC BY-NC-SA 4.0 | **Não** |
-| `kepler.onnx`, palavra de ativação, incluído neste repositório | A do projeto | Treinado com vozes `pt_BR` do Piper (cadu, faber e jeff) e com o openWakeWord |
-| `jarvis.onnx`, palavra de ativação alternativa, incluído neste repositório | A do projeto | Treinado com vozes do Piper, uma delas com licença própria (`en_US-lessac`), e com o openWakeWord |
+| `kepler.onnx`, palavra de ativação, incluído neste repositório | CC BY-NC-SA 4.0 | **Não**. Treinado com vozes `pt_BR` do Piper (cadu, faber e jeff) e com o openWakeWord |
+| `jarvis.onnx`, palavra de ativação alternativa, incluído neste repositório | CC BY-NC-SA 4.0 | **Não**. Treinado com vozes do Piper, uma delas com licença própria (`en_US-lessac`), e com o openWakeWord |
+
+Os modelos `kepler.onnx` e `jarvis.onnx` foram treinados com os dados e os modelos de áudio do openWakeWord, que estão sob CC BY-NC-SA 4.0. Por isso, esses dois arquivos são distribuídos sob a mesma licença, e não sob a do projeto: você pode copiá-los e adaptá-los para fins não comerciais, dando o crédito e mantendo a mesma licença (<https://creativecommons.org/licenses/by-nc-sa/4.0/deed.pt_BR>). O nome "Jarvis" é usado só como palavra de ativação, sem vínculo com os donos da marca.
 
 Outros modelos que você baixar no Ollama têm as próprias licenças.
 
