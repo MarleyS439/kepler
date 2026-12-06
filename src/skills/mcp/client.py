@@ -215,7 +215,9 @@ class Http(Connection):
         message = {"jsonrpc": "2.0", "id": ident, "method": method, **({"params": params} if params is not None else {})}
         with self._post(message, timeout) as response:
             if "text/event-stream" in response.headers.get("content-type", ""):
-                for line in response.iter_lines(decode_unicode=True):
+                # SSE é sempre UTF-8; sem charset no cabeçalho, o requests decodificaria como ISO-8859-1
+                for raw in response.iter_lines():
+                    line = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
                     if line and line.startswith("data:"):
                         try:
                             data = json.loads(line[5:].strip())

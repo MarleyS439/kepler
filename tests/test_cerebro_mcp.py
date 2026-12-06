@@ -19,7 +19,7 @@ from skills.mcp import client, skill as mcp  # noqa: E402
 
 def _sse(*events, ok=True, status=200):
     response = MagicMock(ok=ok, status_code=status)
-    response.iter_lines.return_value = [f"data: {json.dumps(event)}" for event in events] + ["data: [DONE]"]
+    response.iter_lines.return_value = [f"data: {json.dumps(event)}".encode() for event in events] + [b"data: [DONE]"]
     response.__enter__ = lambda self: self
     response.__exit__ = lambda self, *args: None
     return response
@@ -85,6 +85,22 @@ class StreamTest(unittest.TestCase):
         self.assertTrue(last.truncated)
         self.assertNotIn("temperature", call.kwargs["json"])
         self.assertEqual(call.kwargs["json"]["reasoning_effort"], "low")
+
+    def test_accents_survive_a_stream_without_charset(self):
+        """O Gemini manda text/event-stream sem charset; o requests supõe ISO-8859-1 e o "é" virava "Ã©"."""
+        import io
+
+        import requests
+
+        response = requests.Response()
+        response.status_code = 200
+        response.headers["Content-Type"] = "text/event-stream"
+        body = 'data: {"candidates": [{"content": {"parts": [{"text": "A RAM é volátil; o SSD não."}]}, "finishReason": "STOP"}]}\n\n'
+        response.raw = io.BytesIO(body.encode("utf-8"))
+        response.encoding = requests.utils.get_encoding_from_headers(response.headers)  # como o adaptador HTTP faz
+        self.assertEqual(response.encoding, "ISO-8859-1")
+        text, _, _ = self.run_stream("gemini", response)
+        self.assertEqual(text, "A RAM é volátil; o SSD não.")
 
     def test_errors_are_friendly(self):
         bad = MagicMock(ok=False, status_code=401, reason="Unauthorized")
@@ -282,7 +298,7 @@ class McpTest(unittest.TestCase):
         init = MagicMock(status_code=200, headers={"Mcp-Session-Id": "s1", "content-type": "application/json"})
         init.json.return_value = {"jsonrpc": "2.0", "id": 1, "result": {"serverInfo": {"name": "remoto"}}}
         listed = MagicMock(status_code=200, headers={"content-type": "text/event-stream"})
-        listed.iter_lines.return_value = ["event: message", 'data: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"busca"}]}}']
+        listed.iter_lines.return_value = [b"event: message", b'data: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"busca"}]}}']
         for response in (init, listed):
             response.__enter__ = lambda self: self
             response.__exit__ = lambda self, *args: None

@@ -322,7 +322,10 @@ def _events(response: requests.Response) -> Iterator[Dict[str, Any]]:
         CloudError: A conexão caiu ou demorou demais no meio da resposta.
     """
     try:
-        for line in response.iter_lines(decode_unicode=True):
+        # Bytes decodificados aqui: SSE é sempre UTF-8, e sem charset no cabeçalho o requests supõe ISO-8859-1 para
+        # text/event-stream (o "é" virava "Ã©"). Cada linha termina num \n, que nunca corta um caractere UTF-8 ao meio
+        for raw in response.iter_lines():
+            line = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
             if not line or not line.startswith("data:"):
                 continue
             data = line[5:].strip()
