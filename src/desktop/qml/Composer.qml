@@ -29,6 +29,9 @@ QQC2.Pane {
 
     readonly property real maximumInputHeight: Math.max(Kirigami.Units.gridUnit * 6, (Window.window?.height ?? 0) * 0.4)
     property int request: 0
+    // Último texto visto: o campo do estilo do Plasma avisa "texto mudou" sem mudança (o corretor ortográfico
+    // reprocessa o campo), e cada aviso pedia as sugestões de novo, levando a seleção da lista de volta ao primeiro item
+    property string seenText: ""
     property var sentMessages: []
     property int recalled: -1
     // Mensagem da fila em edição; -1 quando nenhuma
@@ -340,6 +343,9 @@ QQC2.Pane {
                         forceActiveFocus();
                     }
                     onTextChanged: {
+                        if (text === composer.seenText)
+                            return;
+                        composer.seenText = text;
                         if (!backend.draft && text)
                             backend.wakeModel();
                         backend.draft = text;
