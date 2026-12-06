@@ -16,6 +16,11 @@ from typing import Any, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
+# Conexões resilientes a redes com IPv6 quebrado (ver core/net_resilience).
+# Antes de qualquer skill usar requests, para já valer na primeira chamada.
+from core import net_resilience  # noqa: E402
+net_resilience.install()
+
 from config import config  # noqa: E402
 
 # O que cabe no contexto do modelo é bem menos; o excesso só serviria para a busca do trecho relevante
