@@ -1,4 +1,5 @@
 // Uma linha da conversa.
+import QtCore
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
@@ -63,7 +64,8 @@ Item {
 
         x: Math.round((message.width - message.columnWidth) / 2)
         width: message.columnWidth
-        sourceComponent: ({ user: userRow, header: headerRow, text: textRow, code: codeRow, tool: toolRow, block: blockRow, footer: footerRow, day: dayRow })[message.kind] ?? noticeRow
+        sourceComponent: ({ user: userRow, header: headerRow, text: textRow, code: codeRow, tool: toolRow, block: blockRow, footer: footerRow, day: dayRow,
+                            reasoning: reasoningRow })[message.kind] ?? noticeRow
     }
 
     // Uma ferramenta usada: o ícone e o nome da habilidade, o que ela fez e, num selo, se deu certo
@@ -503,6 +505,39 @@ Item {
                     }
                 }
             }
+            // A captura de tela que a habilidade fez: mostra onde ela olhou; clicar abre a imagem
+            Repeater {
+                model: tools.list.filter(item => (item.image ?? "").length > 0)
+
+                QQC2.AbstractButton {
+                    required property var modelData
+
+                    Layout.maximumWidth: Math.min(tools.width, Kirigami.Units.gridUnit * 18)
+                    implicitWidth: shot.paintedWidth + 2
+                    implicitHeight: shot.paintedHeight + 2
+                    Accessible.name: "Abrir a captura de tela"
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: "O que eu capturei. Clique para abrir"
+                    onClicked: backend.openLink("file://" + modelData.image)
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+                    contentItem: Image {
+                        id: shot
+
+                        source: "file://" + modelData.image
+                        sourceSize.width: Kirigami.Units.gridUnit * 18
+                        width: Math.min(tools.width, Kirigami.Units.gridUnit * 18)
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                    }
+                    background: Rectangle {
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.2)
+                        radius: Kirigami.Units.cornerRadius
+                    }
+                }
+            }
             Repeater {
                 model: tools.expanded && tools.list.length > 1 ? tools.list : []
 
@@ -515,6 +550,115 @@ Item {
                     detail: modelData.detail
                     tone: modelData.tone
                     iconName: modelData.icon
+                }
+            }
+        }
+    }
+
+    // Se o raciocínio fica aberto depois de terminar: a última escolha da pessoa vale para os próximos
+    Settings {
+        id: reasoningSettings
+
+        category: "reasoning"
+        property bool open: false
+    }
+
+    Component {
+        id: reasoningRow
+
+        // O raciocínio do modelo: aberto enquanto ele pensa, recolhido ao terminar (ou como a pessoa deixou).
+        // A altura é limitada e o texto rola, para um raciocínio longo não empurrar a conversa
+        ColumnLayout {
+            id: thought
+
+            readonly property bool live: message.tone === "live"
+            // -1: automático; 0: a pessoa fechou; 1: a pessoa abriu
+            property int choice: -1
+            readonly property bool expanded: choice < 0 ? live || reasoningSettings.open : choice === 1
+
+            spacing: Kirigami.Units.smallSpacing / 2
+
+            QQC2.ItemDelegate {
+                id: toggle
+
+                Layout.maximumWidth: thought.width
+                padding: Kirigami.Units.smallSpacing
+                leftPadding: Kirigami.Units.largeSpacing
+                rightPadding: Kirigami.Units.largeSpacing
+                Accessible.name: `${label.text}. ${thought.expanded ? "Recolher" : "Mostrar"}`
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: thought.expanded ? "Recolher o raciocínio" : "Mostrar o raciocínio"
+                onClicked: {
+                    thought.choice = thought.expanded ? 0 : 1;
+                    reasoningSettings.open = thought.choice === 1;
+                }
+
+                background: Rectangle {
+                    radius: Kirigami.Units.cornerRadius
+                    color: Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, toggle.hovered ? 0.12 : 0.06)
+                }
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Kirigami.Icon {
+                        implicitWidth: Kirigami.Units.iconSizes.small
+                        implicitHeight: implicitWidth
+                        source: "view-process-all"
+                        fallback: "dialog-information"
+
+                        SequentialAnimation on opacity {
+                            running: thought.live
+                            loops: Animation.Infinite
+                            onRunningChanged: if (!running) parent.opacity = 1
+                            NumberAnimation { from: 1; to: 0.3; duration: 600 }
+                            NumberAnimation { from: 0.3; to: 1; duration: 600 }
+                        }
+                    }
+                    QQC2.Label {
+                        id: label
+
+                        Layout.fillWidth: true
+                        text: thought.live ? "Raciocinando…" : message.detail ? `Raciocinou por ${message.detail} s` : "Raciocínio"
+                        textFormat: Text.PlainText
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.disabledTextColor
+                    }
+                    Kirigami.Icon {
+                        implicitWidth: Kirigami.Units.iconSizes.small
+                        implicitHeight: implicitWidth
+                        source: thought.expanded ? "go-up" : "go-down"
+                    }
+                }
+            }
+            QQC2.ScrollView {
+                id: scroller
+
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(reasoningText.implicitHeight, Kirigami.Units.gridUnit * 12)
+                visible: thought.expanded
+                QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+
+                QQC2.TextArea {
+                    id: reasoningText
+
+                    readOnly: true
+                    selectByMouse: true
+                    text: message.body
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.disabledTextColor
+                    leftPadding: Kirigami.Units.largeSpacing
+                    background: Rectangle {
+                        color: "transparent"
+                        Rectangle {
+                            anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                            width: 2
+                            color: Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.25)
+                        }
+                    }
+                    // Enquanto pensa, acompanha o fim do texto
+                    onTextChanged: if (thought.live) Qt.callLater(() => scroller.QQC2.ScrollBar.vertical.position = 1 - scroller.QQC2.ScrollBar.vertical.size)
                 }
             }
         }

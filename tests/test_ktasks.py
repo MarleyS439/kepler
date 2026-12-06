@@ -160,7 +160,10 @@ class SkillTest(unittest.TestCase):
         self.db.task("Pagar luz", f"{(today - timedelta(days=2)).isoformat()}T00:00:00", priority=1)
         self.db.task("Algum dia")
         answer = self.skill.execute(action="day")
-        self.assertIn("Rotina (0 de 1 feitos)", answer)
+        self.assertIn("no KTasks: 1 bloco de rotina e 2 tarefas (1 atrasada).", answer)
+        # Depende da hora do teste: o bloco ainda vem, está acontecendo ou já passou
+        self.assertRegex(answer, r"\n(Próximo: Estágio, às 09:00 \(daqui a .+\)|Agora: Estágio, até 15:45|Não há mais nada com horário hoje)\.\n")
+        self.assertIn("Rotina · 0 de 1 feitos", answer)
         self.assertIn("09:00–15:45 Estágio", answer)
         self.assertIn("• Entregar relatório", answer)
         self.assertIn("Pagar luz · atrasada", answer)

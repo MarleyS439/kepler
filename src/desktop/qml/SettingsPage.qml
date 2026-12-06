@@ -53,9 +53,10 @@ FormCard.FormCardPage {
         }
         FormCard.FormDelegateSeparator {}
         FormCard.FormButtonDelegate {
-            text: "Assistente"
+            text: "Você e o assistente"
             icon.name: "user-identity"
-            description: page.summary([`Nome: ${page.current.name ?? "Kepler"}`, "pasta dos seus dados"])
+            description: page.summary([page.details.profile?.name ? `Você: ${page.details.profile.name}` : "Seu nome e e-mail",
+                                       `assistente: ${page.current.name ?? "Kepler"}`])
             onClicked: page.open("Assistant")
         }
     }

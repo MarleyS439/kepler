@@ -16,6 +16,11 @@ Kirigami.ScrollablePage {
         search.selectAll();
     }
 
+    // Põe um texto na caixa de digitar, para a pessoa completar (vem da página de exemplos)
+    function suggest(text: string): void {
+        composer.suggest(text);
+    }
+
     function closeSearch(): void {
         searching = false;
         search.text = "";
@@ -59,6 +64,12 @@ Kirigami.ScrollablePage {
             displayHint: Kirigami.DisplayHint.IconOnly
             tooltip: backend.eyes.on ? "Olhos ligados: a câmera está reconhecendo objetos. Clique para desligar" : "Olhos desligados. Clique para a câmera reconhecer objetos"
             onTriggered: backend.setEyes(checked)
+        },
+        Kirigami.Action {
+            text: "O que posso pedir"
+            icon.name: "help-hint"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            onTriggered: applicationWindow().pageStack.push(Qt.resolvedUrl("ExamplesPage.qml"))
         },
         Kirigami.Action {
             text: "Atalhos"
@@ -321,22 +332,32 @@ Kirigami.ScrollablePage {
         ColumnLayout {
             id: welcome
 
-            // Com o KTasks ligado, as sugestões falam do dia; o texto que termina em espaço é completado pela pessoa
             readonly property bool planner: backend.today.routine_total !== undefined
-            readonly property var suggestions: [
-                planner ? { text: "como está meu dia?", icon: "view-calendar-day" } : { text: "o que tenho na agenda hoje?", icon: "view-calendar-day" },
-                planner ? { text: "crie a tarefa ", icon: "view-task-add" } : { text: "como está o computador?", icon: "utilities-system-monitor" },
-                { text: "coloque um timer de 25 minutos para ", icon: "chronometer" },
-                { text: "pesquise sobre ", icon: "internet-web-browser" },
-                { text: "o que tem na minha tela?", icon: "video-display" },
-                { text: "resuma o arquivo ", icon: "x-office-document" }
-            ]
+            readonly property var weather: backend.today.weather ?? ({})
+            readonly property var examples: backend.today.examples ?? []
+            // Ideias sorteadas entre os exemplos que funcionam agora; "Outras ideias" sorteia de novo
+            property var ideas: []
+
+            function shuffle(): void {
+                // Curtas, para caber no botão sem cortar
+                const pool = examples.filter(item => item.ready && item.complete && item.text.length <= 40);
+                for (let i = pool.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [pool[i], pool[j]] = [pool[j], pool[i]];
+                }
+                // Um de cada assunto antes de repetir, para variar
+                const seen = new Set(), first = [], rest = [];
+                for (const item of pool)
+                    (seen.has(item.group) ? rest : (seen.add(item.group), first)).push(item);
+                ideas = first.concat(rest).slice(0, 6);
+            }
 
             anchors.centerIn: parent
-            width: Math.min(parent.width - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 30)
+            width: Math.min(parent.width - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 32)
             visible: backend.conversation.count === 0
             spacing: Kirigami.Units.largeSpacing
             onVisibleChanged: if (visible) backend.loadToday()
+            onExamplesChanged: shuffle()
             Component.onCompleted: backend.loadToday()
 
             Connections {
@@ -351,16 +372,39 @@ Kirigami.ScrollablePage {
             Image {
                 Layout.alignment: Qt.AlignHCenter
                 source: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
-                sourceSize: Qt.size(Kirigami.Units.gridUnit * 5, Kirigami.Units.gridUnit * 5)
+                sourceSize: Qt.size(Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 4)
             }
             Kirigami.Heading {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 text: {
                     const hour = new Date().getHours();
-                    return `${hour < 5 ? "Boa noite" : hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite"}! Como posso ajudar?`;
+                    const hello = hour < 5 ? "Boa noite" : hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
+                    const name = backend.today.user ?? "";
+                    return name ? `${hello}, ${name}!` : `${hello}!`;
                 }
                 wrapMode: Text.Wrap
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: "Pergunte, peça ou fale. Eu uso as habilidades do computador por você."
+                wrapMode: Text.Wrap
+                color: Kirigami.Theme.disabledTextColor
+            }
+
+            // O tempo agora no local salvo; sem local, um convite para consultar
+            HomeCard {
+                Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.smallSpacing
+                visible: !backend.state.offline
+                iconName: welcome.weather.icon ?? "weather-few-clouds"
+                title: welcome.weather.temp !== undefined ? `${welcome.weather.temp}° em ${welcome.weather.city} · ${welcome.weather.condition}` : "Que tal ver o clima agora?"
+                subtitle: welcome.weather.temp !== undefined
+                    ? `Hoje: mínima de ${welcome.weather.min}°, máxima de ${welcome.weather.max}°` + (welcome.weather.rain >= 30 ? ` · ${welcome.weather.rain}% de chance de chuva` : "")
+                    : "Eu descubro onde você está e trago a previsão dos próximos dias"
+                hint: "Ver a previsão completa"
+                onClicked: backend.send("como está o tempo agora?")
             }
 
             // Hoje no KTasks: rotina, próximo bloco e tarefas. Clicar pede o resumo completo
@@ -416,7 +460,7 @@ Kirigami.ScrollablePage {
                             Layout.fillWidth: true
                             readonly property var day: backend.today
                             text: {
-                                const parts = [`${day.tasks_today || "nenhuma"} ${day.tasks_today === 1 ? "tarefa" : "tarefas"} para hoje`];
+                                const parts = [day.tasks_today > 1 ? `${day.tasks_today} tarefas para hoje` : day.tasks_today === 1 ? "1 tarefa para hoje" : "nenhuma tarefa para hoje"];
                                 if (day.overdue > 0)
                                     parts.push(`${day.overdue} ${day.overdue === 1 ? "atrasada" : "atrasadas"}`);
                                 return parts.join(" · ");
@@ -435,9 +479,25 @@ Kirigami.ScrollablePage {
                 }
             }
 
-            GridLayout {
+            RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
+
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 5
+                    text: "Que tal…"
+                    color: Kirigami.Theme.disabledTextColor
+                }
+                QQC2.ToolButton {
+                    icon.name: "view-refresh"
+                    text: "Outras ideias"
+                    font: Kirigami.Theme.smallFont
+                    onClicked: welcome.shuffle()
+                }
+            }
+            GridLayout {
+                Layout.fillWidth: true
                 // Colunas iguais mantêm o conjunto centralizado; em janela estreita, uma só
                 columns: parent.width > Kirigami.Units.gridUnit * 24 ? 2 : 1
                 uniformCellWidths: true
@@ -445,17 +505,26 @@ Kirigami.ScrollablePage {
                 rowSpacing: Kirigami.Units.smallSpacing
 
                 Repeater {
-                    model: welcome.suggestions
+                    model: welcome.ideas
 
                     QQC2.Button {
                         required property var modelData
 
                         Layout.fillWidth: true
                         icon.name: modelData.icon
-                        text: modelData.text.trim() + (modelData.text.endsWith(" ") ? "…" : "")
-                        onClicked: modelData.text.endsWith(" ") ? composer.suggest(modelData.text) : backend.send(modelData.text)
+                        text: modelData.text.charAt(0).toUpperCase() + modelData.text.slice(1)
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: `Enviar “${modelData.text}”`
+                        onClicked: backend.send(modelData.text)
                     }
                 }
+            }
+            QQC2.Button {
+                Layout.alignment: Qt.AlignHCenter
+                flat: true
+                icon.name: "help-hint"
+                text: "Ver tudo o que posso fazer"
+                onClicked: applicationWindow().pageStack.push(Qt.resolvedUrl("ExamplesPage.qml"))
             }
         }
     }

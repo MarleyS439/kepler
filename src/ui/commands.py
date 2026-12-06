@@ -291,12 +291,17 @@ def _ktasks(arg: str) -> None:
 def _thinking(arg: str) -> None:
     """Liga ou desliga o raciocínio antes da resposta; sem argumento, diz como está."""
     word = normalize_input(arg)
+    if word in ("mostrar", "exibir", "ver", "ocultar", "esconder"):
+        config.set_show_reasoning(word in ("mostrar", "exibir", "ver"))
+        notice("O raciocínio aparece em cinza antes da resposta." if config.SHOW_REASONING
+               else "O raciocínio fica oculto: só aparece quanto tempo o modelo pensou.")
+        return
     if word.startswith(("desativ", "deslig")) or word in ("off", "nao", "0"):
         config.set_thinking(False)
     elif word.startswith(("ativ", "lig")) or word in ("on", "sim", "1"):
         config.set_thinking(True)
     elif word:
-        notice("Use /pensar on ou /pensar off.", "warn", "·")
+        notice("Use /pensar on, /pensar off, /pensar mostrar ou /pensar ocultar.", "warn", "·")
         return
     supported = llm.supports_thinking()
     if not config.THINKING:
@@ -743,6 +748,63 @@ def _preferences(arg: str) -> None:
     refresh_system_prompt()
 
 
+def _me(arg: str) -> None:
+    """Nome e e-mail do usuário: lidos do sistema, com a opção de escrever outros (memory/profile.py)."""
+    from memory import profile
+
+    action, _, rest = arg.strip().partition(" ")
+    folded = normalize_input(action)
+    if folded == "nome" and rest.strip():
+        error = profile.save(name=rest)
+    elif folded in ("email", "e-mail") and rest.strip():
+        error = profile.save(email=rest)
+    elif folded in ("sistema", "desktop", "padrao"):
+        error = profile.save(name="", email="")
+    elif arg.strip():
+        notice("Use /eu nome <seu nome>, /eu email <seu e-mail> ou /eu sistema (volta ao das Configurações do Sistema).", "dim2", "·")
+        return
+    else:
+        current = profile.load()
+        table = Table.grid(padding=(0, 2))
+        table.add_column(style="dim2", justify="right")
+        table.add_column()
+        table.add_row("Nome", (current.get("name") or "não sei") + ("  (escrito no Kepler)" if current.get("name_custom") else ""))
+        table.add_row("E-mail", (current.get("email") or "não sei") + ("  (escrito no Kepler)" if current.get("email_custom") else ""))
+        table.add_row("Vem de", current.get("source", ""))
+        console.print()
+        console.print(table)
+        console.print(Text("  /eu nome <nome> ou /eu email <e-mail> escreve outro; /eu sistema volta ao do sistema. "
+                           "O e-mail só vai para o modelo local, nunca para a nuvem.", "dim2"))
+        return
+    if error:
+        notice(error, "error", "✗")
+        return
+    from memory.memory import refresh_system_prompt
+
+    refresh_system_prompt()
+    current = profile.load()
+    notice(f"Agora sei: {current.get('name') or 'sem nome'}" + (f", {current['email']}" if current.get("email") else "") + ".")
+
+
+def _examples(arg: str) -> None:
+    """Tudo o que dá para pedir, por assunto (ui/examples.py)."""
+    from ui.examples import EXAMPLES
+
+    wanted = normalize_input(arg)
+    groups: Dict[str, List[str]] = {}
+    for example in EXAMPLES:
+        if not wanted or wanted in normalize_input(example.group) or wanted in normalize_input(example.text):
+            groups.setdefault(example.group, []).append(example.text.strip() + ("…" if not example.complete else ""))
+    if not groups:
+        notice("Nenhum exemplo com essa palavra. /exemplos sem nada mostra todos.", "dim2", "·")
+        return
+    for group, items in groups.items():
+        console.print(Text(f"\n  {group}", "heading"))
+        for item in items:
+            console.print(Text(f"    • {item}"))
+    console.print(Text("\n  Escreva do seu jeito: não precisa ser igual. /exemplos <assunto> filtra, como /exemplos lugares.", "dim2"))
+
+
 def _memory(arg: str) -> None:
     """Mostra e apaga o que a memória pesquisável aprendeu (memory/recall.py)."""
     from memory.recall import DOC, FACT, STUDY, TURN, recall
@@ -995,7 +1057,9 @@ COMMANDS: Tuple[Command, ...] = (
             lambda: (("on", "ligar a integração"), ("off", "desligar a integração")),
             pattern=r"((?:ativ|lig|desativ|deslig)\w*) (?:a )?(?:integra[cç][aã]o (?:com |do )?(?:o )?)?k ?tasks"),
     Command(("/pensar", "/raciocinio", "/raciocínio", "/thinking"), "raciocinar antes de responder, nos modelos que têm esse modo",
-            _thinking, "Aparência e modelo", "[on|off]", lambda: (("on", "pensar antes de responder"), ("off", "responder direto")),
+            _thinking, "Aparência e modelo", "[on|off|mostrar|ocultar]",
+            lambda: (("on", "pensar antes de responder"), ("off", "responder direto"), ("mostrar", "ver o raciocínio no terminal"),
+                     ("ocultar", "esconder o raciocínio no terminal")),
             pattern=r"((?:ativ|lig|desativ|deslig)\w*) (?:o )?(?:modo de |modo )?(?:racioc[ií]nio|pensar|pensamento|thinking)"),
     Command(("/desempenho", "/cpu"), "quanto da CPU o modelo pode usar", _performance, "Aparência e modelo", "[perfil]",
             lambda: [(name, text) for name, (_, text) in config.CPU_PROFILES.items()]),
@@ -1011,6 +1075,11 @@ COMMANDS: Tuple[Command, ...] = (
             "[buscar termo|abrir N|apagar N|on|off]",
             lambda: (("buscar", "procurar nas conversas"), ("abrir", "continuar uma conversa"), ("apagar", "apagar uma conversa"),
                      ("on", "guardar as conversas"), ("off", "não guardar mais")), phrases=("minhas conversas", "historico de conversas")),
+    Command(("/eu",), "seu nome e e-mail (lidos do sistema)", _me, "Conversa", "[nome <nome>|email <e-mail>|sistema]",
+            lambda: (("nome ", "escrever outro nome"), ("email ", "escrever outro e-mail"), ("sistema", "usar o do sistema")),
+            phrases=("qual e o meu nome", "quem sou eu", "meu nome e meu email")),
+    Command(("/exemplos",), "o que você pode me pedir, por assunto", _examples, "Informações", "[assunto]",
+            phrases=("o que voce pode fazer", "o que voce sabe fazer", "o que posso pedir", "me de exemplos", "quais sao suas habilidades")),
     Command(("/preferencias", "/preferências", "/lembrar"), "o que devo lembrar sobre você em todas as conversas", _preferences, "Conversa",
             "[texto|apagar N|limpar]",
             lambda: (("apagar ", "esquecer uma preferência"), ("limpar", "esquecer todas")),

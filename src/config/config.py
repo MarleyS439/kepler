@@ -139,6 +139,8 @@ RICH_REPLIES: bool = False
 # Raciocínio antes de responder ("thinking"), nos modelos que têm esse modo. Desligado por padrão: na CPU,
 # pensar costuma custar de dezenas de segundos a minutos por resposta.
 THINKING: bool = settings.load().get("thinking") is True
+# No terminal, o raciocínio aparece em cinza antes da resposta (/pensar mostrar | ocultar); a janela tem o próprio botão
+SHOW_REASONING: bool = settings.load().get("show_reasoning") is not False
 # Integração com o KTasks (tarefas, rotina e agenda). Desligada até o usuário ligar com /ktasks on.
 KTASKS: bool = settings.load().get("ktasks") is True
 
@@ -308,6 +310,12 @@ def set_ktasks(enabled: bool) -> None:
     settings.save(ktasks=enabled)
 
 
+def set_show_reasoning(shown: bool) -> None:
+    global SHOW_REASONING
+    SHOW_REASONING = shown
+    settings.save(show_reasoning=shown)
+
+
 def set_thinking(enabled: bool) -> None:
     """Liga ou desliga o raciocínio e guarda a escolha."""
     global THINKING
@@ -473,6 +481,12 @@ def build_system_prompt(is_offline: bool = False) -> str:
     # começo do prompt continua aproveitado do cache do Ollama
     saved = settings.load().get("preferences")
     preferences = [" ".join(str(p).split())[:140] for p in saved if isinstance(p, str) and p.strip()][:12] if isinstance(saved, list) else []
+    # Nome e e-mail do usuário, lidos do sistema ou escritos no Kepler (memory/profile.py)
+    from memory import profile
+
+    who = profile.prompt_line()
+    if who:
+        prompt += f"\n- {who}"
     if preferences:
         prompt += "\n\nPREFERÊNCIAS QUE O USUÁRIO PEDIU PARA VOCÊ LEMBRAR (siga quando se aplicarem):\n" + "\n".join(f"- {p}" for p in preferences)
     if RICH_REPLIES:

@@ -12,14 +12,80 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 from PIL import Image
 
 from skills.base import Skill
 from skills.guardrails import audit_log, confirm_user_action
 from config.paths import SCRATCH_DIR, SCREENSHOTS_DIR
 
+
+
+# Tempo para a pessoa escolher a área na seleção do Spectacle
+SELECT_SECONDS = 120
+# Quanto a moldura fica na tela antes da captura (ela some antes, para não sair na imagem)
+LOOK_SECONDS = 1.1
+_INTERNAL = ("eDP", "LVDS", "DSI")
+
+
+def is_internal(monitor: Dict[str, Any]) -> bool:
+    return str(monitor.get("name", "")).startswith(_INTERNAL)
+
+
+def describe_monitor(monitor: Dict[str, Any], monitors: List[Dict[str, Any]]) -> str:
+    """"tela do notebook, à esquerda", "monitor externo, à direita"..."""
+    name = "tela do notebook" if is_internal(monitor) else "monitor externo"
+    if sum(is_internal(m) == is_internal(monitor) for m in monitors) > 1 or len(monitors) > 2:
+        name = f"monitor {monitors.index(monitor) + 1}"
+    if len(monitors) > 1:
+        index = monitors.index(monitor)
+        name += ", à esquerda" if index == 0 else ", à direita" if index == len(monitors) - 1 else ", no meio"
+    return name
+
+
+_WORDS = (
+    (r"\b(?:todos|todas|ambos|ambas|as duas|os dois|all|full|tudo|inteira)\b", lambda ms: ms),
+    (r"\b(?:notebook|laptop|interno|interna|embutid[oa]|do note)\b", lambda ms: [m for m in ms if is_internal(m)][:1]),
+    (r"\b(?:extern[oa]|hdmi|displayport|dp|tv|outro monitor|segundo monitor|monitor grande)\b", lambda ms: [m for m in ms if not is_internal(m)][:1]),
+    (r"\b(?:esquerda|esquerdo)\b", lambda ms: ms[:1]),
+    (r"\b(?:direita|direito)\b", lambda ms: ms[-1:]),
+    (r"\b(?:principal|primario|primaria)\b", lambda ms: sorted(ms, key=lambda m: m.get("priority", 99))[:1]),
+)
+
+
+def pick_monitors(text: str, monitors: List[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+    """
+    Os monitores que o texto pede. Lista vazia: o texto não fala de nenhum (a pessoa escolhe a área);
+    None: fala de um que não existe.
+    """
+    from actions.intent_router import normalize_input
+
+    folded = normalize_input(text or "")
+    if not folded or folded in ("current", "atual", "ativo") or not monitors:
+        return []
+    by_name = [m for m in monitors if m["name"].lower() in folded]
+    if by_name:
+        return by_name[:1]
+    number = re.fullmatch(r"(?:monitor |tela )?(\d)", folded) or re.search(r"\b(?:monitor|tela) (\d)\b", folded)
+    if number:
+        index = int(number.group(1)) - 1
+        return [monitors[index]] if 0 <= index < len(monitors) else None
+    for pattern, choose in _WORDS:
+        if re.search(pattern, folded):
+            return choose(monitors) or None
+    return []
+
+
+def show_where(monitors: List[Dict[str, Any]]) -> None:
+    """Mostra uma moldura nos monitores que vão ser capturados (na janela) e espera ela sumir antes da captura."""
+    try:
+        from ui import events
+    except ImportError:
+        return
+    if events.emit("looking", outputs=[m["name"] for m in monitors], seconds=LOOK_SECONDS - 0.3):
+        time.sleep(LOOK_SECONDS)
 
 class DesktopSkill(Skill):
     """
@@ -73,7 +139,8 @@ class DesktopSkill(Skill):
                 },
                 "monitor": {
                     "type": "string",
-                    "description": "'1' (principal), '2' (segundo), 'all' (todos) ou 'current' (o da janela ativa).",
+                    "description": "Só se o usuário disser qual: 'notebook', 'externo', 'esquerda', 'direita', 'todos' ou o número. "
+                                   "Sem ele, o usuário escolhe a área na tela.",
                 },
                 "prompt": {
                     "type": "string",
@@ -141,6 +208,9 @@ class DesktopSkill(Skill):
                 elif "enabled" in line:
                     if current_out:
                         current_out["enabled"] = True
+                elif re.match(r"^\s*priority\s+(\d+)", line):
+                    if current_out:
+                        current_out["priority"] = int(re.match(r"^\s*priority\s+(\d+)", line).group(1))
                 elif "Geometry:" in line:
                     m_geo = re.search(r"Geometry:\s*(\d+),(\d+)\s+(\d+)x(\d+)", line)
                     if m_geo and current_out:
@@ -162,18 +232,16 @@ class DesktopSkill(Skill):
             return []
 
     def _list_monitors(self) -> str:
-        """Retorna a lista textual de monitores conectados."""
+        """Os monitores, da esquerda para a direita, pelo nome que a pessoa usaria."""
         monitors = self._get_active_monitors()
         if not monitors:
             return "Nenhum monitor ativo detectado ou utilitário 'kscreen-doctor' indisponível."
-
-        lines = [f"🖥️ Monitores Conectados ({len(monitors)} detectados):"]
-        for idx, m in enumerate(monitors, 1):
-            name = m.get("name", "Desconhecido")
-            x, y, w, h = m.get("geometry", (0, 0, 0, 0))
-            tag = "Principal" if idx == 1 else "Secundário"
-            lines.append(f"• Monitor {idx} ({tag}): {name} | Resolução: {w}x{h} (Posição X={x}, Y={y})")
-
+        lines = [f"{len(monitors)} {'monitor conectado' if len(monitors) == 1 else 'monitores conectados'}, da esquerda para a direita:"]
+        for index, m in enumerate(monitors, 1):
+            _, _, w, h = m["geometry"]
+            lines.append(f"{index}. {describe_monitor(m, monitors)}: {w}×{h} ({m['name']})")
+        if len(monitors) > 1:
+            lines.append("Para capturar um, diga por exemplo \"o que tem na tela da direita?\". Sem dizer qual, você escolhe a área.")
         return "\n".join(lines)
 
     # Captura da tela inteira em cada ambiente gráfico; o arquivo de destino vai no fim
@@ -189,6 +257,22 @@ class DesktopSkill(Skill):
         "Erro: não consegui capturar a tela. Instale o programa do seu ambiente: spectacle (KDE), gnome-screenshot (GNOME), "
         "xfce4-screenshooter (Xfce), grim (Sway e Hyprland) ou scrot (X11)."
     )
+
+    def _capture_monitor(self, chosen: Dict[str, Any], monitors: List[Dict[str, Any]], path: Path) -> bool:
+        """Captura tudo e recorta o monitor; a imagem pode ter outra escala que as coordenadas do kscreen."""
+        temp_full = SCRATCH_DIR / f"tela_inteira_{datetime.now():%H%M%S%f}.png"
+        if not self._capture_all(temp_full):
+            return False
+        try:
+            with Image.open(temp_full) as full:
+                right = max(m["geometry"][0] + m["geometry"][2] for m in monitors)
+                bottom = max(m["geometry"][1] + m["geometry"][3] for m in monitors)
+                scale_x, scale_y = full.width / right, full.height / bottom
+                x, y, w, h = chosen["geometry"]
+                full.crop((round(x * scale_x), round(y * scale_y), round((x + w) * scale_x), round((y + h) * scale_y))).save(path)
+        finally:
+            temp_full.unlink(missing_ok=True)
+        return True
 
     def _capture_all(self, path: Path) -> bool:
         """Salva a tela inteira com o primeiro programa instalado que funcionar."""
@@ -206,76 +290,41 @@ class DesktopSkill(Skill):
 
     def _take_screenshot(self, monitor: str = "", prompt: str = "", analyze: bool = False) -> str:
         """
-        Captura a tela em segundo plano com suporte a monitor 1, 2 ou todos (fora do KDE, sempre a tela inteira).
-        Se analyze=True ou prompt presente, envia o print específico para o pipeline de visão.
+        Captura a tela. Com um monitor dito pela pessoa (no pedido ou na pergunta), uma moldura mostra nele, por um instante,
+        onde o Kepler vai olhar; sem isso, ela mesma escolhe a área com a seleção do Spectacle (Esc cancela).
+        Se analyze=True ou prompt presente, envia a captura para o pipeline de visão.
         """
         SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
         SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
-
-        now_str = datetime.now().strftime("%Y%m%d_%H%M%S")
         monitors = self._get_active_monitors()
+        chosen = pick_monitors(monitor, monitors) or ([] if monitor else pick_monitors(prompt, monitors))
+        if chosen is None:
+            return "Não achei esse monitor. " + self._list_monitors()
+        final_path = SCREENSHOTS_DIR / f"captura_{datetime.now():%Y%m%d_%H%M%S}.png"
 
-        # Determina o modo de captura do monitor
-        target_mode = "current"
-        crop_box: Optional[Tuple[int, int, int, int]] = None
-        mon_label = "atual"
-
-        # Se o usuário especificou monitor por número ou nome
-        if monitor in ("1", "mon1", "monitor1", "primeiro", "principal"):
-            mon_label = "Monitor 1"
-            if len(monitors) >= 1:
-                target_mode = "crop"
-                x, y, w, h = monitors[0]["geometry"]
-                crop_box = (x, y, x + w, y + h)
-            else:
-                target_mode = "fullscreen"
-
-        elif monitor in ("2", "mon2", "monitor2", "segundo", "secundario", "hdmi"):
-            mon_label = "Monitor 2"
-            if len(monitors) >= 2:
-                target_mode = "crop"
-                x, y, w, h = monitors[1]["geometry"]
-                crop_box = (x, y, x + w, y + h)
-            else:
-                return "Aviso: O Monitor 2 não está conectado ou ativo no momento."
-
-        elif monitor in ("all", "todos", "ambos", "telas", "full"):
-            mon_label = "Todos os Monitores"
-            target_mode = "fullscreen"
-
-        elif not monitor or monitor in ("current", "atual", "ativo"):
-            mon_label = "Monitor Ativo"
-            target_mode = "current"
-
-        # Caminho final da imagem
-        final_filename = f"screenshot_{now_str}_{mon_label.lower().replace(' ', '_')}.png"
-        final_path = SCREENSHOTS_DIR / final_filename
-
-        # Execução da captura
         try:
-            if target_mode == "current":
-                if shutil.which("spectacle"):
-                    cmd = ["spectacle", "-b", "-n", "-m", "-o", str(final_path)]
-                    subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-                if not final_path.exists():
-                    self._capture_all(final_path)
-
-            elif target_mode == "fullscreen":
-                self._capture_all(final_path)
-
-            elif target_mode == "crop" and crop_box:
-                temp_full = SCRATCH_DIR / f"temp_full_{now_str}.png"
-                if not self._capture_all(temp_full):
+            if chosen:
+                mon_label = " e ".join(describe_monitor(m, monitors) for m in chosen) if len(chosen) < len(monitors) or len(monitors) == 1 \
+                    else "todas as telas"
+                show_where(chosen)
+                if len(chosen) == len(monitors):
+                    captured = self._capture_all(final_path)
+                else:
+                    captured = self._capture_monitor(chosen[0], monitors, final_path)
+                if not captured:
                     return self._NO_CAPTURE
-
-                im = Image.open(temp_full)
-                cropped = im.crop(crop_box)
-                cropped.save(final_path)
+            elif shutil.which("spectacle") and os.getenv("WAYLAND_DISPLAY") or shutil.which("spectacle") and os.getenv("DISPLAY"):
+                mon_label = "a área que você escolheu"
                 try:
-                    temp_full.unlink()
-                except Exception:
-                    pass
-
+                    subprocess.run(["spectacle", "-b", "-n", "-r", "-o", str(final_path)], capture_output=True, timeout=SELECT_SECONDS)
+                except subprocess.TimeoutExpired:
+                    return "Ninguém escolheu a área a tempo, então não capturei nada."
+                if not final_path.exists():
+                    return "Captura cancelada: nenhuma área escolhida."
+            else:
+                mon_label = "a tela inteira"
+                if not self._capture_all(final_path):
+                    return self._NO_CAPTURE
         except Exception as e:
             return f"Falha na captura de tela: {e}"
 
@@ -284,19 +333,15 @@ class DesktopSkill(Skill):
 
         # Se não for para analisar, confirma o salvamento
         if not analyze and not prompt:
-            return (
-                f"Captura de tela realizada com sucesso!\n"
-                f"• Monitor: {mon_label}\n"
-                f"• Salvo em: {final_path}"
-            )
+            return f"Capturei {mon_label} e salvei em {final_path}"
 
         # Análise visual e OCR via VisionSkill
         try:
             from skills.vision.skill import VisionSkill
             vision = VisionSkill()
-            analysis_prompt = prompt or f"O que está visível na tela ({mon_label}) do computador?"
+            analysis_prompt = prompt or "O que está visível na tela do computador?"
             result = vision.execute(action="auto", path=str(final_path), prompt=analysis_prompt)
-            return f"📸 Captura de Tela ({mon_label}) Analisada:\n{result}"
+            return f"Capturei {mon_label} (salvo em {final_path}). O que há nela:\n{result}"
         except Exception as e:
             return f"Captura realizada em {final_path}, mas ocorreu erro ao analisar: {e}"
 

@@ -87,28 +87,32 @@ class KTasksSkill(Skill):
         else:
             first, last, label = today, today + timedelta(days=1), describe_day(today)
         single = last - first == timedelta(days=1)
+        now = datetime.now()
+        is_today = single and first == today
         sections: List[str] = []
 
-        if single:
-            blocks = store.routine(first)
-            if blocks:
-                done = sum(b.status == store.ROUTINE_DONE for b in blocks)
-                lines = [f"• {_block(b)}" for b in blocks]
-                progress = f" ({done} de {len(blocks)} feitos)" if first <= today else ""
-                sections.append(f"{_title('Rotina')}{progress}:\n" + "\n".join(lines))
+        blocks = store.routine(first) if single else []
+        if blocks:
+            done = sum(b.status == store.ROUTINE_DONE for b in blocks)
+            lines = [f"• {_block(b, now if is_today else None)}" for b in blocks]
+            progress = f" · {done} de {len(blocks)} feitos" if first <= today else ""
+            sections.append(f"{_title('Rotina')}{progress}\n" + "\n".join(lines))
 
         tasks = [t for t in store.open_tasks() if t.day and t.day < last and (t.day >= first or first <= today)]
         if tasks:
-            sections.append(f"{_title('Tarefas')}:\n" + _task_lines(tasks, today, show_day=not single))
+            sections.append(f"{_title('Tarefas')}\n" + _task_lines(tasks, today, show_day=not single))
 
         agenda = store.events(first, last)
         if agenda:
             lines = [f"• {'' if single else describe_day(e.start.date()) + ', '}{_hour(e)}: {e.title}" for e in agenda[:MAX_SHOWN]]
-            sections.append(f"{_title('Agenda')}:\n" + "\n".join(lines))
+            sections.append(f"{_title('Agenda')}\n" + "\n".join(lines))
 
         if not sections:
-            return f"Nada no KTasks {label}: nenhuma rotina, tarefa ou compromisso."
-        return f"Seu {'dia' if single else 'período'} {label} no KTasks:\n\n" + "\n\n".join(sections)
+            return f"Nada no KTasks {label}: nenhuma rotina, tarefa ou compromisso." + (" Dia livre!" if single else "")
+        summary = _summary(label, blocks, tasks, agenda, today)
+        focus = _focus(blocks, agenda, now) if is_today else \
+            f"Começa às {blocks[0].start:%H:%M} ({blocks[0].title}) e vai até as {max(b.end for b in blocks):%H:%M}." if blocks and first > today else ""
+        return "\n".join(part for part in (summary, focus) if part) + "\n\n" + "\n\n".join(sections)
 
     def _list_tasks(self, title: str, moment: str, wanted: str) -> str:
         list_name = self._list(wanted) if wanted else ""
@@ -222,9 +226,55 @@ def _created(task: store.Task) -> str:
     return f"Tarefa criada no KTasks: {task.title}{due}{repeat}{where}.{late}"
 
 
-def _block(block: store.Block) -> str:
+def _block(block: store.Block, now: Optional[datetime] = None) -> str:
+    """Um bloco da rotina; com 'now' (hoje), marca o que está acontecendo e o que passou sem ser feito."""
     mark = {store.ROUTINE_DONE: " ✓ feito", store.ROUTINE_SKIPPED: " · pulado"}.get(block.status, "")
+    if not mark and now:
+        if block.start <= now.time() < block.end:
+            mark = " ← agora"
+        elif block.end <= now.time():
+            mark = " · passou"
     return f"{block.start:%H:%M}–{block.end:%H:%M} {block.title}{mark}"
+
+
+def _count(number: int, one: str, many: str) -> str:
+    return f"{number} {one if number == 1 else many}"
+
+
+def _summary(label: str, blocks: List[store.Block], tasks: List[store.Task], agenda: List[store.Event], today: date) -> str:
+    """Uma linha com o tamanho do dia: quantos blocos, tarefas (e atrasadas) e compromissos."""
+    parts = []
+    if blocks:
+        parts.append(_count(len(blocks), "bloco de rotina", "blocos de rotina"))
+    if tasks:
+        late = sum(bool(t.day and t.day < today) for t in tasks)
+        parts.append(_count(len(tasks), "tarefa", "tarefas") + (f" ({_count(late, 'atrasada', 'atrasadas')})" if late else ""))
+    if agenda:
+        parts.append(_count(len(agenda), "compromisso", "compromissos"))
+    joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " e " + parts[-1]
+    return f"{label[0].upper()}{label[1:]} no KTasks: {joined}."
+
+
+def _until(moment: datetime, now: datetime) -> str:
+    minutes = max(1, round((moment - now).total_seconds() / 60))
+    if minutes < 60:
+        return f"daqui a {minutes} min"
+    hours, rest = divmod(minutes, 60)
+    return f"daqui a {hours} h" + (f" e {rest} min" if rest and hours < 4 else "")
+
+
+def _focus(blocks: List[store.Block], agenda: List[store.Event], now: datetime) -> str:
+    """O que está acontecendo agora, ou o próximo bloco ou compromisso, com quanto falta."""
+    today = now.date()
+    current = next((b for b in blocks if b.status == 0 and b.start <= now.time() < b.end), None)
+    if current:
+        return f"Agora: {current.title}, até {current.end:%H:%M}."
+    upcoming = [(datetime.combine(today, b.start), b.title) for b in blocks if b.status == 0 and b.start > now.time()]
+    upcoming += [(e.start.replace(tzinfo=None), e.title) for e in agenda if not e.all_day and e.start.replace(tzinfo=None) > now]
+    if not upcoming:
+        return "Não há mais nada com horário hoje."
+    moment, title = min(upcoming)
+    return f"Próximo: {title}, às {moment:%H:%M} ({_until(moment, now)})."
 
 
 def _hour(event: store.Event) -> str:

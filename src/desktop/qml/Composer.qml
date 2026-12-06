@@ -23,6 +23,10 @@ QQC2.Pane {
 
     readonly property string activity: backend.activity.kind
     readonly property bool active: activity === "listening" || activity === "speaking" || backend.busy
+    // Na mesma largura da coluna das mensagens: numa janela grande, a caixa não atravessa a tela
+    readonly property real columnWidth: Kirigami.Units.gridUnit * 46
+    horizontalPadding: Math.max(Kirigami.Units.largeSpacing, (width - columnWidth) / 2)
+
     readonly property real maximumInputHeight: Math.max(Kirigami.Units.gridUnit * 6, (Window.window?.height ?? 0) * 0.4)
     property int request: 0
     property var sentMessages: []
@@ -608,14 +612,6 @@ QQC2.Pane {
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.text: "Documento aberto. Clique para fechar"
                 onClicked: backend.command("/doc limpar")
-            }
-            QQC2.ToolButton {
-                icon.name: "configure-shortcuts"
-                text: "Atalhos (F1)"
-                display: QQC2.AbstractButton.IconOnly
-                QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: text
-                onClicked: composer.shortcutsRequested()
             }
             // Quanto do contexto do modelo a conversa ocupa; clicar mostra de onde vêm os tokens
             QQC2.ToolButton {

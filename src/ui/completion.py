@@ -12,44 +12,12 @@ from prompt_toolkit.document import Document
 
 from actions.intent_router import normalize_input
 from ui.commands import COMMANDS, find_command
+from ui.examples import EXAMPLES
 
 _PATH_RE = re.compile(r"(?:^|\s)@?((?:~|\.{1,2})?/[^\s]*|~)$|(?:^|\s)@([^\s]*)$")
 
-SUGGESTIONS = (
-    ("como está o computador?", "CPU, memória, disco e bateria"),
-    ("quais processos consomem mais memória?", "processos"),
-    ("quais portas estão abertas?", "rede"),
-    ("qual é o meu IP?", "rede"),
-    ("quais containers estão rodando?", "Docker"),
-    ("como está o tempo em ", "clima"),
-    ("onde estou?", "mapas"),
-    ("o que tem por perto?", "mapas"),
-    ("farmácias perto de mim", "mapas"),
-    ("como chegar em ", "rota"),
-    ("coloque um timer de 25 minutos para ", "temporizador"),
-    ("me lembra de ", "lembrete"),
-    ("quais são minhas notas?", "lembretes"),
-    ("crie uma tarefa para ", "Nextcloud"),
-    ("marque uma reunião ", "Nextcloud"),
-    ("o que tenho na agenda hoje?", "Nextcloud"),
-    ("quais são minhas tarefas?", "Nextcloud"),
-    ("aumente o volume", "som"),
-    ("pausa a música", "mídia"),
-    ("o que está tocando?", "mídia"),
-    ("abra o ", "aplicativos"),
-    ("tire um print da tela", "captura"),
-    ("o que tem na minha tela?", "captura com análise"),
-    ("quais são as últimas notícias?", "notícias"),
-    ("notícias sobre ", "notícias"),
-    ("abra um site de notícias", "notícias"),
-    ("pesquise sobre ", "internet"),
-    ("resuma o arquivo ", "documentos"),
-    ("leia o PDF ", "documentos"),
-    ("crie um script python em ~/", "arquivos"),
-    ("estude a pasta ", "base de conhecimento"),
-    ("pergunte ao Gemini ", "nuvem"),
-    ("explique ", "conversa"),
-)
+# O Tab sugere os mesmos exemplos da tela inicial e do /exemplos (ui/examples.py)
+SUGGESTIONS = tuple((example.text, example.group.lower()) for example in EXAMPLES)
 
 
 def complete_path(fragment: str, limit: int = 60) -> Iterator[Completion]:

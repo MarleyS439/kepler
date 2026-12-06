@@ -11,7 +11,7 @@ mas "que horas são em Tóquio?" segue para o modelo em vez de receber uma respo
 import re
 import unicodedata
 from datetime import datetime
-from typing import Any, Callable, List, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
 from actions.calculator import calculate
 from actions.intent_router import canonical_name, fold, normalize_input
@@ -194,6 +194,46 @@ def _calc(req: _Request) -> Optional[str]:
     return f"{req.raw('expr')} = {result}" if result else None
 
 
+# Conversões comuns, feitas aqui: o modelo pequeno erra a conta ("5 milhas = 1.609 km")
+_UNITS: Dict[str, Tuple[str, float, str]] = {}
+for _dimension, _items in {
+    "comprimento": (("quilometros quilometro km", 1000, "km"), ("metros metro m", 1, "m"), ("centimetros centimetro cm", 0.01, "cm"),
+                    ("milimetros milimetro mm", 0.001, "mm"), ("milhas milha mi", 1609.344, "milhas"), ("pes pe ft", 0.3048, "pés"),
+                    ("polegadas polegada pol", 0.0254, "polegadas"), ("jardas jarda", 0.9144, "jardas")),
+    "massa": (("quilogramas quilograma quilos quilo kg", 1, "kg"), ("gramas grama g", 0.001, "g"), ("libras libra lb lbs", 0.45359237, "libras"),
+              ("oncas onca oz", 0.028349523125, "onças"), ("toneladas tonelada t", 1000, "toneladas")),
+    "volume": (("litros litro l", 1, "litros"), ("mililitros mililitro ml", 0.001, "ml"), ("galoes galao", 3.785411784, "galões")),
+    "velocidade": (("km/h kmh", 1, "km/h"), ("mph", 1.609344, "mph"), ("nos", 1.852, "nós")),
+}.items():
+    for _names, _factor, _shown in _items:
+        for _name in _names.split():
+            _UNITS[_name] = (_dimension, _factor, _shown)
+_TEMPERATURES = {"celsius": "°C", "c": "°C", "fahrenheit": "°F", "f": "°F", "kelvin": "K", "k": "K"}
+_UNIT = "|".join(sorted((re.escape(u) for u in [*_UNITS, *_TEMPERATURES]), key=len, reverse=True))
+
+
+def _number(value: float) -> str:
+    """No formato brasileiro, com até duas casas: 8,05; 1.609,34; 3."""
+    text = f"{value:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    return text.rstrip("0").rstrip(",") if "," in text else text
+
+
+def _convert(req: _Request) -> Optional[str]:
+    amount = float(req["n"].replace(",", "."))
+    source, target = req["from"], req["to"]
+    if source in _TEMPERATURES or target in _TEMPERATURES:
+        if source not in _TEMPERATURES or target not in _TEMPERATURES:
+            return None
+        a, b = _TEMPERATURES[source], _TEMPERATURES[target]
+        celsius = amount if a == "°C" else (amount - 32) * 5 / 9 if a == "°F" else amount - 273.15
+        result = celsius if b == "°C" else celsius * 9 / 5 + 32 if b == "°F" else celsius + 273.15
+        return f"{_number(amount)} {a} = {_number(result)} {b}"
+    (dim_a, factor_a, shown_a), (dim_b, factor_b, shown_b) = _UNITS[source], _UNITS[target]
+    if dim_a != dim_b:
+        return None
+    return f"{_number(amount)} {shown_a} = {_number(amount * factor_a / factor_b)} {shown_b}"
+
+
 def _skill(name: str, **kwargs: Any) -> Callable[[_Request], str]:
     return lambda _: _run(name, **kwargs)
 
@@ -258,6 +298,7 @@ _RULES: List[_Rule] = _rules(
     (rf"{_THEN}(?:fech(?:a|ar|e)|{_CLOSE}(?:-?[oa]| (?:ele|ela|isso|isto|(?:o|a|esse|essa|este|esta) (?:app|aplicativo|programa|janela))))", _close_last_app),
     (rf"{_THEN}(?:{_CLOSE}|sa(?:i|ia|ir) d[oae]) (?:o |a |meu |minha )?(?:(?:janela|app|aplicativo|programa|navegador) (?:d[oae] )?)?(?P<app>[a-z0-9][a-z0-9 .+\-]{{1,40}})", _close_app),
     (r"(?:o que|que) (?:tem|esta|ta|aparece)(?: aberto| aparecendo)? n[ao] (?:minha )?tela", _screen),
+    (r"(?:o que|quais pastas) (?:voce )?(?:ja )?estudou", _skill("knowledge", action="list")),
     (r"(?:quais|list(?:a|ar|e)) (?:sao )?(?:os )?(?:monitores|telas)(?: estao)?(?: conectad[oa]s| ligad[oa]s)?", _skill("desktop", action="monitors")),
     (r"(?:par(?:a|ar|e)) (?:o )?container (?P<name>[\w.\-]+)", lambda q: _run("docker", action="stop", container=q.raw("name"))),
     (r"(?:reinici(?:a|ar|e)) (?:o )?container (?P<name>[\w.\-]+)", lambda q: _run("docker", action="restart", container=q.raw("name"))),
@@ -298,6 +339,8 @@ _RULES: List[_Rule] = _rules(
     # Clima e contas
     (r"(?:como (?:esta|ta|vai estar|fica) (?:o )?|qual (?:e )?(?:a )?|vai chover )?(?:previsao (?:do tempo )?|tempo |clima |temperatura )?"
      r"(?:hoje |amanha )?(?:em|no|na|para) (?P<city>[a-z][a-z \-]{2,40}?)(?: hoje| amanha)?", None),
+    (rf"(?:(?:conver(?:ta|te|ter|sao de)|transform(?:a|e|ar)|quanto (?:e|sao|da|fica|vale|valem)|quantos? \w+ (?:tem|ha|da|sao|cabem)(?: em)?) )?"
+     rf"(?P<n>\d+(?:[.,]\d+)?) ?(?:graus )?(?P<from>{_UNIT}) (?:para|pra|em) (?:graus )?(?P<to>{_UNIT})", _convert),
     (r"(?:quanto (?:e|da|sao|fica)|calcul(?:a|ar|e)|qual (?:e )?(?:o )?resultado de)?\s*(?P<expr>[\d(].{2,80})", _calc),
 )
 

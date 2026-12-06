@@ -5,6 +5,7 @@ Componentes visuais do terminal: indicador de atividade, resposta em streaming, 
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from rich.cells import cell_len
@@ -120,7 +121,9 @@ class StreamRenderer:
     (negrito, código, títulos e listas), sem redesenhar o que já está na tela.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, base_style: str = "") -> None:
+        # Estilo do texto comum (o raciocínio vem em cinza)
+        self._base = base_style
         self._word = ""
         self._column = 0
         self._line_start = True
@@ -134,7 +137,7 @@ class StreamRenderer:
 
     def feed(self, delta: str) -> None:
         """Recebe um fragmento; palavras são escritas quando se completam."""
-        if events.active():
+        if events.active() and not self._base:
             events.emit("text", delta="".join(c for c in delta if c in "\n\t" or c.isprintable() or c in "\u200d\ufe0f"))
             return
         for char in delta:
@@ -174,7 +177,7 @@ class StreamRenderer:
 
     def _write(self, text: str, style: str = "") -> None:
         if text:
-            console.print(Text(text, style), end="", soft_wrap=True)
+            console.print(Text(text, style or self._base), end="", soft_wrap=True)
 
     def _newline(self) -> None:
         console.file.write("\n")
@@ -280,6 +283,20 @@ def describe_args(args: Dict[str, Any], limit: int = 70) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+_CAPTURE_RE = re.compile(r"(/\S+\.(?:png|jpe?g|webp))\b", re.IGNORECASE)
+
+
+def _captured_image(result: str) -> str:
+    """Uma captura de tela citada no resultado: a janela a mostra como miniatura no cartão da habilidade."""
+    from config.paths import SCREENSHOTS_DIR
+
+    for match in _CAPTURE_RE.finditer(result):
+        path = Path(match[1])
+        if path.is_relative_to(SCREENSHOTS_DIR) and path.is_file():
+            return str(path)
+    return ""
+
+
 def tool_line(name: str, args: Dict[str, Any], result: str, seconds: float) -> None:
     """Linha que registra uma ferramenta executada e o início do resultado."""
     from skills import policy
@@ -293,7 +310,7 @@ def tool_line(name: str, args: Dict[str, Any], result: str, seconds: float) -> N
     if events.active():
         error = result.splitlines()[0][:200] if failed else ""
         events.emit("tool", name=name, detail=describe_args(shown, 200), ok=not failed, seconds=round(seconds, 1), error=error,
-                    title=about.title, icon=about.icon, action=label)
+                    title=about.title, icon=about.icon, action=label, image=_captured_image(result))
         return
     line = Text(_GUTTER)
     line.append("✗ " if failed else "✓ ", "error" if failed else "ok")

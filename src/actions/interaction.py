@@ -22,6 +22,7 @@ from ui import prompt
 from ui.render import (
     StreamRenderer, activity, assistant_header, bars, clear_line, footer, notice, status_line, tool_line, user_line,
 )
+from ui.theme import console
 
 
 _WAVE_WIDTH = 36
@@ -43,6 +44,9 @@ class TerminalOutput(AgentOutput):
         self._args: Dict[str, Any] = {}
         self._note = ""
         self.speech: Optional[SpeechSession] = None
+        # Raciocínio em andamento: quando começou e, no terminal, quem o escreve
+        self._reasoning_since: Optional[float] = None
+        self._reasoner: Optional[StreamRenderer] = None
 
     def thinking(self, label: str) -> None:
         self._close_text()
@@ -51,7 +55,38 @@ class TerminalOutput(AgentOutput):
     def instant(self, source: str) -> None:
         self._note = source
 
+    def reasoning(self, delta: str) -> None:
+        from ui import events
+
+        if self._reasoning_since is None:
+            self._reasoning_since = time.monotonic()
+            if not events.active() and config.SHOW_REASONING:
+                activity.stop()
+                self._close_text()
+                console.print(Text("\n  ▾ Raciocínio  (/pensar ocultar esconde)", "dim2"))
+                self._reasoner = StreamRenderer(base_style="dim2")
+        if events.emit("reasoning", delta=delta):
+            return
+        if self._reasoner:
+            self._reasoner.feed(delta)
+
+    def _end_reasoning(self) -> None:
+        """O modelo parou de raciocinar: fecha o bloco (na janela, ele recolhe e mostra quanto tempo levou)."""
+        from ui import events
+
+        if self._reasoning_since is None:
+            return
+        seconds = time.monotonic() - self._reasoning_since
+        self._reasoning_since = None
+        if events.emit("reasoning_end", seconds=round(seconds, 1)):
+            return
+        if self._reasoner:
+            self._reasoner.close()
+            self._reasoner = None
+            console.print(Text(f"  ▴ raciocinou {seconds:.0f} s", "dim2"))
+
     def text(self, delta: str) -> None:
+        self._end_reasoning()
         if self._renderer is None:
             activity.stop()
             assistant_header(self._note)
@@ -66,6 +101,7 @@ class TerminalOutput(AgentOutput):
                 self.speech.stop()
 
     def tool_start(self, name: str, args: Dict[str, Any]) -> None:
+        self._end_reasoning()
         self._close_text()
         self._args = args
         from skills import policy
@@ -83,6 +119,7 @@ class TerminalOutput(AgentOutput):
 
     def finish(self, reply: Optional[Reply] = None, ref: str = "") -> None:
         """Encerra o texto, mostra as métricas e aguarda a fala terminar. 'ref' identifica o pedido para a avaliação."""
+        self._end_reasoning()
         activity.stop()
         self._close_text()
         if reply and (reply.instant or reply.error):

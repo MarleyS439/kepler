@@ -86,6 +86,8 @@ class Conversation(QAbstractListModel):
         self._replies = 0
         self._timer = QTimer(self, singleShot=True, interval=FLUSH_MS)
         self._timer.timeout.connect(self.flush)
+        self._reasoning_timer = QTimer(self, singleShot=True, interval=FLUSH_MS * 2)
+        self._reasoning_timer.timeout.connect(self._flush_reasoning)
 
     def roleNames(self) -> Dict[int, QByteArray]:
         names = {role: key for role, key in self._KEYS.items()}
@@ -146,9 +148,9 @@ class Conversation(QAbstractListModel):
         else:
             self.add("block", text)
 
-    def add_tool(self, title: str, detail: str, ok: bool, icon: str = "") -> None:
-        """Ferramenta usada; as seguidas formam um grupo, que a janela mostra recolhido."""
-        item = {"title": title, "detail": detail, "tone": "ok" if ok else "error", "icon": icon}
+    def add_tool(self, title: str, detail: str, ok: bool, icon: str = "", image: str = "") -> None:
+        """Ferramenta usada; as seguidas formam um grupo, que a janela mostra recolhido. 'image': captura a mostrar."""
+        item = {"title": title, "detail": detail, "tone": "ok" if ok else "error", "icon": icon, "image": image}
         last = self._rows[-1] if self._rows else None
         if not last or last["kind"] != "tool":
             self.add("tool", title, detail, item["tone"], icon=icon, items=[item])
@@ -158,6 +160,29 @@ class Conversation(QAbstractListModel):
         self._rows[-1] = {**last, "items": items, "style": "error" if failed else "ok",
                           "text": f"{len(items)} ferramentas" + (f", {failed} com erro" if failed else "")}
         self.dataChanged.emit(self.index(len(self._rows) - 1), self.index(len(self._rows) - 1))
+
+    def add_reasoning(self, delta: str) -> None:
+        """Raciocínio do modelo: junta os trechos numa linha só, que a janela mostra recolhível."""
+        last = self._rows[-1] if self._rows else None
+        if last and last["kind"] == "reasoning" and last["style"] == "live":
+            last["text"] += delta
+            # Muitos trechos por segundo: a tela atualiza no ritmo da resposta
+            if not self._reasoning_timer.isActive():
+                self._reasoning_timer.start()
+        else:
+            self.add("reasoning", delta, "", "live")
+
+    def _flush_reasoning(self) -> None:
+        row = len(self._rows) - 1
+        if row >= 0 and self._rows[row]["kind"] == "reasoning":
+            self.dataChanged.emit(self.index(row), self.index(row))
+
+    def end_reasoning(self, seconds: float = 0.0) -> None:
+        """O modelo parou de raciocinar: a linha recolhe e mostra quanto tempo levou."""
+        row = len(self._rows) - 1
+        if row >= 0 and self._rows[row]["kind"] == "reasoning" and self._rows[row]["style"] == "live":
+            self._rows[row] = {**self._rows[row], "style": "done", "detail": f"{seconds:.0f}" if seconds else ""}
+            self.dataChanged.emit(self.index(row), self.index(row))
 
     def set_rating(self, ref: str, verdict: str) -> None:
         """Mostra como uma resposta foi avaliada."""
@@ -314,6 +339,7 @@ class Backend(QObject):
     busyChanged = Signal()
     askChanged = Signal()
     balloonChanged = Signal()
+    lookingChanged = Signal()
     optionsChanged = Signal()
     draftChanged = Signal()
     queueChanged = Signal()
@@ -512,6 +538,15 @@ class Backend(QObject):
     @Property("QVariantMap", notify=askChanged)
     def ask(self) -> Dict[str, Any]:
         return self._ask
+
+    @Property("QVariantList", notify=lookingChanged)
+    def looking(self) -> List[str]:
+        """Monitores (nomes como eDP-1) em que a moldura de "vou olhar esta tela" aparece agora."""
+        return getattr(self, "_looking", [])
+
+    def _set_looking(self, outputs: List[str]) -> None:
+        self._looking = outputs
+        self.lookingChanged.emit()
 
     @Property(bool, notify=balloonChanged)
     def balloon(self) -> bool:
@@ -832,6 +867,14 @@ class Backend(QObject):
             self._parts = self._parts or [""]
             self._parts[-1] += message["delta"]
             self._conversation.feed(message["delta"])
+        elif kind == "reasoning":
+            self._conversation.end_reply()
+            self._conversation.add_reasoning(message["delta"])
+        elif kind == "reasoning_end":
+            self._conversation.end_reasoning(float(message.get("seconds", 0)))
+        elif kind == "looking":
+            self._set_looking(list(message.get("outputs", [])))
+            QTimer.singleShot(int(float(message.get("seconds", 0.8)) * 1000), lambda: self._set_looking([]))
         elif kind == "state":
             self._state = message
             self.stateChanged.emit()
@@ -863,7 +906,8 @@ class Backend(QObject):
             # Nome que o usuário conhece ("KTasks") e o que a ação faz ("Resumir o dia"), quando o assistente os envia
             about = " · ".join(filter(None, (message.get("action", ""), message["detail"])))
             detail = about + (f"\n{message['error']}" if message["error"] else "")
-            self._conversation.add_tool(message.get("title") or message["name"], detail, message["ok"], message.get("icon", ""))
+            self._conversation.add_tool(message.get("title") or message["name"], detail, message["ok"], message.get("icon", ""),
+                                        message.get("image", ""))
         elif kind == "block":
             self._conversation.end_reply()
             self._conversation.add_block(message["text"])
@@ -1054,6 +1098,7 @@ class Desktop(QObject):
         backend.activityChanged.connect(self._update_tray)
         backend.eyesChanged.connect(self._update_tray)
         backend.balloonChanged.connect(self._on_balloon)
+        backend.lookingChanged.connect(lambda: backend.looking and self._load("Look"))
         backend.asked.connect(self._on_ask)
         backend.openWindow.connect(self.show)
         backend.finished.connect(self._notify)

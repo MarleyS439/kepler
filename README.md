@@ -115,16 +115,19 @@ Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem t
 - **Palavra de ativação:** ligue em Configurações → Voz e fala, ou no menu da bandeja, e diga "Kepler" mesmo com a janela fechada. Um balão no canto da tela mostra o que ele ouviu e a resposta.
 - **KRunner:** aperte `Alt+Espaço` e digite `kp:` seguido do pedido, como `kp: timer de 10 minutos`. A resposta aparece em um balão no alto da tela, onde dá para continuar perguntando.
 - **Habilidades:** mostra o que cada uma pode fazer e deixa escolher entre *livre*, *perguntar* e *desligada*, para a habilidade inteira ou para cada ação.
-- **Conversas guardadas:** a página com o relógio lista as conversas anteriores, com busca pelas perguntas. Clique numa delas para continuar de onde parou.
-- **Tela inicial:** com a conversa vazia, ele cumprimenta conforme a hora e mostra sugestões com ícones. Com a integração do KTasks ligada, aparece o cartão **Hoje no KTasks** (blocos da rotina feitos, o próximo bloco, tarefas de hoje e atrasadas); um clique pede o resumo do dia.
+- **Conversas guardadas:** a página com o relógio lista as conversas anteriores, com busca pelas perguntas. Clique numa delas para continuar de onde parou. Apagar uma pede confirmação.
+- **Tela inicial:** com a conversa vazia, ele cumprimenta pelo seu nome conforme a hora, mostra o tempo agora no local salvo (ou convida a consultar o clima) e, com o KTasks ligado, o cartão **Hoje no KTasks**. Embaixo, **Que tal…** sorteia seis ideias entre dezenas de exemplos, uma de cada assunto, só com as que funcionam agora (sem internet, as que precisam dela ficam de fora); **Outras ideias** sorteia de novo.
+- **O que posso pedir:** na barra lateral ou na tela inicial, a lista completa de exemplos por assunto (seu dia, informação, lugares, computador, arquivos, mídia, criar, conversa), com busca. Clicar envia; os que terminam em "…" vão para a caixa de digitar. No terminal, `/exemplos`. Cada exemplo é conferido com o modelo de verdade antes de entrar na lista.
 - **Mensagens e ferramentas:** cada resposta mostra o horário, e uma linha separa os dias ("Hoje", "Ontem", a data), também nas conversas reabertas. Enquanto ele trabalha, a própria conversa mostra o que está fazendo e há quanto tempo (*Pensando… 12s · carregando o modelo na RAM*). Ao passar o mouse sobre uma pergunta sua aparecem o horário e os botões de copiar e de **editar e reenviar**, que põe o texto de volta na caixa de digitação. As ferramentas usadas aparecem pelo nome e ícone da habilidade e pelo que fizeram (*KTasks · Resumir o dia*), com um selo de sucesso ou erro; várias seguidas formam um grupo que abre ao clicar. Alguns avisos trazem um botão, como **Tentar de novo** ou **Voltar ao Claude agora**.
 - **Buscar e navegar:** `Ctrl+F` busca na conversa (Enter vai ao próximo resultado, Shift+Enter ao anterior). Rolando para reler, um botão avisa quantas respostas novas chegaram; `Ctrl+End` volta ao fim.
 - **Barra de digitação:** o nome do modelo, no canto, abre a escolha entre os modelos locais e os serviços na nuvem. O anel ao lado mostra quanto do contexto a conversa ocupa e, ao clicar, de onde vêm os tokens, com os botões de resumir e de nova conversa. O modo de conversa (texto, híbrido ou voz) fica ao lado do microfone.
-- **Atalhos:** `F1`, o botão do teclado na barra de digitação ou o menu ⋮ mostram as teclas da janela e as ações rápidas mais usadas.
+- **Atalhos:** `F1` ou o menu ⋮ mostram as teclas da janela e as ações rápidas mais usadas.
+- **Barra lateral:** aberta, mostra sua foto e seu nome (os das Configurações do Sistema). Para abrir ou recolher, arraste a borda dela com o mouse, dê um duplo clique na borda ou use o botão no rodapé; a escolha fica guardada.
+- **Raciocínio:** com um modelo que raciocina (`/pensar on`), o que ele pensa aparece num bloco à parte, aberto enquanto ele pensa e recolhido ao terminar, com quanto tempo levou. Um clique abre ou fecha, e a última escolha vale para os próximos. O bloco tem altura limitada e rola sozinho, então um raciocínio longo não empurra a conversa.
 - **Kepler Eyes:** a página com a câmera, na barra lateral, liga os olhos e mostra o que eles reconhecem, o consumo de CPU e memória e, se você quiser, a imagem em tons de cinza com as caixas do que foi reconhecido. Dela também saem os pedidos de descrever a cena e de ler um texto. O botão **Olhos** da conversa liga e desliga sem sair dela.
 - **Notificações:** saem com o nome e o ícone do Kepler (antes o Plasma mostrava "notify-send" com um ícone de documento vazio). As de resposta pronta têm o botão **Abrir**, e as de temporizador têm **Mais 5 minutos** e **Dispensar**.
 - **Continuar, refazer e resumir:** abaixo da última resposta há botões para pedir o resto de uma resposta que parou antes do fim, para responder de novo a mesma pergunta e para resumir uma resposta longa.
-- **Avaliar as respostas:** passe o mouse abaixo de uma resposta (ou use o balão) para dizer se ela funcionou. A página **Funcionamento** mostra as falhas e exporta um relatório.
+- **Avaliar as respostas:** os botões de resposta boa e ruim ficam abaixo de cada resposta (ou no balão). A página **Funcionamento** mostra as falhas e exporta um relatório.
 - **Excluir a conversa:** no menu ⋮, no alto da janela.
 - **Configurações:** divididas em Conversa, Inteligência, Conexões e Sistema. Cada categoria mostra o estado dela numa linha e abre os seus ajustes; os campos de chaves e contas só aparecem quando você pede para adicionar. Em **Memória** você vê e apaga o que ele anotou sobre você.
 - **Início automático:** em Configurações → Janela e bandeja. O modelo de IA só vai para a memória quando você usar.
@@ -161,7 +164,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `notify` | Envia notificações na área de trabalho | *"Me mande uma notificação dizendo oi"* |
 | **Computador** | | |
 | `application` | Abre, fecha e lista programas | *"Abra o Firefox"*, depois *"agora fecha"* |
-| `desktop` | Captura e analisa a tela, bloqueia a sessão e suspende. No KDE, escolhe o monitor | *"O que tem na minha tela?"* |
+| `desktop` | Captura e analisa a tela, bloqueia a sessão e suspende. Sem dizer qual monitor, você escolhe a área com a seleção do Spectacle (Esc cancela); dizendo (*"a tela do notebook"*, *"o monitor da direita"*, *"o externo"*, *"todas"*), uma moldura aparece por um instante nele antes da captura. A janela mostra a captura no cartão da habilidade | *"O que tem na minha tela?"*, *"Quais monitores estão conectados?"* |
 | `terminal` | CPU, RAM, disco, bateria, processos, serviços, volume e comandos | *"Aumente o volume para 80%"* |
 | `network` | IP, latência, Wi-Fi e Bluetooth | *"Qual é o meu IP?"* |
 | `ports` | Portas abertas e qual programa usa cada uma | *"Quem está usando a porta 11434?"* |
@@ -186,6 +189,7 @@ A busca é por palavras, com plurais e flexões: *"backup"* não acha *"cópia d
 Com `/ktasks on`, a frase *"ativar integração com o KTasks"* ou a chave em Configurações → Internet e integrações, o Kepler passa a usar o KTasks como central do dia:
 
 - **Lê** tarefas, listas, a rotina (com o que você marcou como feito ou pulado) e os calendários do KOrganizer que o KTasks mostra. A leitura é direta no banco do KTasks, aberto **só para leitura**. O **diário nunca é lido**: nenhuma consulta toca nas tabelas dele.
+- **Resume o dia** numa linha (*"Hoje no KTasks: 7 blocos de rotina e 2 tarefas (1 atrasada)."*), diz o que está acontecendo agora ou o próximo compromisso e daqui a quanto tempo, e marca na rotina o que já passou sem ser feito. Para amanhã, diz a que horas o dia começa e termina.
 - **Cria** tarefas pelo próprio KTasks (`ktasks --add`), que cuida da sincronização com o Nextcloud. O Kepler resolve a data antes ("sexta às 15h" vira `2026-12-11 15:00`) para os dois entenderem o mesmo, e confirma lendo a tarefa criada. Repetições como *"academia toda segunda às 7h"* ficam com o leitor do KTasks. Se o KTasks estiver fechado, ele abre na bandeja.
 - **Ainda não conclui** tarefas: o KTasks só recebe tarefas novas de outros programas, e mexer no banco com ele aberto estragaria a sincronização. O Kepler diz qual tarefa marcar e abre o app se você pedir.
 - Ligada, os pedidos de tarefas e agenda vão para o KTasks, e "me lembre de..." vira tarefa nele. Para usar o Nextcloud direto, cite-o na frase (*"minhas tarefas no Nextcloud"*). Desligada, tudo volta como antes.
@@ -316,7 +320,7 @@ As ferramentas entram no mesmo roteador das outras habilidades: dizer o nome do 
 | `/nextcloud [endereço\|sair]` | Conecta suas tarefas e sua agenda. `/nextcloud tarefas <lista>` e `/nextcloud agenda <calendário>` escolhem onde salvar |
 | `/modelo [nome]` | Lista ou troca o modelo de IA ✱ |
 | `/desempenho [perfil]` | `economico`, `equilibrado` (padrão) ou `maximo` ✱ |
-| `/pensar [on\|off]` | Raciocinar antes de responder, nos modelos que têm esse modo (como o qwen3). Desligado por padrão |
+| `/pensar [on\|off\|mostrar\|ocultar]` | Raciocinar antes de responder, nos modelos que têm esse modo (como o qwen3). Desligado por padrão. `mostrar` e `ocultar` decidem se o raciocínio aparece no terminal |
 | `/imagens [cloudflare <conta> <token>\|sair]` | Por onde as imagens são geradas: Pollinations, sem conta, ou Cloudflare, com uma conta gratuita |
 | `/eyes [on\|off]` | Kepler Eyes: a webcam reconhece objetos ao vivo. Sem argumento, mostra o que está vendo e quanto consome. Também `/olhos` |
 | `/ktasks [on\|off]` | Liga ou desliga a integração com o KTasks: tarefas, rotina e agenda do dia |
@@ -325,6 +329,8 @@ As ferramentas entram no mesmo roteador das outras habilidades: dizer o nome do 
 | `/nome [novo nome]` | Troca o nome do assistente ✱ |
 | `/copiar` | Copia a última resposta |
 | `/refazer` | Responde de novo a última pergunta, sem usar a resposta guardada |
+| `/eu [nome <nome>\|email <e-mail>\|sistema]` | Seu nome e e-mail, lidos das Configurações do Sistema (Usuários) ou do perfil de e-mail do KDE. Dá para escrever outros, e `sistema` volta aos do sistema. O nome vai para o modelo; o e-mail, só para o modelo local |
+| `/exemplos [assunto]` | O que você pode pedir, por assunto |
 | `/preferencias [texto\|apagar N\|limpar]` | O que ele deve lembrar sobre você em todas as conversas |
 | `/memoria [apagar N\|isso\|limpar]` | O que ele aprendeu nas conversas e nos arquivos lidos, e como esquecer. `/esquecer` esquece a última conversa |
 | `/conversas [buscar termo\|abrir N\|apagar N\|on\|off]` | Lista, busca, reabre e apaga as conversas guardadas |
@@ -368,13 +374,13 @@ No terminal:
 | :--- | :--- | :--- |
 | Pesquisa e páginas | O texto da busca e o endereço da página | Buscadores e o site visitado |
 | Notícias | O assunto pedido e o título da matéria que você quer ouvir | Google Notícias, G1, Bing, DuckDuckGo e o site da matéria |
-| Clima | O nome da cidade e as coordenadas dela | OpenStreetMap e Open-Meteo |
+| Clima | O nome da cidade e as coordenadas dela (a tela inicial consulta as coordenadas do local salvo a cada 20 minutos, no máximo, e nunca sem internet) | OpenStreetMap e Open-Meteo |
 | Mapas | O lugar buscado e a sua posição | OpenStreetMap e Photon |
 | Localização automática | Identificadores e sinal dos roteadores próximos, sem os nomes das redes | BeaconDB |
 | Gemini | Só o texto da pergunta, sem a conversa nem os documentos | Google |
 | Reconhecer música | Uma assinatura calculada do trecho ouvido (não o áudio) | Shazam, pelo SongRec |
 | Gerar imagens | O prompt em inglês escrito a partir do pedido | Cloudflare Workers AI, se configurada, ou Pollinations |
-| Cérebro na nuvem (se você escolher) | A conversa inteira, com os resultados das habilidades | Google, Anthropic ou OpenAI |
+| Cérebro na nuvem (se você escolher) | A conversa inteira, com os resultados das habilidades, e o seu nome (o e-mail não vai) | Google, Anthropic ou OpenAI |
 | Servidores MCP | Os argumentos das ferramentas chamadas | O servidor configurado (local ou remoto) |
 | Nextcloud | As tarefas e os eventos que você criar ou consultar. Com ele conectado, "me lembra de..." também vira tarefa | Só o seu servidor |
 | IP e teste de conexão | Uma consulta do seu IP público e o ping | ipify e o endereço testado |
@@ -419,7 +425,7 @@ Chaves e tokens (Gemini, Claude, GPT, Cloudflare e segredos dos servidores MCP) 
 
 O projeto foi feito para computadores sem placa de vídeo e com pouca RAM.
 
-- **Respostas instantâneas:** hora, volume, timers, contas, programas, clima, mapas e outros pedidos comuns não passam pelo modelo.
+- **Respostas instantâneas:** hora, volume, timers, contas, conversões de unidade (*"5 milhas em km"*, *"100 °F em celsius"*), programas, clima, mapas e outros pedidos comuns não passam pelo modelo.
 - **Só as ferramentas necessárias:** cada ferramenta enviada ao modelo custa segundos. Perguntas conceituais não enviam nenhuma.
 - **Resposta em tempo real:** o texto aparece e a voz começa enquanto o restante ainda é gerado.
 - **Respostas breves:** numa pergunta simples, a resposta para no fim da frase depois de uns 700 caracteres e avisa que tem mais; "continue" traz o resto. Pedidos de explicação, passo a passo, comparação, listas ou código ficam inteiros. Na CPU, cada palavra a menos é tempo a menos.
@@ -430,7 +436,7 @@ O projeto foi feito para computadores sem placa de vídeo e com pouca RAM.
 
 - **Janela separada:** a interface roda em outro processo e não trava enquanto o modelo trabalha. Escondida por um minuto e meio, ela sai da memória; na bandeja, o Kepler ocupa cerca de 150 MB, e mais 180 MB e um décimo de um núcleo com a palavra de ativação ligada.
 
-**Raciocínio:** `/pensar on`, a frase *"ativar raciocínio"* ou a chave em Configurações fazem o modelo pensar antes de responder. Só vale para modelos que têm esse modo (o `qwen2.5:3b-instruct` padrão não tem). Ajuda em contas e problemas de vários passos, mas na CPU cada resposta passa a levar de dezenas de segundos a minutos: num teste com o `qwen3:1.7b`, a mesma pergunta levou 1,2 s sem raciocínio e 12,8 s com ele. O raciocínio não aparece na resposta, e o rodapé mostra quanto tempo ele levou.
+**Raciocínio:** `/pensar on`, a frase *"ativar raciocínio"* ou a chave em Configurações fazem o modelo pensar antes de responder. Só vale para modelos que têm esse modo (o `qwen2.5:3b-instruct` padrão não tem). Ajuda em contas e problemas de vários passos, mas na CPU cada resposta passa a levar de dezenas de segundos a minutos: num teste com o `qwen3:1.7b`, a mesma pergunta levou 1,2 s sem raciocínio e 12,8 s com ele. O raciocínio não entra na resposta nem no histórico: aparece à parte (na janela, num bloco recolhível; no terminal, em cinza antes da resposta, ou oculto com `/pensar ocultar`), e o rodapé mostra quanto tempo ele levou.
 
 `/desempenho` define quantos núcleos o modelo usa. O padrão é o `equilibrado`, que chega perto da velocidade do `maximo` e deixa um núcleo livre para o resto do computador. Medido em um i5-1035G1 (4 núcleos) com `qwen2.5:3b-instruct`:
 

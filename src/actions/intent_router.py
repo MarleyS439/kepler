@@ -73,7 +73,8 @@ class RobustIntentRouter:
     # Mapeamento de Skills para padrões de alta fidelidade
     SKILL_RULES = {
         "maps": {
-            "keywords": {"maps", "mapa", "mapas", "endereco", "trajeto", "quilometros", "km"},
+            # Sem "km" e "quilômetros": aparecem em conversões ("5 milhas em km"); rota e distância têm os padrões abaixo
+            "keywords": {"maps", "mapa", "mapas", "endereco", "trajeto"},
             "patterns": [
                 re.compile(r"\b(?:perto|proxim[oa]s?) (?:de mim|daqui|d[aeo]s?)\b|\b(?:por|aqui) perto\b"),
                 re.compile(r"\bonde (?:eu )?(?:estou|fica|moro)\b|\bminha localizacao\b"),
@@ -301,6 +302,7 @@ class RobustIntentRouter:
             "patterns": [
                 re.compile(r"\b(estude|estudar|aprenda|aprender)\s+(a\s+pasta|o\s+diretorio)\b"),
                 re.compile(r"\b(o\s+que\s+os\s+arquivos\s+de\s+estudo\s+dizem|na\s+base\s+de\s+estudo)\b"),
+                re.compile(r"\b(o\s+que|quais\s+pastas)\s+(voce\s+)?(ja\s+)?(estudou|aprendeu\s+das\s+pastas)\b"),
             ],
             "weight": 3,
         },

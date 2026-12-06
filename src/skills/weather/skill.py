@@ -168,3 +168,65 @@ class WeatherSkill(Skill):
             return f"Erro ao consultar clima: Falha de conexão ({e})."
         except Exception as e:
             return f"Erro ao processar dados meteorológicos: {e}"
+
+
+_GLANCE: Dict[str, Any] = {}
+GLANCE_SECONDS = 20 * 60
+
+
+def _icon(code: int, day: bool) -> str:
+    """Ícone do tema para o código do tempo (WMO)."""
+    if code == 0:
+        return "weather-clear" if day else "weather-clear-night"
+    if code in (1, 2):
+        return "weather-few-clouds" if day else "weather-few-clouds-night"
+    if code == 3:
+        return "weather-overcast"
+    if code in (45, 48):
+        return "weather-fog"
+    if code >= 95:
+        return "weather-storm"
+    if 71 <= code <= 77 or code in (85, 86):
+        return "weather-snow"
+    return "weather-showers"
+
+
+def glance() -> Dict[str, Any]:
+    """
+    O tempo agora no local salvo, para a tela inicial: cidade, temperatura, condição, ícone, máxima, mínima e chance de
+    chuva. Vazio sem local salvo (não detecta a localização sozinho), sem internet ou com erro. Guardado por 20 minutos.
+    """
+    import time
+
+    from config import config
+
+    if config.OFFLINE_MODE:
+        return {}
+    if _GLANCE and time.monotonic() - _GLANCE["at"] < GLANCE_SECONDS:
+        return _GLANCE["data"]
+    place = location.saved_place()
+    if not place:
+        return {}
+    try:
+        response = requests.get("https://api.open-meteo.com/v1/forecast", timeout=6, params={
+            "latitude": place.lat, "longitude": place.lon, "timezone": "auto", "forecast_days": 1,
+            "current": "temperature_2m,weather_code,is_day",
+            "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+        })
+        response.raise_for_status()
+        data = response.json()
+        current, daily = data.get("current", {}), data.get("daily", {})
+        code = int(current.get("weather_code", 0))
+        found = {
+            "city": place.name.split(",")[0],
+            "temp": round(float(current["temperature_2m"])),
+            "condition": WMO_CODES.get(code, ""),
+            "icon": _icon(code, bool(current.get("is_day", 1))),
+            "max": round(float((daily.get("temperature_2m_max") or [0])[0])),
+            "min": round(float((daily.get("temperature_2m_min") or [0])[0])),
+            "rain": int((daily.get("precipitation_probability_max") or [0])[0] or 0),
+        }
+    except (requests.exceptions.RequestException, ValueError, KeyError, TypeError):
+        return {}
+    _GLANCE.update(at=time.monotonic(), data=found)
+    return found

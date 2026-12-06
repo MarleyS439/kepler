@@ -36,7 +36,7 @@ from skills.nextcloud import client as nextcloud
 from skills.registry import registry
 from ui import events, prompt
 from ui.commands import COMMANDS
-from ui.completion import SUGGESTIONS, AssistantCompleter
+from ui.completion import AssistantCompleter
 from ui.theme import console
 
 _MODES = ("texto", "voz", "hibrido")
@@ -312,12 +312,39 @@ class Bridge:
             commands=[{"name": c.names[0], "usage": c.usage, "text": c.help, "group": c.group} for c in COMMANDS],
             feedback=self._feedback(),
             reasons=[{"name": name, "text": text} for name, text in feedback.REASONS.items()],
-            examples=[{"text": text, "kind": kind} for text, kind in SUGGESTIONS],
+            examples=self._home()["examples"],
+            profile=self._profile(),
             conversations=conversations.listing(),
             conversations_enabled=conversations.enabled(),
             memory=self._memory(),
             preferences=preferences.load(),
         )
+
+    @staticmethod
+    def _profile() -> Dict[str, Any]:
+        from memory import profile
+
+        return profile.load()
+
+    @staticmethod
+    def _home() -> Dict[str, Any]:
+        """Tela inicial: o tempo agora, o primeiro nome e a foto do usuário e os exemplos que funcionam agora."""
+        from memory import profile
+        from skills.ktasks.skill import enabled as ktasks_enabled
+        from skills.registry import registry
+        from skills.weather.skill import glance as weather
+        from ui import examples
+
+        eyes = registry.get("eyes")
+        ready = {
+            examples.ONLINE: not config.OFFLINE_MODE,
+            examples.KTASKS: ktasks_enabled(),
+            examples.NEXTCLOUD: nextcloud.load_account() is not None,
+            examples.CAMERA: bool(eyes and eyes.available()),
+        }
+        me = profile.load()
+        return {"weather": weather(), "user": me.get("first_name", ""), "avatar": me.get("avatar", ""),
+                "examples": examples.as_list(ready)}
 
     @staticmethod
     def _memory() -> Dict[str, Any]:
@@ -430,7 +457,7 @@ class Bridge:
                 elif message["type"] == "today":
                     from skills.ktasks.skill import glance
 
-                    self.emit("today", **glance())
+                    self.emit("today", **glance(), **self._home())
                 elif self._queries.empty():
                     self.emit("completions", id=message.get("id"), items=self._complete(str(message.get("text") or ""), bool(message.get("tab"))))
             except Exception as exc:

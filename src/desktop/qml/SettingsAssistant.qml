@@ -5,7 +5,12 @@ import org.kde.kirigami as Kirigami
 import org.kde.kirigamiaddons.formcard as FormCard
 
 FormCard.FormCardPage {
-    title: "Assistente"
+    id: page
+
+    readonly property var profile: backend.details.profile ?? ({})
+
+    title: "Você e o assistente"
+    Component.onCompleted: backend.loadDetails()
 
     FormCard.FormCard {
         Layout.topMargin: Kirigami.Units.largeSpacing
@@ -24,6 +29,50 @@ FormCard.FormCardPage {
             text: "Salvar o nome"
             icon.name: "document-save"
             onClicked: backend.command(`/nome ${assistantName.text.trim()}`)
+        }
+    }
+
+    FormCard.FormHeader {
+        title: "Você"
+    }
+    FormCard.FormCard {
+        FormCard.FormTextDelegate {
+            text: page.profile.name_custom || page.profile.email_custom ? "Escritos aqui no Kepler" : `Lidos de ${page.profile.source ?? "seu sistema"}`
+            description: "Ele chama você pelo nome. O e-mail só vai para o modelo local, nunca para um serviço na nuvem"
+            icon.name: "user-identity"
+        }
+        FormCard.FormTextFieldDelegate {
+            id: userName
+
+            label: "Seu nome"
+            text: page.profile.name ?? ""
+            onAccepted: backend.command(`/eu nome ${text.trim()}`)
+        }
+        FormCard.FormTextFieldDelegate {
+            id: userEmail
+
+            label: "Seu e-mail"
+            text: page.profile.email ?? ""
+            inputMethodHints: Qt.ImhEmailCharactersOnly
+            onAccepted: backend.command(`/eu email ${text.trim()}`)
+        }
+        FormCard.FormButtonDelegate {
+            visible: userName.text.trim() !== (page.profile.name ?? "") || userEmail.text.trim() !== (page.profile.email ?? "")
+            text: "Salvar"
+            icon.name: "document-save"
+            onClicked: {
+                if (userName.text.trim() !== (page.profile.name ?? ""))
+                    backend.command(`/eu nome ${userName.text.trim()}`);
+                if (userEmail.text.trim() !== (page.profile.email ?? ""))
+                    backend.command(`/eu email ${userEmail.text.trim()}`);
+            }
+        }
+        FormCard.FormButtonDelegate {
+            visible: !!(page.profile.name_custom || page.profile.email_custom)
+            text: "Usar os do sistema"
+            description: "Os de Configurações do Sistema → Usuários"
+            icon.name: "edit-undo"
+            onClicked: backend.command("/eu sistema")
         }
     }
 

@@ -118,6 +118,9 @@ class AgentOutput:
     def text(self, delta: str) -> None:
         """Novo trecho da resposta."""
 
+    def reasoning(self, delta: str) -> None:
+        """Novo trecho do raciocínio do modelo (só modelos com raciocínio, com /pensar on). Não entra na resposta."""
+
     def tool_start(self, name: str, args: Dict[str, Any]) -> None:
         """Uma ferramenta vai ser executada (pode pedir autorização no terminal)."""
 
@@ -450,11 +453,12 @@ class Agent:
         try:
             for chunk in stream:
                 if chunk.thinking:
-                    # O raciocínio não entra na resposta: só avisa que o modelo está pensando
+                    # O raciocínio não entra na resposta nem no histórico: aparece à parte, recolhível
                     if thinking_since is None:
                         thinking_since = time.monotonic()
                         out.thinking("Raciocinando")
                     reply.thinking_tokens += 1
+                    out.reasoning(chunk.thinking)
                 if chunk.text and thinking_since is not None:
                     reply.thinking_seconds += time.monotonic() - thinking_since
                     thinking_since = None

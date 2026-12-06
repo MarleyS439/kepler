@@ -100,9 +100,39 @@ Kirigami.ScrollablePage {
                     display: QQC2.AbstractButton.IconOnly
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: text
-                    onClicked: backend.command("/conversas apagar " + row.modelData.id)
+                    onClicked: {
+                        removal.target = row.modelData;
+                        removal.open();
+                    }
                 }
             }
         }
+    }
+
+    Kirigami.PromptDialog {
+        id: removal
+
+        property var target: ({})
+
+        title: "Apagar a conversa?"
+        subtitle: `“${target.title ?? ""}” e as ${target.questions ?? 0} perguntas dela serão apagadas, e o que ela deixou na memória também. Não dá para desfazer.`
+        dialogType: Kirigami.PromptDialog.Warning
+        preferredWidth: Kirigami.Units.gridUnit * 24
+        standardButtons: Kirigami.Dialog.NoButton
+        customFooterActions: [
+            Kirigami.Action {
+                text: "Apagar"
+                icon.name: "edit-delete"
+                onTriggered: {
+                    backend.command("/conversas apagar " + removal.target.id);
+                    removal.close();
+                }
+            },
+            Kirigami.Action {
+                text: "Cancelar"
+                icon.name: "dialog-cancel"
+                onTriggered: removal.close()
+            }
+        ]
     }
 }

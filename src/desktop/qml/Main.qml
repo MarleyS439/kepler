@@ -1,4 +1,5 @@
 // Janela principal: barra lateral com as páginas e o diálogo de autorização.
+import QtCore
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
@@ -32,11 +33,90 @@ Kirigami.ApplicationWindow {
 
     Component.onCompleted: openPage("chat")
 
+    // A barra lateral lembra se ficou aberta ou recolhida
+    Settings {
+        id: sidebarSettings
+
+        category: "sidebar"
+        property bool collapsed: true
+    }
+
     globalDrawer: Kirigami.GlobalDrawer {
+        id: sidebar
+
         modal: false
         collapsible: true
-        collapsed: true
+        collapsed: sidebarSettings.collapsed
+        onCollapsedChanged: sidebarSettings.collapsed = collapsed
         showHeaderWhenCollapsed: false
+
+        // Aberta: quem está usando, com a foto e o nome das Configurações do Sistema
+        topContent: [
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.margins: Kirigami.Units.smallSpacing
+                visible: !sidebar.collapsed
+                spacing: Kirigami.Units.largeSpacing
+
+                Kirigami.Avatar {
+                    implicitWidth: Kirigami.Units.iconSizes.large
+                    implicitHeight: implicitWidth
+                    name: backend.today.user || backend.state.name
+                    source: backend.today.avatar ? "file://" + backend.today.avatar : ""
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        text: backend.today.user ? `Olá, ${backend.today.user}` : "Olá!"
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        text: `${backend.state.name} · ${backend.state.offline ? "sem internet" : "online"}`
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.disabledTextColor
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+        ]
+
+        // Borda que se arrasta com o mouse: para a direita abre, para a esquerda recolhe; duplo clique alterna
+        MouseArea {
+            parent: sidebar.contentItem?.parent ?? sidebar
+            anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
+            width: Kirigami.Units.smallSpacing * 1.5
+            z: 100
+            hoverEnabled: true
+            cursorShape: Qt.SizeHorCursor
+            property real startX: 0
+            onPressed: mouse => startX = mouse.x
+            onPositionChanged: mouse => {
+                if (!pressed)
+                    return;
+                if (mouse.x - startX > Kirigami.Units.gridUnit && sidebar.collapsed)
+                    sidebar.collapsed = false;
+                else if (startX - mouse.x > Kirigami.Units.gridUnit && !sidebar.collapsed)
+                    sidebar.collapsed = true;
+            }
+            onDoubleClicked: sidebar.collapsed = !sidebar.collapsed
+            QQC2.ToolTip.visible: containsMouse && !pressed
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            QQC2.ToolTip.text: sidebar.collapsed ? "Arraste para a direita para abrir" : "Arraste para a esquerda para recolher"
+
+            Rectangle {
+                anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
+                width: 2
+                color: Kirigami.Theme.highlightColor
+                opacity: parent.containsMouse || parent.pressed ? 0.8 : 0
+                Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
+            }
+        }
+
         actions: [
             Kirigami.Action {
                 text: "Conversa"
@@ -57,6 +137,14 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.openPage("eyes")
             },
             Kirigami.Action {
+                text: "O que posso pedir"
+                icon.name: "help-hint"
+                onTriggered: {
+                    root.openPage("chat");
+                    root.pageStack.push(Qt.resolvedUrl("ExamplesPage.qml"));
+                }
+            },
+            Kirigami.Action {
                 text: "Habilidades"
                 icon.name: "preferences-plugin"
                 checked: root.current === "skills"
@@ -67,6 +155,9 @@ Kirigami.ApplicationWindow {
                 icon.name: "office-chart-bar"
                 checked: root.current === "feedback"
                 onTriggered: root.openPage("feedback")
+            },
+            Kirigami.Action {
+                separator: true
             },
             Kirigami.Action {
                 text: "Configurações"
