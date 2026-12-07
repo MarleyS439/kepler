@@ -40,6 +40,7 @@ from skills.ktasks.skill import KTasksSkill
 from skills.eyes.skill import EyesSkill
 from skills.song.skill import SongSkill
 from skills.image.skill import ImageSkill
+from skills.plot.skill import PlotSkill
 
 
 # Partes das descrições de parâmetros que não ajudam o modelo a preencher o valor
@@ -248,6 +249,7 @@ class SkillRegistry:
         self.register(EyesSkill())
         self.register(SongSkill())
         self.register(ImageSkill())
+        self.register(PlotSkill())
         self.register(MapsSkill())
 
 

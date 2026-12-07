@@ -429,6 +429,7 @@ TOOL_BRIEFS: Dict[str, str] = {
     "ktasks": "Tarefas, rotina e agenda do usuário no KTasks: 'day' resume o dia (rotina, tarefas e compromissos), 'list_tasks', 'list_routine', 'add_task', 'complete_task', 'open'. Em when, copie a data como ele disse.",
     "image": "Gera imagens: 'generate' com a descrição nas palavras do usuário; 'again' faz outra versão da última; 'change' altera a última (estilo, cores, detalhes).",
     "song": "Reconhece a música que está tocando (no computador ou no ambiente) ouvindo uns segundos: use para 'que música é essa?', 'quem canta essa?'.",
+    "plot": "Gráfico interativo na conversa: 'function' desenha funções de x (expression, x_min, x_max; derivative e integral mostram a derivada e a área), 'data' faz barras com values e labels. Use para plotar e para mostrar exemplos de cálculo; nunca escreva código para isso.",
     "media": "Música e vídeo em reprodução: 'play', 'pause', 'next', 'previous', 'stop' e 'status' (o que está tocando).",
 }
 

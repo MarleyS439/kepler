@@ -65,7 +65,7 @@ Item {
         x: Math.round((message.width - message.columnWidth) / 2)
         width: message.columnWidth
         sourceComponent: ({ user: userRow, header: headerRow, text: textRow, code: codeRow, tool: toolRow, block: blockRow, footer: footerRow, day: dayRow,
-                            reasoning: reasoningRow, agenda: agendaRow })[message.kind] ?? noticeRow
+                            reasoning: reasoningRow, agenda: agendaRow, chart: chartRow })[message.kind] ?? noticeRow
     }
 
     // Uma ferramenta usada: o ícone e o nome da habilidade, o que ela fez e, num selo, se deu certo
@@ -659,6 +659,21 @@ Item {
                     }
                     // Enquanto pensa, acompanha o fim do texto
                     onTextChanged: if (thought.live) Qt.callLater(() => scroller.QQC2.ScrollBar.vertical.position = 1 - scroller.QQC2.ScrollBar.vertical.size)
+                }
+            }
+        }
+    }
+
+    Component {
+        id: chartRow
+
+        ChartCard {
+            title: message.body
+            chart: {
+                try {
+                    return JSON.parse(message.detail).chart ?? {};
+                } catch (e) {
+                    return {};
                 }
             }
         }

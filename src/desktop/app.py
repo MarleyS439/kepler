@@ -894,7 +894,7 @@ class Backend(QObject):
     def _on_event(self, message: Dict[str, Any]) -> None:
         kind = message.pop("type", "")
         quiet = message.pop("quiet", False)
-        if self._card and kind not in ("text", "status", "reply", "agenda", "tool", "busy"):
+        if self._card and kind not in ("text", "status", "reply", "agenda", "chart", "tool", "busy"):
             self._show_card()
         if kind == "status":
             self._on_status(message)
@@ -905,7 +905,7 @@ class Backend(QObject):
             delta = self._card_text(message["delta"])
             if delta:
                 self._conversation.feed(delta)
-        elif kind == "agenda":
+        elif kind in ("agenda", "chart"):
             self._show_card()
             self._card = {"kind": kind, "data": message, "seen": ""}
         elif kind == "reasoning":

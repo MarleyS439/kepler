@@ -54,7 +54,7 @@
     f2Title: "Voz & Palavra de Ativação",
     f2Desc: "Diga “Kepler” mesmo com a janela fechada. A voz começa enquanto o resto da resposta ainda está sendo escrito, e o Enter interrompe a fala.",
     f3Title: "Respostas Instantâneas",
-    f3Desc: "Hora, volume, timers, contas, programas, clima e mapas nem passam pelo modelo. Só o que precisa de IA vai para ela, só com as ferramentas necessárias, e perguntas simples têm respostas curtas: “continue” traz o resto.",
+    f3Desc: "Hora, volume, timers, contas, programas, clima e mapas nem passam pelo modelo. Só o que precisa de IA vai para ela, só com as ferramentas necessárias, e perguntas simples têm respostas curtas: “continue” traz o resto. “Plote x² − 2x de 0 a 10” desenha um gráfico interativo, com a derivada e a integral se você pedir.",
     f4Title: "Documentos & Estudo",
     f4Desc: "Lê PDF, Word, planilhas e texto pelo nome aproximado, responde perguntas sobre eles, estuda pastas e lê ou descreve imagens. E lembra o que você contou e o que já leu, com uma busca local de menos de 1 ms, sem gastar o modelo. Caminhos e sites citados viram links que abrem com um clique.",
     f5Title: "Web, Mapas & Notícias",

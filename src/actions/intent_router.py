@@ -348,6 +348,11 @@ class RobustIntentRouter:
             ],
             "weight": 4,
         },
+        "plot": {
+            "keywords": {"grafico", "graficos", "plot", "plote", "plotar", "plota", "plotagem", "curva", "derivada", "integral", "funcao"},
+            "patterns": [re.compile(r"\b(calculo (diferencial|integral)|f\s*\(\s*x\s*\))")],
+            "weight": 4,
+        },
         "gemini": {
             "keywords": {
                 "gemini", "google gemini", "pergunte ao gemini", "consulte o gemini",
@@ -389,6 +394,7 @@ class RobustIntentRouter:
         "desktop": "print screenshot captura tela monitor display bloquear trancar sessao suspender dormir",
         "knowledge": "estudar aprender base conhecimento rag apostila materia aula resumo estudo",
         "media": "musica faixa tocar pausar proxima anterior player spotify video reproducao",
+        "plot": "grafico plot plotar curva funcao derivada integral area parabola seno cosseno barras valores eixo",
         "gemini": "gemini google ia nuvem perguntar consultar raciocinio complexo explicar",
     }
 

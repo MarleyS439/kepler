@@ -24,7 +24,7 @@ O `piper-worker` é um programa independente. O assistente o executa em outro pr
 | Apache-2.0 | openwakeword (código), requests |
 | MIT-CMU | Pillow |
 
-A janela do KDE Plasma usa os pacotes do próprio sistema, sem incluí-los nem modificá-los: PySide6 e Qt, Kirigami, Kirigami Addons, qqc2-desktop-style, LayerShellQt e PyGObject, sob a LGPL. A licença do Kepler não impede substituir essas bibliotecas por outras versões compatíveis, inclusive modificadas, nem a engenharia reversa necessária para depurar essas modificações.
+A janela do KDE Plasma usa os pacotes do próprio sistema, sem incluí-los nem modificá-los: PySide6 e Qt (inclusive o QtQuick Shapes, que desenha os gráficos), Kirigami, Kirigami Addons, qqc2-desktop-style, LayerShellQt e PyGObject, sob a LGPL. A licença do Kepler não impede substituir essas bibliotecas por outras versões compatíveis, inclusive modificadas, nem a engenharia reversa necessária para depurar essas modificações.
 
 As dependências delas usam licenças permissivas (MIT, BSD, Apache-2.0, PSF) ou MPL-2.0 (certifi e tqdm), que vale só para os arquivos dessas bibliotecas.
 

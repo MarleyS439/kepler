@@ -159,6 +159,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | Preferências | Lembra o que você pedir em todas as conversas, como o estilo de resposta ou os programas que usa. Veja com `/preferencias` | *"Lembre que eu prefiro respostas em tópicos"* |
 | `song` 🌐 | Reconhece a música que está tocando no computador ou no ambiente (TV, rádio, celular), de graça e sem chave. Com um player tocando, responde pelo player, sem internet | *"Que música é essa?"*, *"Quem canta essa?"* |
 | `image` 🌐 | Gera imagens a partir de uma descrição, de graça: pela Cloudflare (FLUX.1) com uma conta gratuita, ou pelo Pollinations sem conta. A imagem aparece na conversa e fica em `~/Imagens/Kepler` | *"Gere uma imagem de um farol na tempestade"*, *"Faz outra"*, *"Agora em estilo aquarela"* |
+| `plot` | Desenha gráficos interativos na conversa: funções de x, com derivada e integral, e barras com valores. No terminal, em braille | *"Plote x² - 2x de 0 a 10 com a derivada"* |
 | `media` | Controla música e vídeo de qualquer player | *"Pausa a música"* |
 | `clipboard` | Lê e escreve na área de transferência | *"O que está copiado?"* |
 | `notify` | Envia notificações na área de trabalho | *"Me mande uma notificação dizendo oi"* |
@@ -229,6 +230,17 @@ O modelo do detector é baixado na primeira vez que os olhos ligam, o do reconhe
 Medido com prévias de pop, sertanejo, funk e eletrônica: 5 segundos bastam, mesmo com ruído forte por cima, e a consulta leva menos de meio segundo. Música clássica com muito ruído falha. Do pedido à resposta são uns 7 segundos.
 
 O SongRec usa o serviço do Shazam de forma não oficial: funciona há anos, mas pode parar sem aviso, e aí o Kepler diz que o serviço não respondeu. O trecho gravado fica na pasta temporária da sessão e é apagado logo depois.
+
+### Gráficos
+
+*"Plote x² - 2x de 0 a 10"*, *"gráfico de sen(x) com a derivada"*, *"desenhe x³ - 3x de -2 a 2 com a integral"* ou *"gráfico dos gastos: jan 120, fev 80, mar 200"*:
+
+- **Interativo na janela:** o gráfico aparece como um cartão na conversa, com as cores do tema. Passe o mouse para ver os valores de cada linha, role para aproximar, arraste para mover e dê um duplo clique para voltar ao gráfico inteiro.
+- **Cálculo:** a derivada aparece tracejada e a integral pinta a área e diz quanto ela vale (regra de Simpson). Em explicações de cálculo, o modelo pode desenhar um exemplo.
+- **Escrito como você escreve:** `x²`, `2x`, `3(x+1)`, `sen x`, `√x`, `ln x`, `e^-x`, `2,5x` e `pi` valem. Pedidos assim nem passam pelo modelo e saem na hora.
+- **Seguro:** o modelo nunca escreve código para isso, só manda a função e o intervalo. A conta é feita pela árvore sintática, sem `eval` de texto livre: só passam números, `x`, operações e funções matemáticas. Pontos fora do domínio (log de negativo) e assíntotas (tan, 1/x) viram buracos na linha, e picos isolados não achatam a escala.
+- **No terminal:** a mesma conta vira um gráfico em caracteres braille, e os valores, barras de texto.
+- **Leve e sem dependência nova:** o desenho usa o QtQuick Shapes, que já faz parte do Qt Quick. O QtCharts não é usado porque a versão aberta dele é só GPL.
 
 ### Gerar imagens
 
