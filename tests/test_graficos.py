@@ -82,6 +82,48 @@ class SkillTest(unittest.TestCase):
             self.assertIn("não existe", PlotSkill().execute(action="function", expression="tan(x)", x_min=0, x_max=3, integral=True))
 
 
+class SceneTest(unittest.TestCase):
+    def test_scene_goes_to_the_window_with_meshes(self):
+        from skills.plot.skill import PlotSkill
+        sent = []
+        with patch("ui.events.active", return_value=True), patch("ui.events.emit", side_effect=lambda kind, **d: sent.append((kind, d))):
+            reply = PlotSkill().execute(action="scene", scene="esfera: r=2\ncone: r=1, h=2\nhelix: r=1")
+        self.assertIn("esfera, cone, hélice", reply)
+        chart = sent[0][1]["chart"]
+        self.assertEqual((chart["kind"], chart["objects"]), ("scene", ["esfera", "cone", "hélice"]))
+        self.assertTrue(chart["surfaces"][0]["fine"] and chart["surfaces"][0]["coarse"])
+        self.assertEqual(len(chart["curves"]), 1)
+        # Formas sem posição ficam lado a lado
+        middles = [sum(p[0] for row in s["fine"] for p in row if p) / sum(1 for row in s["fine"] for p in row if p) for s in chart["surfaces"][:2]]
+        self.assertLess(middles[0], middles[1])
+
+    def test_terminal_and_flat_curves(self):
+        from skills.plot.skill import PlotSkill
+        with patch("ui.events.active", return_value=False):
+            sphere = PlotSkill().execute(action="scene", scene="sphere: r=1")
+            circle = PlotSkill().execute(action="scene", scene="circle: r=2")
+            parabola = PlotSkill().execute(action="scene", scene="y = x^2")
+            broken = PlotSkill().execute(action="scene", scene="x = cos(t)")
+        self.assertIn("```", sphere)
+        self.assertIn("z = 0 a 0", circle)
+        self.assertIn("f(x) = x²", parabola)  # só funções de x: o gráfico 2D de sempre
+        self.assertIn("Não consegui", broken)
+
+    def test_requests(self):
+        from skills.plot.requests import handle
+        calls = []
+        run = lambda name, **args: calls.append(args) or "ok"
+        handle("desenhe uma esfera de raio 2", run)
+        handle("mostre um cubo de lado 3 e um cone de raio 1 e altura 2", run)
+        handle("plote z = x² - y²", run)
+        self.assertEqual([c["scene"] for c in calls], ["sphere: r=2", "cube: size=3\ncone: r=1, h=2", "z = x² - y²"])
+        for text in ("mostre a caixa de entrada", "desenhe uma bola de futebol", "desenhe um cubo de gelo",
+                     "calcule o volume de um cone de raio 2", "desenhe um gato"):
+            calls.clear()
+            handle(text, run)
+            self.assertFalse(any("scene" in c for c in calls), text)
+
+
 class RequestsTest(unittest.TestCase):
     def route(self, text):
         from actions.deterministic_router import handle_deterministic_command

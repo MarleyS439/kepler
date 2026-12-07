@@ -65,7 +65,8 @@ Item {
         x: Math.round((message.width - message.columnWidth) / 2)
         width: message.columnWidth
         sourceComponent: ({ user: userRow, header: headerRow, text: textRow, code: codeRow, tool: toolRow, block: blockRow, footer: footerRow, day: dayRow,
-                            reasoning: reasoningRow, agenda: agendaRow, chart: chartRow })[message.kind] ?? noticeRow
+                            reasoning: reasoningRow, agenda: agendaRow,
+                            chart: message.detail.indexOf('"kind": "scene"') >= 0 ? sceneRow : chartRow })[message.kind] ?? noticeRow
     }
 
     // Uma ferramenta usada: o ícone e o nome da habilidade, o que ela fez e, num selo, se deu certo
@@ -668,6 +669,21 @@ Item {
         id: chartRow
 
         ChartCard {
+            title: message.body
+            chart: {
+                try {
+                    return JSON.parse(message.detail).chart ?? {};
+                } catch (e) {
+                    return {};
+                }
+            }
+        }
+    }
+
+    Component {
+        id: sceneRow
+
+        SceneCard {
             title: message.body
             chart: {
                 try {

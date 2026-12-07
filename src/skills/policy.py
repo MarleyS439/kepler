@@ -64,7 +64,8 @@ CATALOG: Dict[str, Info] = {
     "image": Info("Gerar imagens", "viewimage", "Informação", "", (
         ("generate", "Gerar uma imagem a partir de uma descrição"), ("again", "Fazer outra versão"), ("change", "Alterar a última imagem"))),
     "plot": Info("Gráficos", "office-chart-line", "Informação", "", (
-        ("function", "Desenhar funções, com derivada e integral"), ("data", "Fazer gráficos de barras com valores"))),
+        ("function", "Desenhar funções, com derivada e integral"), ("data", "Fazer gráficos de barras com valores"),
+        ("scene", "Desenhar em 3D: formas, superfícies e curvas"))),
     "song": Info("Reconhecer música", "media-optical-audio", "Dia a dia", "", (
         ("recognize", "Ouvir e dizer que música está tocando"),)),
     "clipboard": Info("Área de transferência", "edit-paste", "Dia a dia", "", (("read", "Ler o que está copiado"), ("write", "Copiar textos"))),

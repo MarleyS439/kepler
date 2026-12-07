@@ -159,7 +159,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | Preferências | Lembra o que você pedir em todas as conversas, como o estilo de resposta ou os programas que usa. Veja com `/preferencias` | *"Lembre que eu prefiro respostas em tópicos"* |
 | `song` 🌐 | Reconhece a música que está tocando no computador ou no ambiente (TV, rádio, celular), de graça e sem chave. Com um player tocando, responde pelo player, sem internet | *"Que música é essa?"*, *"Quem canta essa?"* |
 | `image` 🌐 | Gera imagens a partir de uma descrição, de graça: pela Cloudflare (FLUX.1) com uma conta gratuita, ou pelo Pollinations sem conta. A imagem aparece na conversa e fica em `~/Imagens/Kepler` | *"Gere uma imagem de um farol na tempestade"*, *"Faz outra"*, *"Agora em estilo aquarela"* |
-| `plot` | Desenha gráficos interativos na conversa: funções de x, com derivada e integral, e barras com valores. No terminal, em braille | *"Plote x² - 2x de 0 a 10 com a derivada"* |
+| `plot` | Desenha gráficos interativos na conversa: funções de x, com derivada e integral, barras com valores e cenas 3D (formas, superfícies e curvas). No terminal, em braille | *"Plote x² - 2x de 0 a 10 com a derivada"* |
 | `media` | Controla música e vídeo de qualquer player | *"Pausa a música"* |
 | `clipboard` | Lê e escreve na área de transferência | *"O que está copiado?"* |
 | `notify` | Envia notificações na área de trabalho | *"Me mande uma notificação dizendo oi"* |
@@ -233,14 +233,15 @@ O SongRec usa o serviço do Shazam de forma não oficial: funciona há anos, mas
 
 ### Gráficos
 
-*"Plote x² - 2x de 0 a 10"*, *"gráfico de sen(x) com a derivada"*, *"desenhe x³ - 3x de -2 a 2 com a integral"* ou *"gráfico dos gastos: jan 120, fev 80, mar 200"*:
+*"Plote x² - 2x de 0 a 10"*, *"gráfico de sen(x) com a derivada"*, *"desenhe x³ - 3x de -2 a 2 com a integral"*, *"gráfico dos gastos: jan 120, fev 80, mar 200"*, *"desenhe uma esfera de raio 2"* ou *"plote z = x² - y²"*:
 
 - **Interativo na janela:** o gráfico aparece como um cartão na conversa, com as cores do tema. Passe o mouse para ver os valores de cada linha, role para aproximar, arraste para mover e dê um duplo clique para voltar ao gráfico inteiro.
 - **Cálculo:** a derivada aparece tracejada e a integral pinta a área e diz quanto ela vale (regra de Simpson). Em explicações de cálculo, o modelo pode desenhar um exemplo.
 - **Escrito como você escreve:** `x²`, `2x`, `3(x+1)`, `sen x`, `√x`, `ln x`, `e^-x`, `2,5x` e `pi` valem. Pedidos assim nem passam pelo modelo e saem na hora.
 - **Seguro:** o modelo nunca escreve código para isso, só manda a função e o intervalo. A conta é feita pela árvore sintática, sem `eval` de texto livre: só passam números, `x`, operações e funções matemáticas. Pontos fora do domínio (log de negativo) e assíntotas (tan, 1/x) viram buracos na linha, e picos isolados não achatam a escala.
-- **No terminal:** a mesma conta vira um gráfico em caracteres braille, e os valores, barras de texto.
-- **Leve e sem dependência nova:** o desenho usa o QtQuick Shapes, que já faz parte do Qt Quick. O QtCharts não é usado porque a versão aberta dele é só GPL.
+- **3D:** formas (esfera, cubo, caixa, cilindro, cone, toro, hélice, círculo, elipse), superfícies *z = f(x, y)* coloridas pela altura, superfícies paramétricas, curvas no espaço e pontos aparecem numa cena que você gira arrastando, aproxima com a roda e aponta para ler as coordenadas. Formas, curvas e pontos mantêm as proporções (a esfera fica redonda), e formas sem posição ficam lado a lado. *"Mostre um cubo de lado 3 e um cone de raio 1 e altura 2"* sai na hora, sem o modelo; ele também pode montar cenas na ação `scene`, uma linha por item (`sphere: r=2`, `torus: R=2, r=0.5`, `x = cos(t)` / `y = sin(t)` / `z = t/5`). O mesmo formato vale no [KLLM](https://github.com/MarleyS439/kllm).
+- **No terminal:** a mesma conta vira um gráfico em caracteres braille, e os valores, barras de texto; as cenas 3D viram uma vista inclinada em braille.
+- **Leve e sem dependência nova:** os gráficos usam o QtQuick Shapes e as cenas 3D o Canvas do Qt Quick, que já fazem parte do Qt Quick. O QtCharts, o Qt Graphs e o Qt Quick 3D não são usados porque as versões abertas deles são só GPL.
 
 ### Gerar imagens
 
