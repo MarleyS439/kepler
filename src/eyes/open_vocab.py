@@ -7,6 +7,7 @@ de imagem, em uns 30 a 100 ms por análise na CPU. Ele não desenha caixas: diz 
 """
 
 import hashlib
+import os
 from collections import deque
 from pathlib import Path
 from typing import Deque, List, Optional, Tuple
@@ -107,12 +108,91 @@ class Recognizer:
         options.inter_op_num_threads = 1
         self.session = ort.InferenceSession(str(model), options, providers=["CPUExecutionProvider"])
 
-    def probabilities(self, image) -> np.ndarray:
+    def embedding(self, image) -> np.ndarray:
+        """O vetor do CLIP para a imagem, normalizado. É ele que se guarda ao ensinar um objeto."""
         found = self.session.run(None, {"pixel_values": prepare(image)})[0][0]
-        found /= np.linalg.norm(found)
+        return found / np.linalg.norm(found)
+
+    def probabilities_from(self, found: np.ndarray) -> np.ndarray:
+        """As probabilidades dos nomes do vocabulário a partir de um vetor já pronto (evita rodar o CLIP de novo)."""
         logits = SCALE * (self.vectors @ found)
         weights = np.exp(logits - logits.max())
         return weights / weights.sum()
+
+    def probabilities(self, image) -> np.ndarray:
+        return self.probabilities_from(self.embedding(image))
+
+
+# Onde ficam os objetos que o usuário ensinou: só o vetor do CLIP e o rótulo, nada de imagem
+TAUGHT_FILE = BASE_DIR / "objetos_ensinados.npz"
+# Objeto ensinado é comparado imagem×imagem (cosseno costuma ser alto): limiar próprio, à parte do vocabulário de texto
+TAUGHT_THRESHOLD = 0.75
+MAX_TAUGHT = 100
+
+
+class Taught:
+    """
+    Os objetos que o usuário ensinou mostrando à câmera.
+
+    Guarda apenas o vetor do CLIP (normalizado) e o rótulo em português, no disco do usuário — nenhuma imagem.
+    Não carrega nenhum modelo: só compara vetores, então serve também com a câmera desligada (listar, esquecer).
+    """
+
+    def __init__(self, path: Optional[Path] = None) -> None:
+        self.path = path or TAUGHT_FILE
+        self.vectors = np.zeros((0, 0), np.float32)
+        self.labels: List[str] = []
+        if self.path.is_file():
+            try:
+                data = np.load(self.path, allow_pickle=False)
+                self.vectors = data["vectors"].astype(np.float32)
+                self.labels = [str(name) for name in data["labels"]]
+            except (OSError, ValueError, KeyError):
+                pass
+
+    def match(self, vector) -> Optional[Tuple[str, float]]:
+        """O objeto ensinado mais parecido com o vetor dado, se passar do limiar; None caso contrário."""
+        if vector is None or not self.labels:
+            return None
+        found = np.asarray(vector, np.float32).ravel()
+        norm = np.linalg.norm(found)
+        if not norm or found.shape[0] != self.vectors.shape[1]:
+            return None
+        scores = self.vectors @ (found / norm)
+        best = int(np.argmax(scores))
+        return (self.labels[best], float(scores[best])) if scores[best] >= TAUGHT_THRESHOLD else None
+
+    def add(self, label: str, vector) -> None:
+        """Guarda (ou atualiza) um objeto com esse rótulo e salva. O mais antigo sai se passar de MAX_TAUGHT."""
+        label = " ".join(label.split())
+        found = np.asarray(vector, np.float32).ravel()
+        found = found / np.linalg.norm(found)
+        keep = [i for i, name in enumerate(self.labels) if name.lower() != label.lower()]
+        labels = [self.labels[i] for i in keep]
+        vectors = self.vectors[keep] if labels else np.zeros((0, found.shape[0]), np.float32)
+        if len(labels) >= MAX_TAUGHT:
+            labels, vectors = labels[1:], vectors[1:]
+        self.vectors = np.vstack([vectors, found[None]])
+        self.labels = labels + [label]
+        self._save()
+
+    def remove(self, label: str) -> bool:
+        """Esquece o objeto com esse rótulo. True se havia um para esquecer."""
+        keep = [i for i, name in enumerate(self.labels) if name.lower() != " ".join(label.split()).lower()]
+        if len(keep) == len(self.labels):
+            return False
+        self.labels = [self.labels[i] for i in keep]
+        self.vectors = self.vectors[keep] if keep else np.zeros((0, self.vectors.shape[1]), np.float32)
+        self._save()
+        return True
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_name(f".{self.path.name}.tmp")
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            np.savez(handle, vectors=self.vectors, labels=np.array(self.labels))
+        os.replace(temporary, self.path)
 
 
 class Center:

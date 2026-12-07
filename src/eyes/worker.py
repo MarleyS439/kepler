@@ -218,13 +218,16 @@ class Eyes:
                 self.emit("identified", name="", error=f"o reconhecimento aberto não abriu ({exc.__class__.__name__})")
                 return
             center = open_vocab.Center(recognizer.names, recognizer.background)
-            number, readings = 0, 0
+            number, readings, total = 0, 0, None
             for _ in range(open_vocab.WINDOW):
                 _, number = self.camera.next(number, timeout=2)
                 image = self.camera.latest_color()
                 if image is None:
                     break
-                center.update(recognizer.probabilities(image))
+                # O vetor do CLIP é calculado uma vez e serve tanto ao vocabulário quanto a ensinar/reconhecer objetos
+                vector = recognizer.embedding(image)
+                center.update(recognizer.probabilities_from(vector))
+                total = vector if total is None else total + vector
                 readings += 1
             self._release = threading.Timer(RECOGNIZER_KEEP, self._drop_recognizer)
             self._release.daemon = True
@@ -233,8 +236,10 @@ class Eyes:
             self.emit("identified", name="", error="Ainda não chegou nenhuma imagem da câmera.")
             return
         found = center.current
+        # O vetor médio dos quadros vai junto: é com ele que o Kepler ensina e reconhece os objetos do usuário
+        embedding = [round(float(x), 6) for x in (total / np.linalg.norm(total))] if total is not None else []
         self.emit("identified", name=found[0] if found else "", score=round(found[1], 2) if found else 0.0,
-                  others=found[2] if found else [])
+                  others=found[2] if found else [], embedding=embedding)
 
     def _drop_recognizer(self) -> None:
         with self._recognizer_lock:

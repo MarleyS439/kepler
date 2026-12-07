@@ -2,9 +2,11 @@
 Kepler Eyes: o que a câmera está vendo, ao vivo, e uma descrição ou leitura sob demanda.
 
 - look: o que o detector confirmou, na hora e sem modelo de linguagem.
-- identify: o que a pessoa mostra ou segura. Primeiro o reconhecimento aberto (CLIP, centenas de nomes, menos de
-  1 s); se ele não tiver certeza, o modelo visual, que demora mais. O detector só conhece 80 tipos de objeto.
-- describe: um quadro vai para o modelo visual (moondream); a resposta é traduzida.
+- identify: o que a pessoa mostra ou segura. Primeiro os objetos que ela ensinou e o reconhecimento aberto
+  (CLIP, centenas de nomes, menos de 1 s); se nada bater, o modelo visual, que demora mais.
+- describe / activity: um quadro vai para o modelo visual, que descreve a cena ou diz o que a pessoa faz. Com um
+  modelo que fala português (qwen2.5vl), a resposta já vem em português; com o moondream, vem em inglês e é traduzida.
+- learn / forget / learned: ensina, esquece e lista objetos que o usuário mostra à câmera (guarda só o vetor).
 - read: OCR (Tesseract) num quadro da câmera.
 """
 
@@ -12,7 +14,7 @@ import os
 import re
 import threading
 import time
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, Optional
 
 from eyes.manager import EyesError, eyes
 from skills.base import Skill
@@ -28,6 +30,14 @@ DESCRIBE_TASK = ("Traduza para o português do Brasil esta descrição de uma im
                  "Não comente a qualidade, as cores ou o estilo da foto.")
 NAME_TASK = ("Translate the name of an everyday object from English to Brazilian Portuguese. "
              "Reply with only the Portuguese name, with an indefinite article (um/uma).")
+# Prompts em português, usados direto quando o modelo visual fala português (qwen2.5vl); sem tradução depois.
+SCENE_PT = ("Descreva em no máximo duas frases, em português do Brasil, o que aparece nesta imagem de webcam. "
+            "Não comente a qualidade, as cores ou o estilo da foto.")
+ACTIVITY_PT = ("Em uma frase curta, em português do Brasil, diga o que a pessoa nesta imagem de webcam está fazendo. "
+               "Se não houver nenhuma pessoa, diga só o que aparece.")
+ACTIVITY_EN = "In one short sentence, say what the person in this webcam image is doing."
+ACTIVITY_TASK = ("Traduza para o português do Brasil, em uma frase curta, esta descrição do que a pessoa está fazendo. "
+                 "Não comente a qualidade, as cores ou o estilo da foto.")
 # "holding up a spiral notebook in front of", "shows a smartphone to the camera"
 _HELD = re.compile(
     r"\b(?:holding|holds|held|showing|shows|presenting|presents|displaying|displays)(?: up)? (?:an? |the |his |her |their |some )?"
@@ -60,33 +70,41 @@ class EyesSkill(Skill):
 
     @property
     def description(self) -> str:
-        return ("Olhos pela webcam: 'look' diz o que está à vista, 'identify' diz o que o usuário mostra ou segura, "
-                "'describe' descreve a cena, 'read' lê um texto mostrado à câmera. Liga e desliga a câmera.")
+        return ("Olhos pela webcam: 'look' diz que objetos estão à vista; 'identify' diz o que o usuário mostra ou segura; "
+                "'describe' descreve a cena; 'activity' diz o que a pessoa está fazendo; 'read' lê um texto mostrado à "
+                "câmera; 'learn' guarda o objeto mostrado com o nome em 'label' para reconhecê-lo depois; 'forget' "
+                "esquece um objeto ensinado (nome em 'label', ou 'tudo'); 'learned' lista os objetos ensinados. Liga e desliga a câmera.")
 
     @property
     def parameters(self) -> Dict[str, Any]:
         return {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["look", "identify", "describe", "read", "start", "stop"], "description": "Ação."},
+                "action": {"type": "string",
+                           "enum": ["look", "identify", "describe", "activity", "read", "learn", "forget", "learned", "start", "stop"],
+                           "description": "Ação."},
+                "label": {"type": "string", "description": "Nome do objeto, para 'learn' e 'forget' (ex.: 'minha caneca')."},
             },
             "required": ["action"],
         }
 
     def execute(self, **kwargs: Any) -> str:
         name = str(kwargs.get("action") or "")
-        action = ACTIONS.get(name)
-        if not action:
+        if name not in ACTIONS and name not in ("learn", "forget"):
             return "Erro: ação dos olhos não reconhecida."
         try:
             if name == "start":
                 return start(str(kwargs.get("then") or ""))
+            if name == "learn":
+                return learn(str(kwargs.get("label") or ""))
+            if name == "forget":
+                return forget(str(kwargs.get("label") or ""))
             if name in SEEING and not eyes.on:
                 # Desligados, pergunta se pode ligar em vez de só recusar; o "sim" vem em requests
                 from skills.eyes.requests import offer
 
                 return offer(name)
-            return action()
+            return ACTIONS[name]()
         except EyesError as exc:
             return f"Erro: {exc}"
 
@@ -143,20 +161,32 @@ _download_lock = threading.Lock()
 _downloading = False
 
 
-def _quick_identify() -> str:
-    """O nome pelo reconhecimento aberto; vazio se ele não estiver pronto ou não tiver certeza."""
+def _recognize() -> Optional[Dict[str, Any]]:
+    """O que o reconhecimento aberto vê agora (name, others, embedding). None se o modelo ainda não foi baixado."""
     from eyes import open_vocab
 
     if not open_vocab.model_ready():
         _download_in_background()
-        return ""
-    found = eyes.identify()
-    name = found.get("name") or ""
+        return None
+    return eyes.identify()
+
+
+def _format_quick(reply: Dict[str, Any]) -> str:
+    """A frase 'Parece ...' a partir do reconhecimento aberto; vazia se ele não teve certeza."""
+    name = reply.get("name") or ""
     if not name:
         return ""
-    others = [other for other in found.get("others") or [] if other != name]
+    others = [other for other in reply.get("others") or [] if other != name]
     maybe = f", ou talvez {others[0]}" if others else ""
     return f"Parece {name}{maybe}."
+
+
+def _taught_name(embedding: Any) -> str:
+    """O rótulo de um objeto que o usuário ensinou, se o vetor bater; vazio caso contrário."""
+    from eyes import open_vocab
+
+    match = open_vocab.Taught().match(embedding)
+    return match[0] if match else ""
 
 
 def _download_in_background() -> None:
@@ -184,9 +214,15 @@ def _download_in_background() -> None:
 
 
 def identify() -> str:
-    quick = _quick_identify()
-    if quick:
-        return quick
+    reply = _recognize()
+    if reply is not None:
+        # Um objeto que o usuário ensinou tem prioridade: é específico dele, ao contrário dos nomes genéricos
+        taught = _taught_name(reply.get("embedding"))
+        if taught:
+            return f"Parece {taught}."
+        quick = _format_quick(reply)
+        if quick:
+            return quick
     english = _look_closely()
     if english.startswith(("Erro", "Para descrever")):
         return english
@@ -200,20 +236,28 @@ def identify() -> str:
 
 
 def describe() -> str:
-    english = _look_closely()
-    if english.startswith(("Erro", "Para descrever")):
-        return english
-    return _to_portuguese(english, DESCRIBE_TASK)
+    """Descreve a cena da câmera."""
+    return _scene(SCENE_PT, VISUAL_PROMPT, DESCRIBE_TASK)
 
 
-def _look_closely() -> str:
-    """Descrição em inglês do quadro atual, pelo modelo visual; ou a mensagem de erro."""
-    from skills.vision.skill import VisionSkill
+def activity() -> str:
+    """Diz o que a pessoa diante da câmera está fazendo (a partir de um único quadro)."""
+    return _scene(ACTIVITY_PT, ACTIVITY_EN, ACTIVITY_TASK)
+
+
+def _scene(pt_prompt: str, en_prompt: str, en_task: str) -> str:
+    """
+    Pede ao modelo visual uma descrição em português do quadro atual.
+
+    Com um modelo que fala português (qwen2.5vl), pergunta direto em PT e devolve a resposta; com o moondream
+    (só inglês), pergunta em inglês e traduz. Devolve a mensagem de erro, se houver.
+    """
+    from skills.vision.skill import ENGLISH_ONLY_MODELS, VisionSkill
 
     vision = VisionSkill()
     model = vision._find_available_vlm()
     if not model:
-        return "Para descrever a cena eu preciso de um modelo visual. Instale com: ollama pull moondream"
+        return "Para descrever a cena eu preciso de um modelo visual. Instale com: ollama pull qwen2.5vl:3b"
     path = eyes.snapshot()
     try:
         image = vision._prepare_image_base64(path, max_dim=640)
@@ -221,7 +265,30 @@ def _look_closely() -> str:
         path.unlink(missing_ok=True)
     if not image:
         return "Erro: não consegui preparar a imagem da câmera."
-    return _ask_visual_model(model, image) or "Erro: o modelo visual não respondeu. Tente de novo."
+    english_only = model.lower().startswith(ENGLISH_ONLY_MODELS)
+    answer = _ask_visual_model(model, image, en_prompt if english_only else pt_prompt)
+    if not answer:
+        return "Erro: o modelo visual não respondeu. Tente de novo."
+    return _to_portuguese(answer, en_task) if english_only else answer
+
+
+def _look_closely() -> str:
+    """Descrição em inglês do quadro atual, pelo modelo visual; ou a mensagem de erro. (Usada para identificar objetos.)"""
+    from skills.vision.skill import VisionSkill
+
+    vision = VisionSkill()
+    model = vision._find_available_vlm()
+    if not model:
+        return "Para descrever a cena eu preciso de um modelo visual. Instale com: ollama pull qwen2.5vl:3b"
+    path = eyes.snapshot()
+    try:
+        image = vision._prepare_image_base64(path, max_dim=640)
+    finally:
+        path.unlink(missing_ok=True)
+    if not image:
+        return "Erro: não consegui preparar a imagem da câmera."
+    # Sempre em inglês: é da descrição em inglês que held_object extrai o objeto segurado
+    return _ask_visual_model(model, image, VISUAL_PROMPT) or "Erro: o modelo visual não respondeu. Tente de novo."
 
 
 def read() -> str:
@@ -239,15 +306,64 @@ def read() -> str:
     return f"Li isto:\n{text[:1500]}"
 
 
-def _ask_visual_model(model: str, image: str) -> str:
-    """O moondream descreve bem em inglês e mal em português; a tradução vem depois. Fica na memória por VISUAL_KEEP."""
+def _clean_label(label: str) -> str:
+    return " ".join(str(label).split()).strip(" .\"'").lower()
+
+
+def learn(label: str) -> str:
+    """Guarda o objeto que a pessoa mostra à câmera com o nome dado, para reconhecê-lo depois."""
+    name = " ".join(str(label).split()).strip(" .\"'")
+    if not name:
+        return "Diga como quer que eu chame o objeto, por exemplo: \"guarde isto como minha caneca\"."
+    reply = _recognize()
+    if reply is None:
+        return ("Para aprender objetos eu uso o reconhecimento visual, que ainda está sendo baixado. "
+                "Tente de novo em instantes.")
+    embedding = reply.get("embedding")
+    if not embedding:
+        return "Não consegui captar o objeto. Mostre-o à câmera, bem enquadrado e parado, e tente de novo."
+    from eyes import open_vocab
+
+    open_vocab.Taught().add(name, embedding)
+    return f"Guardei! Vou reconhecer {name} quando você mostrar à câmera de novo."
+
+
+def forget(label: str) -> str:
+    """Esquece um objeto ensinado, ou todos."""
+    from eyes import open_vocab
+
+    store = open_vocab.Taught()
+    cleaned = _clean_label(label)
+    if cleaned in ("", "tudo", "todos", "todas", "tudo o que aprendeu", "o que aprendeu", "todos os objetos"):
+        if not store.labels:
+            return "Não há objetos ensinados para esquecer."
+        total = len(store.labels)
+        for name in list(store.labels):
+            store.remove(name)
+        return f"Esqueci os {total} objetos que você tinha me ensinado." if total > 1 else "Esqueci o único objeto que você tinha me ensinado."
+    name = " ".join(str(label).split()).strip(" .\"'")
+    return f"Pronto, esqueci {name}." if store.remove(name) else f"Não tenho nenhum objeto chamado {name} para esquecer."
+
+
+def learned() -> str:
+    """Lista os objetos que o usuário ensinou."""
+    from eyes import open_vocab
+
+    labels = open_vocab.Taught().labels
+    if not labels:
+        return "Você ainda não me ensinou nenhum objeto. Mostre algo e diga, por exemplo, \"guarde isto como minha caneca\"."
+    return "Objetos que você me ensinou a reconhecer: " + ", ".join(labels) + "."
+
+
+def _ask_visual_model(model: str, image: str, prompt: str = VISUAL_PROMPT) -> str:
+    """Manda a imagem e o prompt ao modelo visual do Ollama. Ele fica na memória por VISUAL_KEEP e depois a libera."""
     import requests
 
     from config import config
 
     payload = {
         "model": model, "stream": False, "keep_alive": VISUAL_KEEP,
-        "messages": [{"role": "user", "content": VISUAL_PROMPT, "images": [image]}],
+        "messages": [{"role": "user", "content": prompt, "images": [image]}],
         "options": {"num_thread": config.NUM_THREAD, "num_predict": 110, "temperature": 0},
     }
     try:
@@ -271,9 +387,11 @@ def _to_portuguese(text: str, task: str) -> str:
     return translated or f"(em inglês) {text}"
 
 
-ACTIONS: Dict[str, Callable[[], str]] = {"look": look, "identify": identify, "describe": describe, "read": read, "stop": stop,
-                                         "start": start}
-SEEING = frozenset({"look", "identify", "describe", "read"})
+ACTIONS: Dict[str, Callable[[], str]] = {"look": look, "identify": identify, "describe": describe, "activity": activity,
+                                         "read": read, "learned": learned, "stop": stop, "start": start}
+# Ações que precisam da câmera ligada (desligada, o Kepler oferece ligar). 'learn' precisa, mas é tratada à parte
+# porque carrega um rótulo; 'forget' e 'learned' não precisam da câmera.
+SEEING = frozenset({"look", "identify", "describe", "activity", "read"})
 
 
 def _translate_name(thing: str) -> str:

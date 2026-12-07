@@ -45,15 +45,34 @@ _LOOK = re.compile(
     rf"|{_YOU}(?:esta|ta) me vendo|(?:olhe|olha|de uma olhada) (?:ao redor|em volta|pela camera|na camera)"
 )
 _DESCRIBE = re.compile(
-    r"(?:o que|que) (?:essa|esta|a|aquela) pessoa(?: (?:nos seus olhos|na camera|na minha frente|ai))? (?:esta|ta) fazendo"
-    r"|"
     rf"(?:descrev[ae]|descricao d[oa])(?: para mim| pra mim)? (?:o que {_YOU}(?:esta |ta )?(?:vendo|ve|enxerga)|a cena|o ambiente|o lugar"
     r"|o que (?:tem|ha) na (?:minha )?frente|o que aparece na camera)"
 )
 # Só com os olhos ligados: desligados, são perguntas comuns
 _DESCRIBE_WHEN_ON = re.compile(
-    r"(?:o que|que) (?:eu )?(?:estou|to|tou) fazendo|(?:como|o que) (?:eu )?(?:estou|to) vestid[oa]|(?:o que|que roupa) (?:eu )?(?:estou|to) vestindo"
-    r"|(?:o que|que) (?:essa|esta|a) pessoa (?:esta|ta) fazendo"
+    r"(?:como|o que) (?:eu )?(?:estou|to) vestid[oa]|(?:o que|que roupa) (?:eu )?(?:estou|to) vestindo"
+)
+# Ação: o que a pessoa está fazendo. "essa pessoa" funciona desligado (oferece ligar); "eu" só faz sentido ligado.
+_ACTIVITY_PERSON = re.compile(r"(?:o que|que) (?:essa|esta|a|aquela) pessoa(?: (?:nos seus olhos|na camera|na minha frente|ai))? (?:esta|ta) fazendo")
+_ACTIVITY_SELF = re.compile(r"(?:o que|que) (?:eu )?(?:estou|to|tou) fazendo")
+# Ensinar: "guarde isto como X", "isto é minha X". Esquecer e listar o que foi ensinado.
+_SHOW = r"(?:isto|isso|este objeto|esta coisa|este item)"
+_LEARN = re.compile(
+    r"(?:guarde|guarda|salve|salva|memorize|memoriza|aprenda|aprende|registre|registra|lembre|lembra)"
+    rf"(?:-se)?(?: {_SHOW}| disto| disso)? (?:como|sendo) (?P<label>.+)"
+    rf"|{_SHOW} (?:e|eh) (?P<label2>(?:o |a |os |as |um |uma |meu |minha |meus |minhas |o meu |a minha )\S.*)"
+)
+_FORGET = re.compile(
+    r"(?:esqueca|esquece|apague|apaga|remova|remove|delete|deleta|esquecer|apagar) "
+    r"(?:o objeto |o item |a |o )?(?P<label>.+)"
+)
+_FORGET_ALL = frozenset({"tudo", "todos", "todas", "tudo o que aprendeu", "tudo que aprendeu", "o que aprendeu",
+                         "os objetos", "todos os objetos"})
+_LEARNED = re.compile(
+    r"(?:o que|quais)(?: objetos| coisas)? (?:voce |vc )?(?:(?:aprendeu|aprendi)(?: a reconhecer)?|sabe reconhecer)"
+    r"|(?:o que|quais objetos) (?:eu )?(?:te |lhe )?ensinei(?: a reconhecer)?"
+    r"|(?:liste|lista|mostre|mostra) os objetos (?:que )?(?:eu )?(?:te )?ensinei"
+    r"|o que (?:eu )?(?:te )?ensinei(?: a reconhecer)?"
 )
 _READ = re.compile(r"(?:le|leia|ler)(?: para mim| pra mim)? (?:o que (?:eu )?(?:estou|to) (?:mostrando|exibindo)|o que (?:esta|ta) na camera|o texto na camera)")
 _READ_WHEN_ON = re.compile(r"(?:le|leia)(?: para mim| pra mim)? (?:isso|isto|esse texto|este texto|esse papel|o papel|o que esta escrito)")
@@ -61,6 +80,28 @@ _READ_WHEN_ON = re.compile(r"(?:le|leia)(?: para mim| pra mim)? (?:isso|isto|ess
 _ITS_ME = re.compile(r"(?:(?:essa|esta|esse|a) (?:pessoa|ai) (?:sou|e) eu|(?:sou|e|eh) eu|quem (?:voce |vc )?(?:esta|ta) vendo sou eu)(?: mesmo| mesma)?")
 _YES = re.compile(r"(?:sim|pode|pode sim|pode ligar|liga|ligue|ligar|claro|ok|beleza|quero|por favor|isso|vai|manda ver|bora)(?: (?:sim|pode|ligar|liga|ligue|por favor|kepler|a camera|os olhos))*")
 _NO = re.compile(r"(?:nao|nem|deixa|esquece|cancela|agora nao)(?: .*)?")
+
+
+def _spoken_label(spoken: str, match: "re.Match[str]", group: str) -> str:
+    """O rótulo falado (com acento), sem enfeites no fim. spoken e o texto casado têm as mesmas posições (fold as preserva)."""
+    start, end = match.span(group)
+    piece = spoken[start:end]
+    cut = _SUFFIX.search(fold(piece))
+    if cut:
+        piece = piece[:cut.start()]
+    return " ".join(piece.split()).strip(" ,.;!?\"'")
+
+
+def _should_forget(raw: str, label: str) -> bool:
+    """'esqueça X' só é dos olhos quando X é claramente um objeto ensinado (não sequestra um 'esquece isso' qualquer)."""
+    folded_label = fold(label)
+    if folded_label in _FORGET_ALL:
+        return True
+    if "objeto" in raw or "aprend" in raw or "ensin" in raw:
+        return True
+    from eyes.open_vocab import Taught
+
+    return any(fold(name) == folded_label for name in Taught().labels)
 
 
 def _core(text: str) -> str:
@@ -97,7 +138,8 @@ def _answer_offer(folded: str, run: Run) -> Optional[str]:
 
 def handle(text: str, run: Run) -> Optional[str]:
     """Atende o pedido, ou devolve None se não for para os olhos."""
-    raw = fold(" ".join(text.split()).rstrip(" .!?"))
+    spoken = " ".join(text.split()).rstrip(" .!?")
+    raw = fold(spoken)
     folded = _core(text)
     # "Use os olhos", sem mais nada: o pedido é para olhar
     if not folded and re.search(r"\b(?:olhos|eyes|camera|visao)\b", raw):
@@ -105,12 +147,27 @@ def handle(text: str, run: Run) -> Optional[str]:
     answer = _answer_offer(folded, run)
     if answer:
         return answer
+    # Ensinar, listar e esquecer objetos que o usuário mostra à câmera
+    learn = _LEARN.search(raw)
+    if learn:
+        label = _spoken_label(spoken, learn, "label" if learn.group("label") else "label2")
+        if label:
+            return run("eyes", action="learn", label=label)
+    if _LEARNED.fullmatch(folded):
+        return run("eyes", action="learned")
+    forget = _FORGET.search(raw)
+    if forget:
+        label = _spoken_label(spoken, forget, "label")
+        if label and _should_forget(raw, label):
+            return run("eyes", action="forget", label=label)
     if eyes.on and _ITS_ME.fullmatch(folded) and "pessoa" in (eyes.summary().get("sentence") or ""):
         global _pending
         eyes.touch()
         _pending = ("identify", time.monotonic() + CONFIRM_SECONDS)
         return ("Oi! Então é você que estou vendo. Eu só sei que há uma pessoa diante da câmera: não reconheço rostos nem guardo "
                 "imagens. Quer que eu diga o que você está segurando?")
+    if _ACTIVITY_PERSON.fullmatch(folded) or (eyes.on and _ACTIVITY_SELF.fullmatch(folded)):
+        return run("eyes", action="activity")
     if _DESCRIBE.fullmatch(folded) or (eyes.on and _DESCRIBE_WHEN_ON.fullmatch(folded)):
         return run("eyes", action="describe")
     if _READ.fullmatch(folded) or (eyes.on and _READ_WHEN_ON.fullmatch(folded)):

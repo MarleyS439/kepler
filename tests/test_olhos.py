@@ -426,7 +426,7 @@ class SkillTest(unittest.TestCase):
             "A girl is holding a picture of a cat.": "Parece uma foto.",
         }
         for description, expected in cases.items():
-            with patch.object(skill, "_look_closely", return_value=description), patch.object(skill, "_quick_identify", return_value=""):
+            with patch.object(skill, "_look_closely", return_value=description), patch.object(skill, "_recognize", return_value=None):
                 self.assertEqual(skill.identify(), expected)
         self.assertEqual(skill.held_object("A man is holding his hand up to the camera."), "")
         self.assertEqual(skill.held_object("A dog sits on a porch."), "")
@@ -453,7 +453,7 @@ class SkillTest(unittest.TestCase):
 
         with patch.object(open_vocab, "model_ready", return_value=False), patch.object(skill, "_download_in_background") as download, \
                 patch.object(manager.eyes, "identify") as quick:
-            self.assertEqual(skill._quick_identify(), "")
+            self.assertIsNone(skill._recognize())
         download.assert_called_once()
         quick.assert_not_called()
 
@@ -506,8 +506,8 @@ class RequestsTest(unittest.TestCase):
             ("veja o tempo amanhã", True, None),
             ("olha o que eu tenho na agenda", True, None),
             ("O que é isso que estou exibindo?", False, "identify"),
-            ("O que essa pessoa nos seus olhos está fazendo?", False, "describe"),
-            ("o que eu estou fazendo?", True, "describe"),
+            ("O que essa pessoa nos seus olhos está fazendo?", False, "activity"),
+            ("o que eu estou fazendo?", True, "activity"),
             ("o que eu estou fazendo?", False, None),
             ("o que estou mostrando para a câmera?", False, "identify"),
             ("Você deve usar os eyes e ver o que tem.", False, "look"),
@@ -622,14 +622,16 @@ class WorkerIdentifyTest(unittest.TestCase):
 
         worker, eyes = self.make()
         recognizer = MagicMock(names=["uma caneca", "um copo", "parede"], background=np.array([False, False, True]))
-        recognizer.probabilities.return_value = np.array([0.8, 0.15, 0.05])
+        recognizer.embedding.return_value = np.ones(512, np.float32)
+        recognizer.probabilities_from.return_value = np.array([0.8, 0.15, 0.05])
         with patch.object(open_vocab, "Recognizer", return_value=recognizer) as load:
             eyes._identify()
             eyes._identify()
         load.assert_called_once()
-        self.assertEqual(recognizer.probabilities.call_count, 2 * open_vocab.WINDOW)
+        self.assertEqual(recognizer.probabilities_from.call_count, 2 * open_vocab.WINDOW)
         kind, data = eyes.emit.call_args.args[0], eyes.emit.call_args.kwargs
         self.assertEqual((kind, data["name"], data["others"]), ("identified", "uma caneca", []))
+        self.assertEqual(len(data["embedding"]), 512, "o vetor do CLIP vai junto, para ensinar e reconhecer objetos")
         self.assertTrue(eyes._release.is_alive(), "o modelo sai da memória depois de um tempo")
         eyes._release.cancel()
         eyes._drop_recognizer()
@@ -656,6 +658,152 @@ class WorkerFilesTest(unittest.TestCase):
             worker._save_private(Image.new("L", (8, 8)), path, quality=70)
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ["foto.jpg"])
+
+
+class TaughtObjectsTest(unittest.TestCase):
+    """Objetos que o usuário ensina mostrando à câmera: guarda só o vetor do CLIP e o rótulo."""
+
+    def store(self):
+        from eyes import open_vocab
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        return open_vocab.Taught(Path(folder.name) / "objetos.npz")
+
+    @staticmethod
+    def unit(index):
+        vector = np.zeros(512, np.float32)
+        vector[index] = 1.0
+        return vector
+
+    def test_learns_matches_persists_and_forgets(self):
+        from eyes import open_vocab
+
+        store = self.store()
+        self.assertIsNone(store.match(self.unit(0)), "nada ensinado ainda")
+        store.add("minha caneca", self.unit(0))
+        store.add("meu crachá", self.unit(1))
+        near = self.unit(0)
+        near[2] = 0.05  # quase igual ao vetor da caneca
+        self.assertEqual(store.match(near)[0], "minha caneca")
+        self.assertIsNone(store.match(self.unit(7)), "vetor diferente não reconhece nada")
+        # Persiste no disco, só com o vetor e o rótulo
+        reopened = open_vocab.Taught(store.path)
+        self.assertEqual(sorted(reopened.labels), ["meu crachá", "minha caneca"])
+        self.assertEqual(stat.S_IMODE(store.path.stat().st_mode), 0o600)
+        # Reaprender o mesmo rótulo substitui, não duplica
+        store.add("minha caneca", self.unit(3))
+        self.assertEqual(store.labels.count("minha caneca"), 1)
+        # Esquecer ignora a caixa; esquecer o que não existe não quebra
+        self.assertTrue(store.remove("Minha Caneca"))
+        self.assertFalse(store.remove("inexistente"))
+        self.assertEqual(store.labels, ["meu crachá"])
+
+
+class TeachSkillTest(unittest.TestCase):
+    def setUp(self):
+        from eyes import open_vocab
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        target = patch.object(open_vocab, "TAUGHT_FILE", Path(folder.name) / "objetos.npz")
+        target.start()
+        self.addCleanup(target.stop)
+
+    def test_learn_recognize_list_and_forget(self):
+        from skills.eyes import skill
+
+        vector = [1.0] + [0.0] * 511
+        with patch.object(skill, "_recognize", return_value={"embedding": vector}):
+            self.assertIn("Guardei", skill.learn("minha caneca"))
+        self.assertIn("minha caneca", skill.learned())
+        # Um objeto ensinado tem prioridade sobre o nome genérico do reconhecimento aberto
+        reply = {"name": "um copo", "others": [], "embedding": vector}
+        with patch.object(skill, "_recognize", return_value=reply):
+            self.assertEqual(skill.identify(), "Parece minha caneca.")
+        self.assertIn("esqueci", skill.forget("minha caneca").lower())
+        self.assertIn("ainda não me ensinou", skill.learned().lower())
+
+    def test_learn_without_a_name_asks_for_one(self):
+        from skills.eyes import skill
+
+        self.assertIn("como quer que eu chame", skill.learn("  "))
+
+
+class SceneLanguageTest(unittest.TestCase):
+    """Com um modelo que fala português, descreve direto em PT; com o moondream, descreve em inglês e traduz."""
+
+    def scene(self, model):
+        from skills.eyes import skill
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        photo = Path(folder.name) / "foto.jpg"
+        photo.write_bytes(b"x")
+        fake = MagicMock()
+        fake.snapshot.return_value = photo
+        asked = {}
+
+        def ask(_model, _image, prompt):
+            asked["prompt"] = prompt
+            return "a person waving at the camera" if model.startswith("moondream") else "uma pessoa acenando para a câmera"
+
+        with patch.object(skill, "eyes", fake), \
+             patch("skills.vision.skill.VisionSkill._find_available_vlm", return_value=model), \
+             patch("skills.vision.skill.VisionSkill._prepare_image_base64", return_value="BASE64"), \
+             patch.object(skill, "_ask_visual_model", side_effect=ask), \
+             patch.object(skill, "_to_portuguese", side_effect=lambda text, task: f"traduzido: {text}"):
+            answer = skill.describe()
+        return answer, asked["prompt"]
+
+    def test_portuguese_model_skips_the_translation(self):
+        from skills.eyes import skill
+
+        answer, prompt = self.scene("qwen2.5vl:3b")
+        self.assertEqual(answer, "uma pessoa acenando para a câmera")
+        self.assertEqual(prompt, skill.SCENE_PT)
+
+    def test_english_model_is_translated(self):
+        from skills.eyes import skill
+
+        answer, prompt = self.scene("moondream:latest")
+        self.assertEqual(answer, "traduzido: a person waving at the camera")
+        self.assertEqual(prompt, skill.VISUAL_PROMPT)
+
+
+class TeachRoutingTest(unittest.TestCase):
+    def run_phrase(self, text, on=True, taught=None):
+        from eyes import open_vocab
+        from skills.eyes import requests
+
+        calls = []
+        requests._pending = None
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        with patch.object(open_vocab, "TAUGHT_FILE", Path(folder.name) / "o.npz"), \
+             patch.object(requests, "eyes", MagicMock(on=on)):
+            if taught:
+                store = open_vocab.Taught()
+                for name in taught:
+                    store.add(name, np.ones(512, np.float32))
+            result = requests.handle(text, lambda skill, **args: calls.append(args) or "ok")
+        return result, calls
+
+    def test_learn_and_list_phrases(self):
+        _, calls = self.run_phrase("guarde isto como minha caneca azul")
+        self.assertEqual(calls, [{"action": "learn", "label": "minha caneca azul"}])
+        _, calls = self.run_phrase("isto é o meu crachá da empresa")
+        self.assertEqual(calls, [{"action": "learn", "label": "o meu crachá da empresa"}])
+        _, calls = self.run_phrase("o que você aprendeu a reconhecer?")
+        self.assertEqual(calls, [{"action": "learned"}])
+
+    def test_forget_only_hijacks_taught_objects(self):
+        result, calls = self.run_phrase("esquece isso", taught=["minha caneca"])
+        self.assertEqual((result, calls), (None, []), "não sequestra um 'esquece' comum")
+        _, calls = self.run_phrase("esqueça minha caneca", taught=["minha caneca"])
+        self.assertEqual(calls, [{"action": "forget", "label": "minha caneca"}])
+        _, calls = self.run_phrase("esqueça tudo o que aprendeu", taught=["minha caneca"])
+        self.assertEqual(calls[0]["action"], "forget")
 
 
 if __name__ == "__main__":
