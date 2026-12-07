@@ -3,13 +3,16 @@ Markdown das respostas em HTML para o TextEdit do Qt, com o visual da janela: c�
 tabelas com bordas, citações destacadas e títulos no tamanho de uma conversa.
 
 O próprio Qt converte (QTextDocument entende Markdown); aqui só se ajusta o HTML que ele gera, que vem com a fonte e
-as cores fixas dele. Nenhuma imagem passa: o texto pode vir de uma página ou de um arquivo.
+as cores fixas dele. Nenhuma imagem do texto passa (ele pode vir de uma página ou de um arquivo); só as fórmulas em
+LaTeX, desenhadas pelo próprio Kepler num arquivo local (mathimage.py).
 """
 
 import re
 from functools import lru_cache
 
 from PySide6.QtGui import QTextDocument
+
+import mathimage
 
 _BODY_RE = re.compile(r"<body[^>]*>")
 _IMAGE_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
@@ -23,7 +26,7 @@ _HEADING_SIZES = {"xx-large": "x-large", "x-large": "large", "large": "medium"}
 
 
 @lru_cache(maxsize=256)
-def markdown_html(text: str, link: str, line: str, shade: str, mono: str) -> str:
+def markdown_html(text: str, link: str, line: str, shade: str, mono: str, ink: str = "") -> str:
     """
     O Markdown em HTML.
 
@@ -32,6 +35,7 @@ def markdown_html(text: str, link: str, line: str, shade: str, mono: str) -> str
         line: Cor das bordas das tabelas.
         shade: Fundo do código no meio do texto, do cabeçalho das tabelas e das citações.
         mono: Família da fonte de largura fixa.
+        ink: Cor do texto, para desenhar as fórmulas em LaTeX (sem ela, as fórmulas ficam em símbolos).
     """
     document = QTextDocument()
     document.setMarkdown(text)
@@ -44,6 +48,8 @@ def markdown_html(text: str, link: str, line: str, shade: str, mono: str) -> str
     html = re.sub(r"font-size:(xx-large|x-large|large);", lambda m: f"font-size:{_HEADING_SIZES[m[1]]};", html)
     html = _TABLE_RE.sub(lambda m: _table(m[1], line, shade), html)
     html = _QUOTE_RE.sub(lambda m: _quote(m[0], shade), html)
+    # Depois de tirar as imagens do texto: as fórmulas são as únicas que entram, desenhadas pelo Kepler
+    html = mathimage.to_html(html, ink) if ink else mathimage.strip(html)
     return html
 
 

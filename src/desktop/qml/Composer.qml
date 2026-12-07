@@ -607,8 +607,24 @@ QQC2.Pane {
                     onObjectRemoved: (index, object) => brainMenu.removeMenu(object)
                 }
             }
-            Item {
+            // Recado curto de um comando ou de um link (some sozinho): no rodapé, sem notificação subindo na tela
+            QQC2.Label {
                 Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.smallSpacing
+                text: backend.status
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignRight
+                color: Kirigami.Theme.disabledTextColor
+                font: Kirigami.Theme.smallFont
+                opacity: text.length > 0 ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Kirigami.Units.longDuration } }
+                QQC2.ToolTip.visible: truncated && hoverHandler.hovered
+                QQC2.ToolTip.text: text
+
+                HoverHandler {
+                    id: hoverHandler
+                }
             }
             QQC2.ToolButton {
                 visible: backend.state.document.length > 0

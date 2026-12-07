@@ -151,6 +151,9 @@ package() {
         apt-get:desktop) echo python3-pyside6.qtquickcontrols2 python3-pyside6.qtwidgets python3-pyside6.qtnetwork python3-gi \
             qml6-module-org-kde-kirigami qml6-module-org-kde-kirigamiaddons-formcard qml6-module-org-kde-desktop qml6-module-org-kde-layershell ;;
         *:desktop) echo python3-pyside6 kirigami kirigami-addons qqc2-desktop-style layer-shell-qt python3-gobject ;;
+        # Fórmulas em LaTeX desenhadas na janela (opcional: sem ele, viram símbolos)
+        pacman:math) echo python-matplotlib ;;
+        *:math) echo python3-matplotlib ;;
         apt-get:notify) echo libnotify-bin ;;
         zypper:notify) echo libnotify-tools ;;
         *:notify) echo libnotify ;;
@@ -184,6 +187,7 @@ missing_packages() {
     contains "$(tesseract --list-langs 2>/dev/null || true)" '^por$' || need ocr
     has notify-send || need notify
     if [ "$WITH_DESKTOP" = 1 ] && ! desktop_ready; then need desktop; fi
+    if [ "$WITH_DESKTOP" = 1 ] && ! "$SYSTEM_PYTHON" -c 'import matplotlib' 2>/dev/null; then need math; fi
     has xdg-open || need xdg-utils
     if [ "${XDG_SESSION_TYPE:-}" = x11 ]; then
         has xclip || need xclip

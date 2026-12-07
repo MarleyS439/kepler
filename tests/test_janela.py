@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -156,12 +157,48 @@ class WindowTest(unittest.TestCase):
         self.event("today", routine_done=1, routine_total=3, next="09:00 Estágio", now=False, tasks_today=2, overdue=0)
         self.assertEqual(self.backend.today["routine_total"], 3)
 
+    def test_memory_level_needs_steady_readings(self):
+        """Perto do limite, a memória sobe e desce a cada leitura: o nível (e o aviso) não pode ir junto."""
+        monitor = self.module.ResourceMonitor()
+        monitor._timer.stop()
+        monitor._level, monitor._pending, monitor._streak = "ok", "ok", 0
+
+        def sample(avail, swap=0):
+            total = 12 * 1024 * 1024
+            free = int(total * avail / 100)
+            info = {"MemTotal": total, "MemAvailable": free, "SwapTotal": 1000, "SwapFree": 1000 - swap * 10}
+            with unittest.mock.patch.object(monitor, "_read_meminfo", return_value=info):
+                monitor._sample()
+            return monitor.level
+
+        # Oscilando em volta dos 15% livres: continua "ok"
+        self.assertEqual({sample(a) for a in (14, 16, 14, 16, 14, 16, 14)}, {"ok"})
+        # Aperto que se mantém: muda depois de algumas leituras
+        levels = [sample(5) for _ in range(monitor.STEADY_SAMPLES)]
+        self.assertEqual(levels[-1], "high")
+        self.assertNotIn("high", levels[:-1])
+        # Logo acima do limite não basta para sair do aperto (folga)
+        self.assertEqual({sample(8) for _ in range(6)}, {"high"})
+        self.assertEqual([sample(30) for _ in range(monitor.STEADY_SAMPLES)][-1], "ok")
+
+    def test_short_messages_go_to_the_footer_and_fade(self):
+        self.backend.copy("texto")
+        self.assertEqual(self.backend.status, "")
+        self.backend._say("Não encontrei arquivo.txt.")
+        self.assertEqual(self.backend.status, "Não encontrei arquivo.txt.")
+        self.assertTrue(self.backend._status_timer.isActive())
+        self.backend._status_timer.timeout.emit()
+        self.assertEqual(self.backend.status, "")
+
     def test_qml_loads_without_errors(self):
         from PySide6.QtCore import QUrl
         from PySide6.QtQml import QQmlApplicationEngine
 
         engine = QQmlApplicationEngine()
         engine.rootContext().setContextProperty("backend", self.backend)
+        resources = self.module.ResourceMonitor()
+        resources._level = "high"
+        engine.rootContext().setContextProperty("machine", resources)
         warnings = []
         engine.warnings.connect(lambda items: warnings.extend(w.toString() for w in items))
         engine.load(QUrl.fromLocalFile(str(DESKTOP_DIR / "qml" / "Main.qml")))

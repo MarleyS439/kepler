@@ -285,7 +285,11 @@ class TestMarkdownReplies(unittest.TestCase):
         self.config.RICH_REPLIES = True
         rich = self.config.build_system_prompt(is_offline=False)
         self.assertIn("Markdown", rich)
-        self.assertTrue(rich.startswith(plain))
+        # O começo é o mesmo; muda só o LaTeX: a janela desenha as fórmulas, o terminal e a voz não
+        self.assertEqual(rich[:rich.index("REGRAS")], plain[:plain.index("REGRAS")])
+        self.assertIn("Nunca use LaTeX", plain)
+        self.assertNotIn("Nunca use LaTeX", rich)
+        self.assertIn("desenha LaTeX", rich)
         self.assertLess(len(rich), 2400)
         self.assertEqual(rich, self.config.build_system_prompt(is_offline=False))
 

@@ -6,7 +6,28 @@ símbolos matemáticos e unidades) em texto foneticamente fluido e natural em po
 evitando que o sintetizador soletre pontuações, asteriscos ou links brutos.
 """
 
+import importlib.util
 import re
+from pathlib import Path
+
+# As fórmulas em LaTeX que a janela desenha viram símbolos antes da fala (o mesmo conversor do texto da janela)
+_LATEX_FILE = Path(__file__).resolve().parents[1] / "desktop" / "latex.py"
+_readable_math = None
+
+
+def _latex_to_symbols(text: str) -> str:
+    global _readable_math
+    if "\\" not in text and "$" not in text:
+        return text
+    if _readable_math is None:
+        try:
+            spec = importlib.util.spec_from_file_location("kepler_latex", _LATEX_FILE)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            _readable_math = module.readable_math
+        except Exception:  # noqa: BLE001 - sem o conversor, a fala só perde as fórmulas legíveis
+            _readable_math = lambda value: value  # noqa: E731
+    return _readable_math(text)
 
 
 def normalize_for_speech(text: str) -> str:
@@ -22,7 +43,7 @@ def normalize_for_speech(text: str) -> str:
     if not text:
         return ""
 
-    s = text
+    s = _latex_to_symbols(text)
 
     # 1. Remove blocos de código completos (```linguagem ... ```)
     s = re.sub(r"```(?:\w+)?\s*\n([\s\S]+?)```", r"Código: \1", s)

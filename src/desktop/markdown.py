@@ -8,6 +8,7 @@ import re
 from functools import lru_cache
 from typing import List, NamedTuple, Tuple
 
+import mathimage
 from latex import readable_math
 from links import find_links, link_for
 
@@ -67,18 +68,21 @@ def split_tail(text: str) -> Tuple[List[Segment], int, int]:
     return segments, boundary, before
 
 
-def safe_markdown(text: str) -> str:
+def safe_markdown(text: str, math: bool = False) -> str:
     """
     Markdown para o Qt, sem HTML nem imagens: o texto pode vir de uma página ou de um arquivo, e carregar uma imagem
     remota bastaria para enviar dados para fora. As quebras de linha simples são mantidas.
+
+    Com 'math', as fórmulas em LaTeX viram marcas que o HTML da mensagem troca pela fórmula desenhada (mathimage.py);
+    sem, viram símbolos Unicode, para os campos que mostram o Markdown direto.
     """
     # A exceção: imagens geradas pelo Kepler, arquivos locais da pasta Kepler; a mensagem as mostra como miniatura
     kept = _KEPLER_IMAGE_RE.findall(text)
     text = _KEPLER_IMAGE_RE.sub("\x00", text)
     parts = _CODE_SPAN_RE.split(text)
     for index, part in enumerate(parts):
-        # Fora do código, fórmulas em LaTeX viram símbolos (o Qt não desenha LaTeX)
-        parts[index] = _linked(readable_math(part)) if index % 2 == 0 else _linked_code(part)
+        # Fora do código, fórmulas em LaTeX viram imagens (math) ou símbolos: o Qt não desenha LaTeX
+        parts[index] = _linked(mathimage.mark(part) if math else readable_math(part)) if index % 2 == 0 else _linked_code(part)
     joined = "".join(parts)
     for image in kept:
         joined = joined.replace("\x00", image, 1)

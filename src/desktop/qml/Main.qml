@@ -33,22 +33,6 @@ Kirigami.ApplicationWindow {
 
     Component.onCompleted: openPage("chat")
 
-    // Último nível de recurso já anunciado, para avisar só nas mudanças
-    property string lastResourceLevel: "ok"
-
-    // Aviso ativo quando a memória da máquina muda de folga para aperto (e some
-    // quando normaliza). O indicador permanente fica na barra lateral, abaixo.
-    Connections {
-        target: resources
-        function onChanged(): void {
-            if (resources.level === root.lastResourceLevel)
-                return;
-            root.lastResourceLevel = resources.level;
-            if (resources.warning)
-                root.showPassiveNotification(resources.warning, resources.level === "high" ? "long" : "short");
-        }
-    }
-
     // A barra lateral lembra se ficou aberta ou recolhida, e a largura que a pessoa escolheu
     Settings {
         id: sidebarSettings
@@ -85,12 +69,12 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.leftMargin: Kirigami.Units.smallSpacing
                 Layout.rightMargin: Kirigami.Units.smallSpacing
-                visible: resources.ramTotalGiB > 0
+                visible: machine.ramTotalGiB > 0
                 hoverEnabled: true
                 padding: Kirigami.Units.smallSpacing
 
-                readonly property color tone: resources.level === "high" ? Kirigami.Theme.negativeTextColor
-                                            : resources.level === "warn" ? Kirigami.Theme.neutralTextColor
+                readonly property color tone: machine.level === "high" ? Kirigami.Theme.negativeTextColor
+                                            : machine.level === "warn" ? Kirigami.Theme.neutralTextColor
                                             : Kirigami.Theme.disabledTextColor
 
                 contentItem: RowLayout {
@@ -105,15 +89,15 @@ Kirigami.ApplicationWindow {
                     QQC2.Label {
                         Layout.fillWidth: true
                         visible: !sidebar.collapsed
-                        text: "Memória " + resources.ramPercent + "%"
-                        color: resources.level === "ok" ? Kirigami.Theme.textColor : resourceChip.tone
+                        text: "Memória " + machine.ramPercent + "%"
+                        color: machine.level === "ok" ? Kirigami.Theme.textColor : resourceChip.tone
                         elide: Text.ElideRight
                         font: Kirigami.Theme.smallFont
                     }
                 }
 
                 QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: resources.summary + (resources.warning ? "\n" + resources.warning : "")
+                QQC2.ToolTip.text: machine.summary + (machine.warning ? "\n" + machine.warning : "")
                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
 
@@ -239,9 +223,6 @@ Kirigami.ApplicationWindow {
 
     Connections {
         target: backend
-        function onToast(text: string): void {
-            root.showPassiveNotification(text);
-        }
         function onOpenPage(name: string): void {
             root.openPage(name);
         }

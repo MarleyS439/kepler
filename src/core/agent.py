@@ -149,6 +149,75 @@ def pretends_tool_use(text: str) -> bool:
     return bool(_PRETEND_RE.search(text or "") or _PRETEND_CHART_RE.search(text or ""))
 
 
+# Pedido para ver um gráfico: "faça um plot de uma função hiperbólica", "quero visualizar a curva dela"
+_CHART_REQUEST_RE = re.compile(
+    r"\b(?:graficos?|plot\w*|curvas?|esboc\w*)\b|"
+    r"\b(?:desenh|visualiz|mostr|ger|cri|renderiz)\w* (?:\w+ ){0,2}(?:funcao|funcoes|parabola|hiperbole|superficie|solido|poliedro)\b"
+)
+# Pergunta sobre o assunto, sem pedir o desenho: "o que é um gráfico de barras?" fica com a resposta em texto
+_CHART_QUESTION_RE = re.compile(r"(?:kepler,? )?(?:o que (?:e|sao|significa)|como funciona|qual|quais|por ?que|quando)\b")
+_CHART_VERB_RE = re.compile(r"\b(?:plot\w*|desenh\w*|mostr\w*|ger[ae]\w*|fa[zc]\w*|visualiz\w*|renderiz\w*|cri[ae]\w*|quero ver)\b")
+# Resposta curta a uma oferta ou a um gráfico que não apareceu: "faz", "pode sim", "não plotou nada aqui", "cadê?"
+_CHART_FOLLOWUP_RE = re.compile(
+    r"(?:sim|pode|faz|faca|manda|bora|quero|claro|ok|isso|vai|gera|desenha|mostra|plota)(?: (?:sim|ai|isso|ele|ela|la|entao|por favor|pf))*"
+    r"|.*\bnao (?:\w+ )?(?:plot|desenh|ger|renderiz|apareceu|aparece|mostr|vi)\w*.*|.*\bcade\b.*"
+)
+_CHART_TOPIC_RE = re.compile(r"\b(?:graficos?|plot\w*|curvas?|funcao|matplotlib|desenh\w*)\b")
+
+# Vai logo antes da pergunta, só nesta chamada: o modelo pequeno precisa ouvir, no pedido, que o gráfico é renderizado
+CHART_HINT = (
+    "ESTE PEDIDO É PARA RENDERIZAR UM GRÁFICO NA CONVERSA. O Kepler só desenha quando você chama a ferramenta plot: "
+    "texto ou código (matplotlib, Python, plotly) nunca aparece como gráfico.\n"
+    "- Responda SOMENTE com o <tool_call> da ferramenta plot.\n"
+    "- Se a pessoa disse só o tipo de função ou de objeto, sem a fórmula, escolha você a fórmula que representa esse "
+    "tipo e um intervalo em que a forma da curva fique clara.\n"
+    "- Se ela se refere ao que foi dito antes (\"faz\", \"isso\", \"não plotou\"), desenhe a função ou o objeto da "
+    "conversa; uma constante sem valor recebe um valor de exemplo.\n"
+    "- Nunca diga que desenhou sem chamar a ferramenta."
+)
+CHART_RETRY = (
+    "Sua resposta não chamou a ferramenta plot, então nada foi desenhado{reason}. Copiar o texto de um gráfico "
+    "anterior também não desenha nada. Chame agora a ferramenta plot, SOMENTE com o <tool_call>, com a fórmula do pedido."
+)
+
+
+def chart_request(query: str, history: List[Dict[str, Any]]) -> bool:
+    """Se o pedido é para ver um gráfico renderizado, inclusive um "faz" depois de uma conversa sobre gráfico."""
+    text = normalize_input(query).strip(" .!?")
+    if _CHART_REQUEST_RE.search(text):
+        return not (_CHART_QUESTION_RE.match(text) and not _CHART_VERB_RE.search(text))
+    if not _CHART_FOLLOWUP_RE.fullmatch(text):
+        return False
+    users = [i for i, m in enumerate(history) if m["role"] == "user"]
+    current = users[-1] if users else len(history)
+    previous = next((m.get("content") or "" for m in reversed(history[:current]) if m["role"] == "assistant"), "")
+    return bool(_CHART_TOPIC_RE.search(normalize_input(previous)))
+
+
+def has_plot_code(text: str) -> bool:
+    """Se a resposta traz código para desenhar um gráfico em vez de chamar a ferramenta."""
+    return bool(re.search(r"\b(?:import matplotlib|matplotlib\.|pyplot|plt\.\w+\(|plotly|seaborn|\.plot\()", text or ""))
+
+
+class _HeldOutput:
+    """Repassa os eventos, mas guarda o texto: se o modelo errar o gráfico, a resposta errada nem aparece."""
+
+    def __init__(self, out: "AgentOutput") -> None:
+        self._out = out
+        self._held: List[str] = []
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._out, name)
+
+    def text(self, delta: str) -> None:
+        self._held.append(delta)
+
+    def release(self) -> None:
+        if self._held:
+            self._out.text("".join(self._held))
+        self._held.clear()
+
+
 @dataclass
 class Reply:
     """Resultado de um pedido ao agente."""
@@ -318,6 +387,12 @@ class Agent:
                 tools = []
 
         turn_start = len(HISTORY) - 1
+        # Pedido de gráfico: a ferramenta plot vai junto mesmo num "faz" ou "não plotou nada", e o modelo recebe
+        # a instrução de que o gráfico é renderizado por ela
+        chart = not document and chart_request(query, HISTORY)
+        if chart and not any(t["function"]["name"] == "plot" for t in tools):
+            tools = tools + [t for t in registry.to_ollama_tools() if t["function"]["name"] == "plot"]
+        chart = chart and any(t["function"]["name"] == "plot" for t in tools)
         offered = {t["function"]["name"] for t in tools}
         writes = bool(offered & {"filesystem", "clipboard", "document"})
         brief = None if document or writes or active_context.is_query_related(query) or wants_detail(query) else SHORT_ANSWER_CHARS
@@ -359,9 +434,15 @@ class Agent:
             messages[turn_start]["content"] = question
             if turn_tools:
                 messages.insert(turn_start, {"role": "system", "content": render_tools(turn_tools)})
+            hinted = chart and turn == 0 and bool(turn_tools)
+            if hinted:
+                messages.insert(len(messages) - 1, {"role": "system", "content": CHART_HINT})
             _add_senses(messages, turn_start)
             out.thinking("Lendo o documento" if document and turn == 0 else "Pensando" if turn == 0 else "Analisando o resultado")
-            content, calls = self._generate(messages, turn_tools, out, reply, started, WRITING_TOKENS if writes else 700, brief)
+            if hinted:
+                content, calls = self._generate_chart(messages, turn_tools, out, reply, started, brief)
+            else:
+                content, calls = self._generate(messages, turn_tools, out, reply, started, WRITING_TOKENS if writes else 700, brief)
 
             fresh = []
             for name, args in calls:
@@ -527,6 +608,37 @@ class Agent:
         emit(text_filter.flush(skill.name for skill in registry.all()))
         reply.notes.extend(text_filter.notes)
         return strip_tool_calls(content), calls
+
+    def _generate_chart(
+        self,
+        messages: List[Dict[str, Any]],
+        tools: List[Dict[str, Any]],
+        out: AgentOutput,
+        reply: Reply,
+        started: float,
+        brief: Optional[int],
+    ) -> Tuple[str, List[ToolCall]]:
+        """
+        Geração de um pedido de gráfico. O texto fica guardado até se saber se o modelo chamou a ferramenta: se ele
+        escreveu código ou só descreveu o gráfico, a resposta é descartada e ele ouve por que, uma vez, antes de tentar
+        de novo. A segunda tentativa já aparece na tela como vier.
+        """
+        held = _HeldOutput(out)
+        before = len(reply.text)
+        content, calls = self._generate(messages, tools, held, reply, started, 700, brief)  # type: ignore[arg-type]
+        if calls:
+            held.release()
+            return content, calls
+        wrong = reply.text[before:]
+        reason = (": código de gráfico não é executado" if has_plot_code(wrong) else
+                  ": descrever o gráfico não o desenha" if pretends_tool_use(wrong) else "")
+        reply.text = reply.text[:before]
+        retry = messages + [
+            {"role": "assistant", "content": content or wrong},
+            {"role": "user", "content": CHART_RETRY.format(reason=reason)},
+        ]
+        out.thinking("Desenhando o gráfico")
+        return self._generate(retry, tools, out, reply, started, 700, brief)
 
     @staticmethod
     def _execute(name: str, args: Dict[str, Any], out: AgentOutput, reply: Reply) -> str:

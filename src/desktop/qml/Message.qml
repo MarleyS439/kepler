@@ -174,13 +174,9 @@ Item {
                     font: Kirigami.Theme.smallFont
                     color: Kirigami.Theme.disabledTextColor
                 }
-                QQC2.ToolButton {
-                    icon.name: "edit-copy"
-                    text: "Copiar"
+                CopyButton {
+                    payload: message.body
                     display: QQC2.AbstractButton.IconOnly
-                    QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.text: text
-                    onClicked: backend.copy(message.body)
                 }
                 QQC2.ToolButton {
                     icon.name: "document-edit"
@@ -259,7 +255,7 @@ Item {
                 Layout.fillWidth: true
                 visible: source.length > 0
                 text: source ? backend.richText(source, String(Kirigami.Theme.linkColor), String(message.lineColor), String(message.shadeColor),
-                                                Kirigami.Theme.fixedWidthFont.family) : ""
+                                                Kirigami.Theme.fixedWidthFont.family, String(Kirigami.Theme.textColor)) : ""
                 textFormat: TextEdit.RichText
             }
             Image {
@@ -346,10 +342,8 @@ Item {
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: text
                 }
-                QQC2.ToolButton {
-                    icon.name: "edit-copy"
-                    text: "Copiar"
-                    onClicked: backend.copy(message.body)
+                CopyButton {
+                    payload: message.body
                 }
             }
             Flickable {
@@ -964,13 +958,10 @@ Item {
             readonly property bool latest: message.ref.length > 0 && message.ref === backend.answerRef
             spacing: Kirigami.Units.smallSpacing
 
-            QQC2.ToolButton {
-                icon.name: "edit-copy"
-                text: "Copiar a resposta"
+            CopyButton {
+                payload: message.detail
+                label: "Copiar a resposta"
                 display: QQC2.AbstractButton.IconOnly
-                QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: text
-                onClicked: backend.copy(message.detail)
             }
             RatingButton {
                 id: goodButton

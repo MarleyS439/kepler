@@ -123,59 +123,93 @@ Kirigami.ScrollablePage {
         }
     }
 
-    // Busca na conversa (Ctrl+F): Enter vai ao próximo resultado, Shift+Enter ao anterior, Esc fecha
-    header: QQC2.ToolBar {
-        visible: page.searching
-        position: QQC2.ToolBar.Header
+    // Topo da conversa: a faixa de memória no aperto forte e a busca (Ctrl+F: Enter vai ao próximo resultado,
+    // Shift+Enter ao anterior, Esc fecha)
+    header: ColumnLayout {
+        spacing: 0
 
-        contentItem: RowLayout {
-            spacing: Kirigami.Units.smallSpacing
+        // Memória quase no limite: uma faixa parada no alto, no lugar de avisos subindo na tela. Some quando a memória
+        // volta ao normal; dispensada, só volta num próximo aperto
+        Kirigami.InlineMessage {
+            id: memoryBanner
+            objectName: "memoryBanner"
 
-            Kirigami.SearchField {
-                id: search
+            property bool dismissed: false
 
-                Layout.fillWidth: true
-                Layout.maximumWidth: Kirigami.Units.gridUnit * 24
-                placeholderText: "Buscar na conversa"
-                autoAccept: false
-                onTextChanged: list.search(text)
-                Keys.onReturnPressed: event => list.step(event.modifiers & Qt.ShiftModifier ? -1 : 1)
-                Keys.onEnterPressed: event => list.step(event.modifiers & Qt.ShiftModifier ? -1 : 1)
-                Keys.onEscapePressed: page.closeSearch()
-            }
-            QQC2.Label {
-                text: !search.text ? "" : list.matches.length === 0 ? "Nada encontrado" : `${list.matchIndex + 1} de ${list.matches.length}`
-                textFormat: Text.PlainText
-                color: search.text && list.matches.length === 0 ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.disabledTextColor
-            }
-            QQC2.ToolButton {
-                icon.name: "go-up"
-                text: "Anterior (Shift+Enter)"
-                display: QQC2.AbstractButton.IconOnly
-                enabled: list.matches.length > 1
-                QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: text
-                onClicked: list.step(-1)
-            }
-            QQC2.ToolButton {
-                icon.name: "go-down"
-                text: "Próximo (Enter)"
-                display: QQC2.AbstractButton.IconOnly
-                enabled: list.matches.length > 1
-                QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: text
-                onClicked: list.step(1)
-            }
-            Item {
-                Layout.fillWidth: true
-            }
-            QQC2.ToolButton {
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.smallSpacing
+            type: Kirigami.MessageType.Warning
+            position: Kirigami.InlineMessage.Position.Header
+            visible: machine.level === "high" && !dismissed
+            text: machine.warning
+            actions: Kirigami.Action {
+                text: "Dispensar"
                 icon.name: "dialog-close"
-                text: "Fechar a busca (Esc)"
-                display: QQC2.AbstractButton.IconOnly
-                QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: text
-                onClicked: page.closeSearch()
+                onTriggered: memoryBanner.dismissed = true
+            }
+
+            Connections {
+                target: machine
+                function onChanged(): void {
+                    if (machine.level !== "high")
+                        memoryBanner.dismissed = false;
+                }
+            }
+        }
+        QQC2.ToolBar {
+            Layout.fillWidth: true
+            visible: page.searching
+            position: QQC2.ToolBar.Header
+
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+
+                Kirigami.SearchField {
+                    id: search
+
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+                    placeholderText: "Buscar na conversa"
+                    autoAccept: false
+                    onTextChanged: list.search(text)
+                    Keys.onReturnPressed: event => list.step(event.modifiers & Qt.ShiftModifier ? -1 : 1)
+                    Keys.onEnterPressed: event => list.step(event.modifiers & Qt.ShiftModifier ? -1 : 1)
+                    Keys.onEscapePressed: page.closeSearch()
+                }
+                QQC2.Label {
+                    text: !search.text ? "" : list.matches.length === 0 ? "Nada encontrado" : `${list.matchIndex + 1} de ${list.matches.length}`
+                    textFormat: Text.PlainText
+                    color: search.text && list.matches.length === 0 ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.disabledTextColor
+                }
+                QQC2.ToolButton {
+                    icon.name: "go-up"
+                    text: "Anterior (Shift+Enter)"
+                    display: QQC2.AbstractButton.IconOnly
+                    enabled: list.matches.length > 1
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: text
+                    onClicked: list.step(-1)
+                }
+                QQC2.ToolButton {
+                    icon.name: "go-down"
+                    text: "Próximo (Enter)"
+                    display: QQC2.AbstractButton.IconOnly
+                    enabled: list.matches.length > 1
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: text
+                    onClicked: list.step(1)
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+                QQC2.ToolButton {
+                    icon.name: "dialog-close"
+                    text: "Fechar a busca (Esc)"
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: text
+                    onClicked: page.closeSearch()
+                }
             }
         }
     }

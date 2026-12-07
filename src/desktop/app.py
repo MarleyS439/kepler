@@ -46,6 +46,8 @@ FLUSH_MS = 70
 # Tempo escondida até a interface sair da memória
 RELEASE_MS = 90_000
 BALLOON_MS = 9_000
+# Quanto tempo um recado fica no rodapé
+STATUS_MS = 7_000
 # Sem resposta do assistente a uma mensagem enviada, a fila volta a andar
 DISPATCH_MS = 4_000
 EXIT_MS = 7_000
@@ -226,7 +228,7 @@ class Conversation(QAbstractListModel):
         segments, boundary, before = split_tail(self._raw[self._offset:])
         base = self._start + self._frozen
         for index, segment in enumerate(segments):
-            text = safe_markdown(segment.text) if segment.kind == "text" else segment.text
+            text = safe_markdown(segment.text, math=True) if segment.kind == "text" else segment.text
             if base + index >= len(self._rows):
                 self.add(segment.kind, text, segment.language)
             else:
@@ -355,7 +357,9 @@ class Backend(QObject):
     answerRefChanged = Signal()
     answeredChanged = Signal()
     completions = Signal(int, list)
-    toast = Signal(str)
+    # Recado curto (resultado de um comando, link que não abriu): fica alguns segundos no rodapé da conversa, sem
+    # notificação subindo na tela
+    statusChanged = Signal()
     openPage = Signal(str)
     finished = Signal(str)
     asked = Signal(str)
@@ -406,6 +410,9 @@ class Backend(QObject):
         self._dispatch_timer.timeout.connect(self._dispatch_expired)
         # Definido pela aplicação: a janela está à vista e em uso
         self.window_active = False
+        self._status = ""
+        self._status_timer = QTimer(self, singleShot=True, interval=STATUS_MS)
+        self._status_timer.timeout.connect(lambda: self._say(""))
         self._balloon_timer = QTimer(self, singleShot=True, interval=BALLOON_MS)
         self._balloon_timer.timeout.connect(self.hideBalloon)
         self._conversation.flushed.connect(self._refresh_balloon)
@@ -447,10 +454,20 @@ class Backend(QObject):
             self._answered = value
             self.answeredChanged.emit()
 
-    @Slot(str, str, str, str, str, result=str)
-    def richText(self, text: str, link: str, line: str, shade: str, mono: str) -> str:
-        """Markdown da resposta em HTML com as cores do tema: código com fundo, tabelas com bordas e citações."""
-        return markdown_html(text, link, line, shade, mono)
+    @Slot(str, str, str, str, str, str, result=str)
+    def richText(self, text: str, link: str, line: str, shade: str, mono: str, ink: str) -> str:
+        """Markdown da resposta em HTML com as cores do tema: código com fundo, tabelas, citações e fórmulas desenhadas."""
+        return markdown_html(text, link, line, shade, mono, ink)
+
+    @Property(str, notify=statusChanged)
+    def status(self) -> str:
+        return self._status
+
+    def _say(self, text: str) -> None:
+        self._status = text
+        self.statusChanged.emit()
+        if text:
+            self._status_timer.start()
 
     @Property(bool, notify=optionsChanged)
     def codeWrap(self) -> bool:
@@ -630,7 +647,7 @@ class Backend(QObject):
             else:
                 path.unlink(missing_ok=True)
         except OSError as error:
-            self.toast.emit(f"Não foi possível mudar o início automático: {error}")
+            self._say(f"Não foi possível mudar o início automático: {error}")
         self.optionsChanged.emit()
 
     # ---- ações
@@ -787,7 +804,6 @@ class Backend(QObject):
     @Slot(str)
     def copy(self, text: str) -> None:
         QGuiApplication.clipboard().setText(text)
-        self.toast.emit("Copiado.")
 
     @Slot(str)
     def openLink(self, link: str) -> None:
@@ -802,11 +818,11 @@ class Backend(QObject):
             QDesktopServices.openUrl(url)
             return
         if url.scheme() != "file":
-            self.toast.emit("Esse link não é um site nem um arquivo.")
+            self._say("Esse link não é um site nem um arquivo.")
             return
         path = Path(url.toLocalFile())
         if not path.exists():
-            self.toast.emit(f"Não encontrei {path.name or path}.")
+            self._say(f"Não encontrei {path.name or path}.")
         elif path.is_dir() or not _runnable(path):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
         else:
@@ -815,7 +831,7 @@ class Backend(QObject):
                                                         "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems",
                                                         f"array:string:{QUrl.fromLocalFile(str(path)).toString()}", "string:"]):
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
-            self.toast.emit("É um programa: abri a pasta dele, sem executar.")
+            self._say("É um programa: abri a pasta dele, sem executar.")
 
     @Slot(str, str)
     @Slot(str, str, "QVariantList", str)
@@ -934,7 +950,7 @@ class Backend(QObject):
             self._conversation.begin_reply(message["note"], when=_moment(message.get("at")))
         elif kind == "notice":
             if quiet:
-                self.toast.emit(message["text"])
+                self._say(message["text"])
             else:
                 self._conversation.end_reply()
                 # Um aviso pode trazer uma ação: o botão manda o comando ("ref") com o nome dado ("detail")
@@ -976,8 +992,7 @@ class Backend(QObject):
             self.detailsChanged.emit()
         elif kind == "brain_key":
             self._brain_keys = {**self._brain_keys, message["provider"]: {"pending": False, "ok": message["ok"], "text": message["text"]}}
-            self.brainKeysChanged.emit()
-            self.toast.emit(message["text"])
+            self.brainKeysChanged.emit()  # A página do cérebro mostra o resultado ao lado da chave
         elif kind == "eyes":
             self._eyes = message
             self.eyesChanged.emit()
@@ -1006,14 +1021,13 @@ class Backend(QObject):
 
     def _on_rated(self, message: Dict[str, Any]) -> None:
         if not message.get("saved", True):
-            self.toast.emit("Não consegui salvar: só dá para avaliar respostas da conversa atual.")
+            self._say("Não consegui salvar: só dá para avaliar respostas da conversa atual.")
             return
         self._conversation.set_rating(message["ref"], message["verdict"])
         if message["ref"] == self._ref:
             self._rating = message["verdict"]
             self._refresh_balloon()
-        if "saved" in message:
-            self.toast.emit("Avaliação salva neste computador." if message["verdict"] else "Avaliação desfeita.")
+        # Sem aviso de "avaliação salva": o botão marcado já mostra
 
     def _on_status(self, message: Dict[str, Any]) -> None:
         activity = {
@@ -1130,6 +1144,8 @@ class ResourceMonitor(QObject):
     Informa o consumo na barra lateral e levanta um aviso quando a memória
     aperta — esta máquina tem pouca RAM, e o excesso de uso traz lentidão e
     travamentos. Só mede enquanto a janela está à vista, para não gastar CPU à toa.
+    O aviso é um estado, não um evento: a cor na barra lateral e, no aperto forte,
+    uma faixa no alto da conversa, que some quando a memória volta ao normal.
     """
 
     changed = Signal()
@@ -1139,6 +1155,10 @@ class ResourceMonitor(QObject):
     AVAIL_HIGH = 7.0
     SWAP_WARN = 25
     SWAP_HIGH = 55
+    # Folga para voltar ao nível de baixo, e quantas leituras (de 2 s) seguidas confirmam uma mudança
+    AVAIL_MARGIN = 3.0
+    SWAP_MARGIN = 8
+    STEADY_SAMPLES = 4
 
     def __init__(self, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -1148,6 +1168,7 @@ class ResourceMonitor(QObject):
         self._swap_percent = 0
         self._cpu_percent = 0
         self._level = "ok"  # ok | warn | high
+        self._pending, self._streak, self._sampled = "ok", 0, False
         self._prev_cpu: Optional[tuple] = None
         self._timer = QTimer(self, interval=2000)
         self._timer.timeout.connect(self._sample)
@@ -1222,14 +1243,30 @@ class ResourceMonitor(QObject):
         if cpu:
             self._prev_cpu = cpu
 
-        if avail_pct < self.AVAIL_HIGH or self._swap_percent >= self.SWAP_HIGH:
-            self._level = "high"
-        elif avail_pct < self.AVAIL_WARN or self._swap_percent >= self.SWAP_WARN:
-            self._level = "warn"
-        else:
-            self._level = "ok"
+        candidate = self._candidate(avail_pct, self._swap_percent)
+        # O nível só muda depois de algumas leituras seguidas iguais: perto de um limite, a memória sobe e desce a
+        # cada leitura, e cada vaivém virava um aviso novo na tela
+        self._streak = self._streak + 1 if candidate == self._pending else 1
+        self._pending = candidate
+        if candidate != self._level and (self._streak >= self.STEADY_SAMPLES or not self._sampled):
+            self._level = candidate
+        self._sampled = True
 
         self.changed.emit()
+
+    def _candidate(self, avail_pct: float, swap_pct: int) -> str:
+        """O nível pela leitura atual, com folga para descer: sair do aperto pede margem acima do limite que levou a ele."""
+        rank = {"ok": 0, "warn": 1, "high": 2}[self._level]
+        margin_avail, margin_swap = self.AVAIL_MARGIN, self.SWAP_MARGIN
+        if avail_pct < self.AVAIL_HIGH or swap_pct >= self.SWAP_HIGH:
+            return "high"
+        if rank >= 2 and (avail_pct < self.AVAIL_HIGH + margin_avail or swap_pct >= self.SWAP_HIGH - margin_swap):
+            return "high"
+        if avail_pct < self.AVAIL_WARN or swap_pct >= self.SWAP_WARN:
+            return "warn"
+        if rank >= 1 and (avail_pct < self.AVAIL_WARN + margin_avail or swap_pct >= self.SWAP_WARN - margin_swap):
+            return "warn"
+        return "ok"
 
     @Property(int, notify=changed)
     def ramPercent(self) -> int:
@@ -1305,7 +1342,7 @@ class Desktop(QObject):
         if self._qml is None:
             self._qml = QQmlApplicationEngine()
             self._qml.rootContext().setContextProperty("backend", self.backend)
-            self._qml.rootContext().setContextProperty("resources", self.resources)
+            self._qml.rootContext().setContextProperty("machine", self.resources)
         if name not in self._windows:
             before = len(self._qml.rootObjects())
             self._qml.load(QUrl.fromLocalFile(str(QML / f"{name}.qml")))

@@ -77,7 +77,7 @@ class SkillTest(unittest.TestCase):
         from skills.plot.skill import PlotSkill
 
         with patch("ui.events.active", return_value=False):
-            self.assertIn("Não consegui desenhar", PlotSkill().execute(action="function", expression="open(x)"))
+            self.assertIn("não consegui desenhar", PlotSkill().execute(action="function", expression="open(x)"))
             self.assertIn("não tem valores reais", PlotSkill().execute(action="function", expression="sqrt(x)", x_min=-5, x_max=-1))
             self.assertIn("não existe", PlotSkill().execute(action="function", expression="tan(x)", x_min=0, x_max=3, integral=True))
 

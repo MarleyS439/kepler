@@ -163,7 +163,9 @@ class PlotSkill(Skill):
             try:
                 compiled.append(expr.compile_function(text))
             except expr.ExprError as error:
-                return f"Não consegui desenhar \"{text}\": {error}"
+                # Começa com "Erro" para o modelo receber de volta e corrigir a chamada, em vez de virar a resposta
+                return (f"Erro: não consegui desenhar \"{text}\": {error} Em 'expression' vai só a fórmula em x, com "
+                        "números, + - * / ^ e as funções sin, cos, tan, sinh, cosh, tanh, exp, log, sqrt e abs.")
         last_function.clear()
         last_function.update(text=texts[0], at=time.monotonic())
         series, lines, curves = [], [], []
