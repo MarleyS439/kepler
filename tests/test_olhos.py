@@ -2,6 +2,7 @@
 
 import os
 import stat
+import struct
 import sys
 import tempfile
 import textwrap
@@ -232,6 +233,73 @@ class ManagerTest(unittest.TestCase):
             self.eyes.start()
         self.assertIsNone(self.eyes._process)
         self.assertIn("bloqueada", self.eyes.summary()["paused"])
+
+
+def _capability(card, capabilities, device_caps=0):
+    """Monta uma struct v4l2_capability (104 bytes) para os testes de _query_capture."""
+    buffer = bytearray(104)
+    buffer[16:16 + len(card)] = card.encode()
+    struct.pack_into("<II", buffer, 84, capabilities, device_caps)
+    return bytes(buffer)
+
+
+class DeviceDetectionTest(unittest.TestCase):
+    """A câmera é descoberta sozinha, sem depender do v4l2-ctl: ioctl VIDIOC_QUERYCAP puro."""
+
+    def _query(self, payload):
+        def fake_ioctl(fd, request, buffer, mutate):
+            buffer[:] = payload
+            return 0
+        with patch.object(manager.os, "open", return_value=7), \
+             patch.object(manager.os, "close"), \
+             patch.object(manager.fcntl, "ioctl", side_effect=fake_ioctl):
+            return manager._query_capture("/dev/video0")
+
+    def test_capture_node_returns_its_name(self):
+        payload = _capability("USB2.0 PC CAMERA", manager._CAP_VIDEO_CAPTURE)
+        self.assertEqual(self._query(payload), "USB2.0 PC CAMERA")
+
+    def test_metadata_node_is_discarded(self):
+        # Nó só de metadados (sem V4L2_CAP_VIDEO_CAPTURE), como /dev/video1
+        self.assertIsNone(self._query(_capability("Integrated Camera", 0x00400000)))
+
+    def test_device_caps_take_precedence_over_device_wide_caps(self):
+        # O aparelho todo captura, mas este nó específico não: device_caps manda quando a flag está ligada
+        payload = _capability("Integrated Camera", manager._CAP_VIDEO_CAPTURE | manager._CAP_DEVICE_CAPS, device_caps=0)
+        self.assertIsNone(self._query(payload))
+
+    def test_cannot_open_returns_none(self):
+        with patch.object(manager.os, "open", side_effect=OSError):
+            self.assertIsNone(manager._query_capture("/dev/video9"))
+
+    def test_prefers_the_external_webcam_over_the_built_in(self):
+        names = {"/dev/video0": "Integrated Camera", "/dev/video1": None,
+                 "/dev/video2": "USB2.0 PC CAMERA", "/dev/video3": None}
+        with patch.object(manager.glob, "glob", return_value=list(names)), \
+             patch.object(manager, "_query_capture", side_effect=lambda path: names[path]):
+            self.assertEqual(manager.detect_device(), "/dev/video2")
+
+    def test_falls_back_to_the_lowest_capture_node_when_all_are_built_in(self):
+        names = {"/dev/video2": "Integrated Camera", "/dev/video0": "Integrated Camera"}
+        with patch.object(manager.glob, "glob", return_value=list(names)), \
+             patch.object(manager, "_query_capture", side_effect=lambda path: names[path]):
+            self.assertEqual(manager.detect_device(), "/dev/video0")
+
+    def test_no_camera_detected(self):
+        with patch.object(manager.glob, "glob", return_value=[]):
+            self.assertIsNone(manager.detect_device())
+
+    def test_env_variable_wins_over_detection(self):
+        with patch.object(manager, "ENV_DEVICE", "/dev/video5"), \
+             patch.object(manager, "detect_device") as detect:
+            self.assertEqual(manager.resolve_device(), "/dev/video5")
+            detect.assert_not_called()
+
+    def test_resolve_falls_back_when_nothing_is_found(self):
+        with patch.object(manager, "ENV_DEVICE", ""), \
+             patch.object(manager, "detect_device", return_value=None):
+            self.assertEqual(manager.resolve_device(), "/dev/video0")
+
 
 class GuardTest(unittest.TestCase):
     def test_recognizes_howdy(self):

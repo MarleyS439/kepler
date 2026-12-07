@@ -385,12 +385,12 @@ class VisionSkill(Skill):
             ocr_text = self._run_ocr(img_path)
             res = (
                 f"{resolve_info}Análise da Imagem '{img_path.name}':\n"
-                f"[Modo OCR rápido ativado — Nenhum modelo VLM (ex: moondream) encontrado no Ollama local]\n\n"
+                f"[Modo OCR rápido ativado — Nenhum modelo VLM (ex: qwen2.5vl) encontrado no Ollama local]\n\n"
             )
             if ocr_text.strip():
                 res += f"Texto detectado na imagem:\n{ocr_text.strip()}"
             else:
-                res += "Nenhum texto legível encontrado. Para descrever fotografias ou cenas visuais sem texto, instale um modelo multimodal (ex: 'ollama pull moondream')."
+                res += "Nenhum texto legível encontrado. Para descrever fotografias ou cenas visuais sem texto, instale um modelo multimodal (ex: 'ollama pull qwen2.5vl:3b')."
             return res
 
         # Prepara a imagem otimizada para envio em Base64
@@ -441,7 +441,9 @@ class VisionSkill(Skill):
             res = requests.get(f"{config.OLLAMA_BASE}/api/tags", timeout=3)
             if res.status_code == 200:
                 models = [m.get("name", "") for m in res.json().get("models", [])]
-                for vlm in ["moondream", "moondream:latest", "llava", "llava:latest", "llava-phi3", "minicpm-v"]:
+                # Ordem de preferência: os melhores e que falam português primeiro; moondream é o último recurso.
+                # (qwen2.5vl é a tag do Ollama; qwen2.5-vl cobre quem apelidou o modelo com hífen.)
+                for vlm in ["qwen2.5vl", "qwen2.5-vl", "minicpm-v", "llava-phi3", "llava", "moondream"]:
                     for m in models:
                         if m.lower().startswith(vlm):
                             return m

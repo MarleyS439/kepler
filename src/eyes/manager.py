@@ -9,10 +9,13 @@ Kepler Eyes do lado do assistente: liga e desliga o processo dos olhos, guarda o
 """
 
 import atexit
+import fcntl
+import glob
 import hashlib
 import json
 import os
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -28,8 +31,15 @@ MODEL_URL = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1
 MODEL_SHA256 = "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d"
 MODEL_FILE = BASE_DIR / "modelos" / "yolox_nano.onnx"
 WORKER = Path(__file__).resolve().parent / "worker.py"
-DEVICE = os.getenv("KEPLER_EYES_DEVICE", "/dev/video0")
+# Com KEPLER_EYES_DEVICE vazio, a câmera é descoberta sozinha (resolve_device)
+ENV_DEVICE = os.getenv("KEPLER_EYES_DEVICE") or ""
+FALLBACK_DEVICE = "/dev/video0"
 IDLE_MINUTES = float(os.getenv("KEPLER_EYES_MINUTES", "10"))
+
+# VIDIOC_QUERYCAP = _IOR('V', 0, struct v4l2_capability) — a struct tem 104 bytes
+_VIDIOC_QUERYCAP = 0x80685600
+_CAP_VIDEO_CAPTURE = 0x00000001
+_CAP_DEVICE_CAPS = 0x80000000
 MAX_RESTARTS = 3
 RESTART_WINDOW = 120.0
 EXIT_CAMERA = 3
@@ -44,6 +54,68 @@ def runtime_dir() -> Path:
     """Pasta temporária da sessão, em memória e só do usuário; a de temporários do sistema se ela não existir."""
     folder = Path(os.getenv("XDG_RUNTIME_DIR") or tempfile.gettempdir())
     return folder if folder.is_dir() else Path(tempfile.gettempdir())
+
+
+def _query_capture(path: str) -> Optional[str]:
+    """
+    Pergunta ao nó V4L2 se ele captura vídeo e devolve o nome da câmera; None se não captura ou não abre.
+
+    Nós como /dev/video1 costumam ser só de metadados (sem V4L2_CAP_VIDEO_CAPTURE) e são descartados.
+    """
+    buffer = bytearray(104)
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        fcntl.ioctl(descriptor, _VIDIOC_QUERYCAP, buffer, True)
+    except OSError:
+        return None
+    finally:
+        os.close(descriptor)
+    card = buffer[16:48].split(b"\x00", 1)[0].decode("utf-8", "replace")
+    capabilities, device_caps = struct.unpack_from("<II", buffer, 84)
+    # device_caps vale só para este nó; capabilities é do aparelho todo. Prefira o primeiro quando existir.
+    effective = device_caps if capabilities & _CAP_DEVICE_CAPS else capabilities
+    return card if effective & _CAP_VIDEO_CAPTURE else None
+
+
+def _device_index(path: str) -> int:
+    tail = path.rsplit("video", 1)[-1]
+    return int(tail) if tail.isdigit() else 1 << 30
+
+
+def detect_device() -> Optional[str]:
+    """
+    O primeiro nó /dev/video* capaz de capturar vídeo, preferindo uma webcam externa à câmera embutida.
+
+    Returns:
+        Optional[str]: Caminho do dispositivo, ou None se nenhum captura vídeo.
+    """
+    candidates = []
+    for path in glob.glob("/dev/video*"):
+        card = _query_capture(path)
+        if card is None:
+            continue
+        # A câmera do notebook costuma se chamar "Integrated Camera"; a externa tem nome de modelo
+        integrated = "integ" in card.lower()
+        candidates.append((integrated, _device_index(path), path))
+    if not candidates:
+        return None
+    # Externas primeiro (False < True); depois o menor número de dispositivo
+    candidates.sort()
+    return candidates[0][2]
+
+
+def resolve_device() -> str:
+    """O dispositivo a usar: KEPLER_EYES_DEVICE se definido, senão a câmera detectada, senão /dev/video0."""
+    if ENV_DEVICE:
+        return ENV_DEVICE
+    try:
+        found = detect_device()
+    except Exception:
+        found = None
+    return found or FALLBACK_DEVICE
 
 
 def _verified(path: Path) -> bool:
@@ -105,7 +177,7 @@ class Eyes:
 
     def _reset(self) -> None:
         self.state: Dict[str, Any] = {"on": False, "ready": False, "objects": [], "sentence": "", "error": "", "since": 0.0,
-                                      "stats": {}, "preview": self._preview, "paused": ""}
+                                      "stats": {}, "preview": self._preview, "paused": "", "device": ""}
 
     # ---- ligar e desligar
 
@@ -246,8 +318,10 @@ class Eyes:
 
     def _spawn(self, model: Path) -> None:
         preview = runtime_dir() / f"kepler-eyes-{os.getpid()}.jpg"
+        device = resolve_device()
+        self.state["device"] = device
         self._process = subprocess.Popen(
-            [sys.executable, str(WORKER), str(model), DEVICE, str(preview)],
+            [sys.executable, str(WORKER), str(model), device, str(preview)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1,
             # Grupo próprio: dá para encerrar o processo e o ffmpeg juntos, de uma vez
             start_new_session=True,
