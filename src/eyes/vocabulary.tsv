@@ -77,6 +77,11 @@ pencil case	um estojo
 globe	um globo terrestre
 map	um mapa
 # Eletrônicos
+modem	um modem
+vr headset	um óculos de realidade virtual
+stylus pen	uma caneta stylus
+graphics tablet	uma mesa digitalizadora
+e-reader	um e-reader
 smartphone	um celular
 mobile phone	um celular
 tablet computer	um tablet
@@ -243,6 +248,7 @@ passport	um passaporte
 ticket	um ingresso
 receipt	um recibo
 # Ferramentas
+hex key	uma chave Allen
 screwdriver	uma chave de fenda
 hammer	um martelo
 wrench	uma chave inglesa
@@ -320,6 +326,13 @@ hair clip	uma presilha de cabelo
 hair tie	um elástico de cabelo
 headband	uma tiara
 # Higiene e saúde
+e-cigarette	um cigarro eletrônico
+vape pen	um vape
+blood pressure monitor	um medidor de pressão
+glucometer	um medidor de glicose
+crutch	uma muleta
+face cream	um creme facial
+lip balm	um protetor labial
 toothbrush	uma escova de dentes
 toothpaste	uma pasta de dente
 dental floss	um fio dental
