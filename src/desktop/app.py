@@ -1122,6 +1122,156 @@ def _icon(name: str) -> QIcon:
     return QIcon.fromTheme(name) if QIcon.hasThemeIcon(name) else QIcon(str(ICONS / f"{name}.svg"))
 
 
+class ResourceMonitor(QObject):
+    """
+    Vigia leve de memória, swap e CPU da máquina, lido de /proc (sem depender de
+    bibliotecas extras no Python do sistema).
+
+    Informa o consumo na barra lateral e levanta um aviso quando a memória
+    aperta — esta máquina tem pouca RAM, e o excesso de uso traz lentidão e
+    travamentos. Só mede enquanto a janela está à vista, para não gastar CPU à toa.
+    """
+
+    changed = Signal()
+
+    # Limiares pela memória DISPONÍVEL (o que mais importa aqui) e pelo swap em uso
+    AVAIL_WARN = 15.0
+    AVAIL_HIGH = 7.0
+    SWAP_WARN = 25
+    SWAP_HIGH = 55
+
+    def __init__(self, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self._ram_percent = 0
+        self._ram_used_gib = 0.0
+        self._ram_total_gib = 0.0
+        self._swap_percent = 0
+        self._cpu_percent = 0
+        self._level = "ok"  # ok | warn | high
+        self._prev_cpu: Optional[tuple] = None
+        self._timer = QTimer(self, interval=2000)
+        self._timer.timeout.connect(self._sample)
+        self._sample()
+
+    @Slot()
+    def start(self) -> None:
+        if not self._timer.isActive():
+            self._prev_cpu = None
+            self._sample()
+            self._timer.start()
+
+    @Slot()
+    def stop(self) -> None:
+        self._timer.stop()
+
+    def _read_meminfo(self) -> Optional[Dict[str, int]]:
+        info: Dict[str, int] = {}
+        try:
+            with open("/proc/meminfo", "r", encoding="ascii", errors="ignore") as handle:
+                for line in handle:
+                    name, _, rest = line.partition(":")
+                    fields = rest.split()
+                    if fields:
+                        try:
+                            info[name.strip()] = int(fields[0])  # em kB
+                        except ValueError:
+                            pass
+        except OSError:
+            return None
+        return info or None
+
+    def _read_cpu(self) -> Optional[tuple]:
+        try:
+            with open("/proc/stat", "r", encoding="ascii", errors="ignore") as handle:
+                line = handle.readline()
+        except OSError:
+            return None
+        if not line.startswith("cpu "):
+            return None
+        try:
+            fields = [int(value) for value in line.split()[1:]]
+        except ValueError:
+            return None
+        if len(fields) < 4:
+            return None
+        idle = fields[3] + (fields[4] if len(fields) > 4 else 0)  # idle + iowait
+        return idle, sum(fields)
+
+    def _sample(self) -> None:
+        avail_pct = 100.0
+        mem = self._read_meminfo()
+        if mem:
+            total = mem.get("MemTotal", 0)
+            available = mem.get("MemAvailable", mem.get("MemFree", 0))
+            if total > 0:
+                used = max(total - available, 0)
+                self._ram_total_gib = total / 1024 / 1024
+                self._ram_used_gib = used / 1024 / 1024
+                self._ram_percent = int(round(used * 100 / total))
+                avail_pct = available * 100 / total
+            swap_total = mem.get("SwapTotal", 0)
+            swap_free = mem.get("SwapFree", 0)
+            self._swap_percent = int(round((swap_total - swap_free) * 100 / swap_total)) if swap_total > 0 else 0
+
+        cpu = self._read_cpu()
+        if cpu and self._prev_cpu:
+            idle_delta = cpu[0] - self._prev_cpu[0]
+            total_delta = cpu[1] - self._prev_cpu[1]
+            if total_delta > 0:
+                self._cpu_percent = max(0, min(100, int(round((total_delta - idle_delta) * 100 / total_delta))))
+        if cpu:
+            self._prev_cpu = cpu
+
+        if avail_pct < self.AVAIL_HIGH or self._swap_percent >= self.SWAP_HIGH:
+            self._level = "high"
+        elif avail_pct < self.AVAIL_WARN or self._swap_percent >= self.SWAP_WARN:
+            self._level = "warn"
+        else:
+            self._level = "ok"
+
+        self.changed.emit()
+
+    @Property(int, notify=changed)
+    def ramPercent(self) -> int:
+        return self._ram_percent
+
+    @Property(float, notify=changed)
+    def ramUsedGiB(self) -> float:
+        return round(self._ram_used_gib, 1)
+
+    @Property(float, notify=changed)
+    def ramTotalGiB(self) -> float:
+        return round(self._ram_total_gib, 1)
+
+    @Property(int, notify=changed)
+    def swapPercent(self) -> int:
+        return self._swap_percent
+
+    @Property(int, notify=changed)
+    def cpuPercent(self) -> int:
+        return self._cpu_percent
+
+    @Property(str, notify=changed)
+    def level(self) -> str:
+        return self._level
+
+    @Property(str, notify=changed)
+    def summary(self) -> str:
+        parts = [f"Memória {self._ram_percent}% ({self._ram_used_gib:.1f}/{self._ram_total_gib:.1f} GiB)"]
+        parts.append(f"CPU {self._cpu_percent}%")
+        if self._swap_percent:
+            parts.append(f"swap {self._swap_percent}%")
+        return " · ".join(parts)
+
+    @Property(str, notify=changed)
+    def warning(self) -> str:
+        if self._level == "high":
+            return "A memória da máquina está quase no limite. Fechar outros aplicativos evita travamentos e lentidão."
+        if self._level == "warn":
+            return "A memória da máquina está ficando cheia."
+        return ""
+
+
 class Desktop(QObject):
     """Janela, bandeja e a ligação entre elas e o assistente."""
 
@@ -1129,6 +1279,7 @@ class Desktop(QObject):
         super().__init__()
         self._app = app
         self.backend = backend
+        self.resources = ResourceMonitor(self)
         self._qml: Optional[QQmlApplicationEngine] = None
         self._windows: Dict[str, Any] = {}
         self._release = QTimer(self, singleShot=True, interval=RELEASE_MS)
@@ -1154,6 +1305,7 @@ class Desktop(QObject):
         if self._qml is None:
             self._qml = QQmlApplicationEngine()
             self._qml.rootContext().setContextProperty("backend", self.backend)
+            self._qml.rootContext().setContextProperty("resources", self.resources)
         if name not in self._windows:
             before = len(self._qml.rootObjects())
             self._qml.load(QUrl.fromLocalFile(str(QML / f"{name}.qml")))
@@ -1178,6 +1330,7 @@ class Desktop(QObject):
         self._window.show()
         self._window.raise_()
         self._window.requestActivate()
+        self.resources.start()
         self.backend.hideBalloon()
         self.backend.wakeModel()
         if page:
@@ -1195,7 +1348,9 @@ class Desktop(QObject):
         self.backend.window_active = self._window.isVisible() and self._window.isActive()
         if self._window.isVisible():
             self._release.stop()
+            self.resources.start()
             return
+        self.resources.stop()
         if not self.backend.keepInTray or self._tray is None:
             self.quit()
         else:

@@ -37,6 +37,32 @@ start_ollama() {
     fi
 }
 
+# ---- Atalhos de navegador (antes do Ollama, para abrir na hora):
+#   kepler kde.org            abre o site no navegador
+#   kepler -o ENDEREÇO        o mesmo, explícito (--abrir)
+#   kepler -d TERMOS          pesquisa no DuckDuckGo (--ddg)
+#   kepler -g TERMOS          pesquisa no Google (--google)
+#   kepler -b ATALHO TERMOS   pesquisa com um atalho de buscador do Konstela, ex.: -b yt lofi (--busca)
+#   kepler -p ENDEREÇO        abre em aba anônima (--anonimo)
+open_in_browser() {
+    if command -v konstela >/dev/null; then exec konstela "$@"; fi
+    # Sem o Konstela: o navegador padrão (só endereço; buscas viram DuckDuckGo)
+    shift_to_url() { case "$1" in -d|--ddg) shift; printf 'https://duckduckgo.com/?q=%s' "$(printf '%s' "$*" | jq -sRr @uri 2>/dev/null || printf '%s' "$*")";;
+        -g|--google) shift; printf 'https://www.google.com/search?q=%s' "$(printf '%s' "$*" | jq -sRr @uri 2>/dev/null || printf '%s' "$*")";;
+        -o|--abrir|-p|--anonimo|--) shift; printf '%s' "$1";; *) printf '%s' "$1";; esac; }
+    exec xdg-open "$(shift_to_url "$@")"
+}
+if [ "$DESKTOP" = 0 ]; then
+    case "${1:-}" in
+        -o|--abrir) shift; open_in_browser -- "$@" ;;
+        -d|--ddg|-g|--google|-b|--busca|-p|--anonimo) open_in_browser "$@" ;;
+    esac
+    # Um único argumento com cara de endereço (kde.org, https://…, localhost:8080) também abre direto
+    if [ "$#" = 1 ] && printf '%s' "$1" | grep -Eqi '^(https?://[^[:space:]]+|www\.[^[:space:]]+|localhost(:[0-9]+)?(/[^[:space:]]*)?|[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(:[0-9]+)?(/[^[:space:]]*)?)$'; then
+        open_in_browser -- "$1"
+    fi
+fi
+
 case " $* " in
     *" -h "*|*" --help "*|*" --quit "*) ;;
     # A janela não espera: ela abre na hora e o modelo fica pronto em seguida

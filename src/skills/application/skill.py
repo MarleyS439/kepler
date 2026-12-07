@@ -16,6 +16,15 @@ from skills.base import Skill
 from skills.guardrails import audit_log, confirm_user_action
 
 
+def _default_browser() -> str:
+    """Nome do navegador padrão (xdg-settings), ex.: 'konstela' para konstela.desktop."""
+    try:
+        out = subprocess.run(["xdg-settings", "get", "default-web-browser"], capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.strip().removesuffix(".desktop")
+
+
 class ApplicationsSkill(Skill):
     """
     Controlador de ciclo de vida de aplicativos desktop locais.
@@ -136,6 +145,9 @@ class ApplicationsSkill(Skill):
             if not app_name:
                 return "Informe o nome do aplicativo que deseja abrir."
             wanted = app_name.lower().strip()
+            # "navegador" abre o navegador padrão do sistema (ex.: Konstela), não um nome fixo
+            if wanted in ("navegador", "browser", "navegador padrão", "navegador web"):
+                wanted = _default_browser() or wanted
             app = find_app(self.APP_MAP.get(wanted, wanted)) or find_app(wanted)
             if not app:
                 return f"Não encontrei o aplicativo '{app_name}' entre os programas instalados."

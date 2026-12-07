@@ -47,6 +47,12 @@ def parse_args() -> argparse.Namespace:
   kp --desktop                         abre a janela do KDE Plasma (--desktop --help mostra as opções dela)
   kp --avaliar qwen2.5:3b qwen3.5:4b   compara modelos com os mesmos pedidos
 
+navegador (abre na hora, sem esperar o modelo):
+  kp kde.org                           abre o site no navegador (Konstela, se instalado)
+  kp -d receita de pão                 pesquisa no DuckDuckGo (-g: Google)
+  kp -b yt lofi                        pesquisa com um atalho de buscador do Konstela
+  kp -p banco.com.br                   abre numa aba anônima (-o: abrir endereço explícito)
+
 Use aspas se a pergunta tiver ?, *, ' ou outros símbolos que o seu shell interpreta.""",
     )
     parser.add_argument("pergunta", nargs="*", help="pergunta, pedido ou /comando: responde em texto e encerra")

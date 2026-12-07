@@ -33,6 +33,22 @@ Kirigami.ApplicationWindow {
 
     Component.onCompleted: openPage("chat")
 
+    // Último nível de recurso já anunciado, para avisar só nas mudanças
+    property string lastResourceLevel: "ok"
+
+    // Aviso ativo quando a memória da máquina muda de folga para aperto (e some
+    // quando normaliza). O indicador permanente fica na barra lateral, abaixo.
+    Connections {
+        target: resources
+        function onChanged(): void {
+            if (resources.level === root.lastResourceLevel)
+                return;
+            root.lastResourceLevel = resources.level;
+            if (resources.warning)
+                root.showPassiveNotification(resources.warning, resources.level === "high" ? "long" : "short");
+        }
+    }
+
     // A barra lateral lembra se ficou aberta ou recolhida, e a largura que a pessoa escolheu
     Settings {
         id: sidebarSettings
@@ -58,15 +74,60 @@ Kirigami.ApplicationWindow {
         showHeaderWhenCollapsed: false
         // O botão do Kirigami vem em inglês ("Close Sidebar"); o do rodapé, abaixo, faz o mesmo em português
         collapseButtonVisible: false
-        footer: QQC2.ToolButton {
-            icon.name: sidebar.collapsed ? "sidebar-expand-left" : "sidebar-collapse-left"
-            text: sidebar.collapsed ? "" : "Recolher a barra"
-            display: sidebar.collapsed ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
-            Accessible.name: sidebar.collapsed ? "Abrir a barra" : "Recolher a barra"
-            onClicked: sidebar.collapsed = !sidebar.collapsed
-            QQC2.ToolTip.visible: sidebar.collapsed && hovered
-            QQC2.ToolTip.text: "Abrir a barra"
-            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        footer: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            // Consumo da máquina: informa sempre (memória/CPU/swap no tooltip) e
+            // muda de cor quando a memória aperta. Leitura leve de /proc.
+            QQC2.AbstractButton {
+                id: resourceChip
+
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.smallSpacing
+                Layout.rightMargin: Kirigami.Units.smallSpacing
+                visible: resources.ramTotalGiB > 0
+                hoverEnabled: true
+                padding: Kirigami.Units.smallSpacing
+
+                readonly property color tone: resources.level === "high" ? Kirigami.Theme.negativeTextColor
+                                            : resources.level === "warn" ? Kirigami.Theme.neutralTextColor
+                                            : Kirigami.Theme.disabledTextColor
+
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
+                    Rectangle {
+                        Layout.alignment: Qt.AlignVCenter
+                        implicitWidth: Math.round(Kirigami.Units.gridUnit * 0.6)
+                        implicitHeight: implicitWidth
+                        radius: width / 2
+                        color: resourceChip.tone
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        visible: !sidebar.collapsed
+                        text: "Memória " + resources.ramPercent + "%"
+                        color: resources.level === "ok" ? Kirigami.Theme.textColor : resourceChip.tone
+                        elide: Text.ElideRight
+                        font: Kirigami.Theme.smallFont
+                    }
+                }
+
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: resources.summary + (resources.warning ? "\n" + resources.warning : "")
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            }
+
+            QQC2.ToolButton {
+                Layout.fillWidth: true
+                icon.name: sidebar.collapsed ? "sidebar-expand-left" : "sidebar-collapse-left"
+                text: sidebar.collapsed ? "" : "Recolher a barra"
+                display: sidebar.collapsed ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
+                Accessible.name: sidebar.collapsed ? "Abrir a barra" : "Recolher a barra"
+                onClicked: sidebar.collapsed = !sidebar.collapsed
+                QQC2.ToolTip.visible: sidebar.collapsed && hovered
+                QQC2.ToolTip.text: "Abrir a barra"
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            }
         }
 
         // A largura é controlada aqui, com uma animação só: a barra e a página andam juntas.
