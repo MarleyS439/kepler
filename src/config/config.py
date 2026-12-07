@@ -458,6 +458,7 @@ def build_system_prompt(is_offline: bool = False) -> str:
     prompt = (
         f"Você é {ASSISTANT_NAME}, assistente pessoal no computador ({DISTRO}) do usuário. "
         "Responda em português do Brasil, como um colega técnico sênior: direto, natural e conciso.\n"
+        "Você roda aqui no Linux, com o Ollama na CPU: não precisa de GPU, Windows nem macOS.\n"
         f"Hoje é {_WEEKDAYS[today.weekday()]}, {today.strftime('%d/%m/%Y')}.\n\n"
         "REGRAS:\n"
         "- Comece pela resposta, sem frases de abertura e sem repetir a pergunta.\n"

@@ -72,6 +72,18 @@ def _convert(formula: str) -> str:
                     root, index = formula[index + 1:end], end + 1
                 inner, index = _group(formula, _skip_spaces(formula, index))
                 out.append(f"{root.translate(_SUPERSCRIPT)}√{_wrap(_convert(inner))}")
+            elif name in ("int", "sum", "prod") and index < len(formula) and formula[index] in "_^":
+                # Limites: ∫₀¹⁰⁰ quando cabem em sobrescrito; senão, "∫ de a até b"
+                limits = {}
+                while index < len(formula) and formula[index] in "_^" and formula[index] not in limits:
+                    mark = formula[index]
+                    limits[mark], index = _group(formula, index + 1)
+                low, high = _convert(limits.get("_", "")), _convert(limits.get("^", ""))
+                low_mapped, high_mapped = low.translate(_SUBSCRIPT), high.translate(_SUPERSCRIPT)
+                if all(c in "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ" for c in low_mapped + high_mapped):
+                    out.append(f"{_SYMBOLS[name]}{low_mapped}{high_mapped}")
+                else:
+                    out.append(f"{_SYMBOLS[name]} (de {low} até {high})" if high else f"{_SYMBOLS[name]} ({low})")
             elif name in _WRAPPERS:
                 inner, index = _group(formula, _skip_spaces(formula, index))
                 out.append(_convert(inner))

@@ -54,6 +54,8 @@ class LatexTest(unittest.TestCase):
         self.assertEqual(readable_math(r"\( C = \frac{A}{B - 3} \) e \( D = \sqrt{90} \approx 9,49 \)"), "C = A/(B − 3) e D = √90 ≈ 9,49")
         self.assertEqual(readable_math(r"\[ x^2 + y^{10} = r_1^2 \]"), "\nx² + y¹⁰ = r₁²\n")
         self.assertEqual(readable_math(r"\( \left(\frac{1}{a} \cdot d\right) \)"), "(1/a · d)")
+        self.assertEqual(readable_math(r"\( \int_{a}^{b} (x^2 - 2x) \, dx \)"), "∫ (de a até b) (x² − 2x) dx")
+        self.assertEqual(readable_math(r"\( \int_0^{100} x\,dx \)"), "∫₀¹⁰⁰ x dx")
         for text in ("Custa R$ 10 ou R$ 20.", "texto comum", "use `\\frac` no código"):
             self.assertEqual(readable_math(text), text)
 
