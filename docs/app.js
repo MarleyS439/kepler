@@ -64,7 +64,7 @@
     f7Title: "Tarefas & Agenda",
     f7Desc: "Trabalha com as tarefas e a agenda do Nextcloud e com o KTasks. “Como está meu dia?” junta rotina, tarefas e agenda, e as tarefas novas vão direto para o KTasks. O diário nunca é lido.",
     f8Title: "Kepler Eyes",
-    f8Desc: "A webcam reconhece objetos ao vivo (“o que você está vendo?”) com uns 4% de um núcleo, diz o que você segura entre mais de 600 nomes em menos de um segundo, descreve a cena e lê textos, sem gravar nenhuma imagem. Escolhe a câmera sozinha, preferindo a webcam externa, e a solta quando a tela bloqueia ou o Howdy precisa dela.",
+    f8Desc: "A webcam reconhece objetos ao vivo (“o que você está vendo?”) com uns 4% de um núcleo, diz o que você segura entre mais de 600 nomes em menos de um segundo, descreve a cena, diz o que a pessoa faz e lê textos, sem gravar nenhuma imagem. Você também pode ensinar objetos (“guarde isto como minha caneca”), que ele guarda só como um vetor e reconhece depois. Escolhe a câmera sozinha, preferindo a webcam externa, e a solta quando a tela bloqueia ou o Howdy precisa dela.",
     f9Title: "Extras Online Opcionais",
     f9Desc: "Reconhece a música que está tocando e cria imagens, de graça. Com a sua própria chave do Gemini, do Claude ou do GPT (guardada no KWallet), um modelo na nuvem responde no lugar do local, e servidores MCP trazem ferramentas de outros programas.",
     evEyebrow: "Onde você estiver",
