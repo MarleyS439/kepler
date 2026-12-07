@@ -113,12 +113,11 @@ class SceneTest(unittest.TestCase):
         from skills.plot.requests import handle
         calls = []
         run = lambda name, **args: calls.append(args) or "ok"
-        handle("desenhe uma esfera de raio 2", run)
-        handle("mostre um cubo de lado 3 e um cone de raio 1 e altura 2", run)
+        # Só o que a pessoa escreveu (uma fórmula) vai direto; formas e objetos ficam com o modelo, sem cena pronta
         handle("plote z = x² - y²", run)
-        self.assertEqual([c["scene"] for c in calls], ["sphere: r=2", "cube: size=3\ncone: r=1, h=2", "z = x² - y²"])
-        for text in ("mostre a caixa de entrada", "desenhe uma bola de futebol", "desenhe um cubo de gelo",
-                     "calcule o volume de um cone de raio 2", "desenhe um gato"):
+        self.assertEqual([c["scene"] for c in calls], ["z = x² - y²"])
+        for text in ("desenhe uma esfera de raio 2", "mostre um cubo de lado 3 e um cone de raio 1 e altura 2",
+                     "mostre a caixa de entrada", "desenhe um cubo de gelo", "calcule o volume de um cone de raio 2"):
             calls.clear()
             handle(text, run)
             self.assertFalse(any("scene" in c for c in calls), text)

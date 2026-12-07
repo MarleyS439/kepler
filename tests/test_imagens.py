@@ -38,6 +38,9 @@ class RequestsTest(unittest.TestCase):
         self.assertEqual(self.route("gere uma imagem de um gato astronauta"),
                          {"action": "generate", "description": "imagem de um gato astronauta"})
         self.assertEqual(self.route("Kepler, desenhe uma paisagem ao pôr do sol")["description"], "uma paisagem ao pôr do sol")
+        # Em 3D é uma cena do gráfico, montada pelo modelo; "imagem 3D" continua sendo imagem
+        self.assertIsNone(self.route("desenhe uma cadeira em 3d"))
+        self.assertEqual(self.route("gere uma imagem 3d de um robô")["action"], "generate")
         self.assertEqual(self.route("me faz um wallpaper de uma cidade cyberpunk")["description"], "wallpaper de uma cidade cyberpunk")
         for phrase in ("gere um relatório de vendas", "crie uma tarefa para amanhã", "faz uma imagem", "desenhe"):
             self.assertIsNone(self.route(phrase), phrase)

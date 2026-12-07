@@ -37,6 +37,8 @@ from skills.plot.mathexpr import ExprError, Function, constant
 PLOT_LANGUAGES = {"plot", "graph", "chart", "plot3d", "plot2d"}
 MAX_FUNCTIONS = 6
 MAX_OBJECTS = 8
+# Formas e sólidos numa cena: objetos montados por partes (uma cadeira, um foguete) precisam de mais
+MAX_SHAPES = 24
 MAX_BARS = 40
 MAX_POINTS = 500
 CURVE_SAMPLES = 600
@@ -218,13 +220,23 @@ def _get(args: Dict[str, float], *names: str, default: float) -> float:
     return default
 
 
+def _cube_side(name: str, args: Dict[str, float]) -> float:
+    """O lado do cubo como o modelo escrever: size=1, r=0.5 (metade do lado) ou, num cubo, h=1."""
+    side = _get(args, "size", "side", "lado", "a", "l", default=0.0)
+    if not side and "r" in args:
+        side = 2 * abs(args["r"])
+    if not side and name == "cube":
+        side = _get(args, "h", "w", "d", default=0.0)
+    return side or 2.0
+
+
 def _extent(name: str, args: Dict[str, float]) -> float:
     """How wide a shape is along x, to line shapes up."""
     if name == "torus":
         big = _get(args, "R", "major", default=2.0)
         return 2 * (big + _get(args, "r", "minor", "size", default=big / 4))
     if name in ("cube", "box"):
-        return _get(args, "w", "width", "largura", default=_get(args, "size", "side", "lado", "a", "l", default=2.0))
+        return _get(args, "w", "width", "largura", default=_cube_side(name, args))
     if name == "ellipse":
         return 2 * _get(args, "a", "rx", "r", "size", default=1.0)
     return 2 * _get(args, "r", "radius", "raio", "size", default=1.0)
@@ -261,7 +273,7 @@ def _shape(name: str, args: Dict[str, float], group: int, spec: PlotSpec) -> Non
             spec.surfaces.append(Surface(name, _grid(lambda u, s, z=z: (cx + r * s * math.cos(u), cy + r * s * math.sin(u), z), (0, tau), (0, 1)),
                                          group=group, resolution=(36, 4)))
     elif name in ("cube", "box"):
-        size = _get(args, "size", "side", "lado", "a", "l", default=2.0)
+        size = _cube_side(name, args)
         w, d, h = (_get(args, "w", "width", "largura", default=size), _get(args, "d", "depth", "profundidade", default=size),
                    _get(args, "h", "height", "altura", default=size))
         x0, x1, y0, y1, z0, z1 = cx - w / 2, cx + w / 2, cy - d / 2, cy + d / 2, cz - h / 2, cz + h / 2
@@ -390,12 +402,16 @@ def parse(code: str) -> PlotSpec:
             continue
         folded = _fold(line)
         loose = solids.FREE.match(folded)
-        if loose and len(free) + len(shapes) < MAX_OBJECTS:
+        if loose:
+            if len(free) + len(shapes) >= MAX_SHAPES:
+                continue
             kind = loose["kind"].lower()
             free.append((solids.FREE_NAMES.get(kind, kind), line[loose.start("body"):]))
             continue
         shape = _SHAPE.match(folded)
-        if shape and len(shapes) < MAX_OBJECTS:
+        if shape and len(free) + len(shapes) >= MAX_SHAPES:
+            continue
+        if shape:
             name = shape["shape"].lower()
             group_name = "call" if shape["call"] is not None else "args"
             args_text = line[shape.start(group_name):shape.end(group_name)]

@@ -30,6 +30,9 @@ def handle(text: str, run: Run) -> Optional[str]:
     original = " ".join(text.split()).rstrip(" .!?")
     folded = fold(original)
     match = _GENERATE.fullmatch(folded)
+    # "desenhe uma cadeira em 3D" é uma cena para o gráfico (o modelo monta), não uma imagem; "imagem 3D de..." continua aqui
+    if match and match["what2"] and re.search(r"\b(?:3\s?d|tres dimensoes)\b", folded):
+        return None
     if match:
         group = "what" if match["what"] else "what2"
         return run("image", action="generate", description=original[match.start(group):match.end(group)])

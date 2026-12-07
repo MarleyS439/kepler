@@ -43,23 +43,17 @@ class SceneTest(unittest.TestCase):
             scene.parse("mesh: (0,0,0) (1,0,0) (0,1,0) | 0 1 5")
 
 
-class ThreeDRequestTest(unittest.TestCase):
-    def setUp(self):
-        skill.last_function.clear()
-        skill.last_shapes.clear()
+class NoReadyAnswerTest(unittest.TestCase):
+    """Pedidos sem fórmula vão para o modelo: nada de superfície ou forma padrão escolhida pelo roteador."""
 
-    def test_generic_3d_draws_a_surface(self):
-        self.assertIn("z = sen(x)·cos(y)", ask("Gere um gŕafico 3d"))
-        self.assertIn("x² − y²", ask("Monta um grafico polinomial 3d"))
+    def test_generic_requests_go_to_the_model(self):
+        for text in ("Gere um gŕafico 3d", "Monta um grafico polinomial 3d", "Faz agora 3d.", "Gera um poliedro",
+                     "Gera uma pirâmide", "desenhe uma cadeira em 3d"):
+            with self.subTest(text=text):
+                self.assertIsNone(ask(text))
 
-    def test_now_in_3d_uses_the_last_function(self):
-        ask("plote x² - 3x + 2")
-        self.assertIn("f(x) + f(y)", ask("Faz agora 3d."))
-
-    def test_polyhedron_is_drawn_not_an_image(self):
-        self.assertIn("icosaedro", ask("Gera um poliedro"))
-        self.assertIn("pirâmide", ask("Gera uma pirâmide"))
-        self.assertIsNone(ask("gera uma imagem de um cubo"))
+    def test_formula_given_by_the_person_is_drawn(self):
+        self.assertIn("z = x² - y²", ask("plote z = x² - y²"))
 
 
 class GeometryTest(unittest.TestCase):
@@ -67,7 +61,7 @@ class GeometryTest(unittest.TestCase):
         skill.last_shapes.clear()
 
     def test_area_of_the_sphere_just_drawn(self):
-        ask("Gere uma esfera de raio 2")
+        PlotSkill().execute(action="scene", scene="sphere: r=2")
         self.assertIn("≈ 50,2655", ask("Calcular a área dessa esfera."))
 
     def test_measures_in_the_sentence(self):
@@ -75,7 +69,7 @@ class GeometryTest(unittest.TestCase):
         self.assertIn("≈ 54", ask("área do cubo de lado 3"))
 
     def test_follow_up_without_naming_the_shape(self):
-        ask("Gera uma pirâmide")
+        PlotSkill().execute(action="scene", scene="pyramid: n=4, r=1, h=2")  # como o modelo chama a ferramenta
         self.assertIn("≈ 1,3333", ask("e o volume dela?"))  # base quadrada de lado √2 (raio 1) e altura 2
         self.assertIn("≈ 4", ask("volume da pirâmide de lado 2 e altura 3"))
 
