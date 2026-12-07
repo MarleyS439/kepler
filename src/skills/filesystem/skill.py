@@ -6,12 +6,16 @@ de forma transparente para a DocumentSkill), buscar arquivos via glob e gravar
 novos arquivos no disco dentro dos limites estritos do diretório do usuário (~ ou /tmp).
 """
 
+import time
 from pathlib import Path
 from typing import Any, Set, Tuple
 from skills.base import Skill
 from skills.guardrails import audit_log, confirm_user_action, is_private_path
 from config.paths import SCRATCH_DIR
 
+
+# A última pasta listada: (caminho, subpastas, total de itens, quando)
+last_listing = None
 
 class FileSystemSkill(Skill):
     """
@@ -185,12 +189,18 @@ class FileSystemSkill(Skill):
                 return f"Caminho não existe: {raw_path}"
             if not p.is_dir():
                 return f"{raw_path} é um arquivo, não um diretório."
-            items = []
+            items, folders = [], []
             for item in sorted(p.iterdir()):
                 t = "[DIR]" if item.is_dir() else "[ARQ]"
                 items.append(f"{t} {item.name}")
+                if item.is_dir():
+                    folders.append(item)
+            # Guardada para "e o que tem lá?" logo depois (ver deterministic_router._inside_last)
+            global last_listing
+            last_listing = (p, folders, len(items), time.monotonic())
             preview = items[:25]
-            res = f"Conteúdo de {p.name or '/'}:\n" + "\n".join(preview)
+            # O caminho inteiro, para o modelo poder listar uma subpasta sem adivinhar onde ela está
+            res = f"Conteúdo de {p}:\n" + "\n".join(preview)
             if len(items) > 25:
                 res += f"\n... e mais {len(items) - 25} itens."
             return res

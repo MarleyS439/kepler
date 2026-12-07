@@ -10,6 +10,7 @@ mas "que horas são em Tóquio?" segue para o modelo em vez de receber uma respo
 
 import re
 import unicodedata
+import time
 from datetime import datetime
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
@@ -198,9 +199,12 @@ def _is_name(text: str) -> bool:
 def _nearby(req: _Request) -> Optional[str]:
     from skills.maps.skill import find_category
 
-    what, near = req.raw("what"), req.raw("near")
-    # Fora dos tipos conhecidos, só vale se a pessoa deixou claro que fala do lugar onde está
-    if not find_category(what) and (near or not req["here"]):
+    what, near = req.raw("what"), req.raw("near") or req.raw("near2")
+    # Fora dos tipos conhecidos, só vale se a pessoa deixou claro que fala do lugar onde está; "academias no Centro"
+    # (sem "perto") só vale com um tipo conhecido, para "arquivos no Downloads" não virar mapa
+    # "aqui"/"por aqui" sozinhos são vagos ("tem algo aqui"): só com um tipo de lugar conhecido
+    vague = req["here"] in ("aqui", "por aqui")
+    if not find_category(what) and (near or not req["here"] or vague):
         return None
     return _run("maps", action="nearby", query=what, near=near)
 
@@ -219,6 +223,19 @@ def _route(req: _Request) -> Optional[str]:
 def _find_place(req: _Request) -> Optional[str]:
     name = req.raw("place")
     return _run("maps", action="find", query=name) if _is_name(name) else None
+
+
+def _inside_last(req: _Request) -> Optional[str]:
+    """"E o que tem lá?" logo depois de listar uma pasta que só tem uma subpasta: lista essa subpasta."""
+    from skills.filesystem import skill as files
+
+    listing = files.last_listing
+    # Só logo depois da listagem: uma pasta listada há meia hora não é o "lá" de agora
+    if not listing or time.monotonic() - listing[3] > 300:
+        return None
+    folder, subfolders, total, _ = listing
+    target = subfolders[0] if len(subfolders) == 1 and total == 1 else (folder if req["again"] else None)
+    return _run("filesystem", action="list", path=str(target)) if target else None
 
 
 def _calc(req: _Request) -> Optional[str]:
@@ -336,6 +353,7 @@ _RULES: List[_Rule] = _rules(
     (rf"{_THEN}(?:fech(?:a|ar|e)|{_CLOSE}(?:-?[oa]| (?:ele|ela|isso|isto|(?:o|a|esse|essa|este|esta) (?:app|aplicativo|programa|janela))))", _close_last_app),
     (rf"{_THEN}(?:{_CLOSE}|sa(?:i|ia|ir) d[oae]) (?:o |a |meu |minha )?(?:(?:janela|app|aplicativo|programa|navegador) (?:d[oae] )?)?(?P<app>[a-z0-9][a-z0-9 .+\-]{{1,40}})", _close_app),
     (r"(?:o que|que) (?:tem|esta|ta|aparece)(?: aberto| aparecendo)? n[ao] (?:minha )?tela", _screen),
+    (r"(?:e )?(?:o que|oque) (?:e que )?(?:tem|ha|existe) (?:la(?: dentro)?|dentro (?:dela|dele|da pasta)|nela|nele|(?P<again>nessa pasta|nesta pasta))", _inside_last),
     (r"(?:o que|quais pastas) (?:voce )?(?:ja )?estudou", _skill("knowledge", action="list")),
     (r"(?:quais|list(?:a|ar|e)) (?:sao )?(?:os )?(?:monitores|telas)(?: estao)?(?: conectad[oa]s| ligad[oa]s)?", _skill("desktop", action="monitors")),
     (r"(?:par(?:a|ar|e)) (?:o )?container (?P<name>[\w.\-]+)", lambda q: _run("docker", action="stop", container=q.raw("name"))),
@@ -362,7 +380,8 @@ _RULES: List[_Rule] = _rules(
     (r"(?:o que|oque) (?:e que )?(?:tem|ha|existe) (?:de bom )?(?:aqui )?(?:por )?(?:perto|aqui)(?: de mim| daqui| aqui)?|"
      r"(?:lugares|locais|estabelecimentos) (?:aqui )?(?:por )?(?:perto|proximos)(?: de mim| daqui)?", _skill("maps", action="nearby")),
     (rf"{_LOOK_FOR}(?P<what>[a-z0-9' -]{{3,40}}?) (?:que (?:fi(?:ca|que)|esteja|esta)m? )?(?:mais )?"
-     r"(?:(?P<here>(?:aqui |por )?(?:perto|proxim[oa]s?)(?: de mim| daqui| de onde (?:eu )?estou)?)|(?:perto|proxim[oa]s?) (?:d[aeo]s?|ao?) (?P<near>.{3,80}?))"
+     r"(?:(?P<here>(?:aqui |por )?(?:perto|proxim[oa]s?)(?: de mim| daqui| de onde (?:eu )?estou| aqui)?|por aqui|aqui)"
+     r"|(?:perto|proxim[oa]s?) (?:d[aeo]s?|ao?) (?P<near>.{3,80}?)|(?:em|n[oa]s?) (?P<near2>.{3,80}?))"
      r"(?: n[oa] (?:google )?(?:maps?|mapa))?", _nearby),
     (rf"(?:qual (?:e )?)?(?:a )?distancia (?:(?P<m1>{_MODE}) )?(?:(?:de|d[ao]) (?P<a>.{{3,70}}?) )?(?:ate|para)(?: [oa])? (?P<b>.{{3,80}}?)(?: (?P<m2>{_MODE}))?", _route),
     (rf"(?:qual (?:e )?)?(?:a )?distancia (?:(?P<m1>{_MODE}) )?entre (?P<a>.{{3,70}}?) e (?P<b>.{{3,80}}?)(?: (?P<m2>{_MODE}))?", _route),

@@ -430,6 +430,10 @@ Chaves e tokens (Gemini, Claude, GPT, Cloudflare e segredos dos servidores MCP) 
 O projeto foi feito para computadores sem placa de vídeo e com pouca RAM.
 
 - **Respostas instantâneas:** hora, volume, timers, contas, conversões de unidade (*"5 milhas em km"*, *"100 °F em celsius"*), programas, clima, mapas e outros pedidos comuns não passam pelo modelo. *"O que tem de legal pra fazer em [cidade]?"* vai direto para a pesquisa na web, e *"busca"*, sozinho, pergunta o quê e pesquisa a frase seguinte.
+- **Lugares sem "perto":** *"academias por aqui"*, *"academias no Centro de Ferraz"* e *"farmácias em Curitiba"* vão direto para o mapa (com tipos de lugar conhecidos, para *"arquivos no Downloads"* não virar mapa).
+- **"E o que tem lá?":** logo depois de listar uma pasta que só tem uma subpasta, lista essa subpasta. A listagem mostra o caminho inteiro, para o modelo não precisar adivinhar.
+- **Fórmulas legíveis:** a janela troca o LaTeX que o modelo escreve (`\frac{a}{b}`, `\sqrt{90}`, `x^2`) por símbolos: a/b, √90, x². Preços como R$ 10 e trechos de código ficam como estão.
+- **"Continue" não puxa conversa antiga:** palavras como *continue*, *ok* e *beleza*, ou uma palavra só, não trazem trechos de conversas antigas da memória.
 - **Ferramenta fingida:** o modelo pequeno às vezes escreve *"Executando 'identify'..."* e inventa o resultado, sem usar a ferramenta. Quando isso acontece, um aviso logo abaixo diz que nada foi executado, e a página **Funcionamento** registra o caso.
 - **Só as ferramentas necessárias:** cada ferramenta enviada ao modelo custa segundos. Perguntas conceituais não enviam nenhuma.
 - **Resposta em tempo real:** o texto aparece e a voz começa enquanto o restante ainda é gerado.

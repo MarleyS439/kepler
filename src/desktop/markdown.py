@@ -8,6 +8,7 @@ import re
 from functools import lru_cache
 from typing import List, NamedTuple, Tuple
 
+from latex import readable_math
 from links import find_links, link_for
 
 _FENCE_RE = re.compile(r"^[ \t]*```[ \t]*([\w+#.-]*)[^\n`]*$")
@@ -76,7 +77,8 @@ def safe_markdown(text: str) -> str:
     text = _KEPLER_IMAGE_RE.sub("\x00", text)
     parts = _CODE_SPAN_RE.split(text)
     for index, part in enumerate(parts):
-        parts[index] = _linked(part) if index % 2 == 0 else _linked_code(part)
+        # Fora do código, fórmulas em LaTeX viram símbolos (o Qt não desenha LaTeX)
+        parts[index] = _linked(readable_math(part)) if index % 2 == 0 else _linked_code(part)
     joined = "".join(parts)
     for image in kept:
         joined = joined.replace("\x00", image, 1)
@@ -135,6 +137,7 @@ _PLAIN_RULES = (
 
 def plain_text(text: str) -> str:
     """A resposta sem a marcação do Markdown, numa linha só."""
+    text = readable_math(text)
     for pattern, replacement in _PLAIN_RULES:
         text = pattern.sub(replacement, text)
     return " ".join(text.replace("`", "").split())

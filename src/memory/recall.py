@@ -57,6 +57,7 @@ e ou mas que se como qual quais quem quando onde porque ele ela eles elas esse e
 aquilo aquele aquela ali aqui la tem ha foi era sao ser estar esta estao me te lhe voce vc seu sua seus suas meu minha
 meus minhas diga fale mostre conte explique sabe saber lembra lembrar quero queria pode poderia faz fazer fiz ja nao sim
 mais muito muita ate entao tambem agora hoje ontem coisa algo uso usa usar usando tenho tinha the and for you are what how
+continue continua continuar prossiga prossegue segue siga resto ok okay beleza blz certo valeu obrigado obrigada entendi
 """.split())
 
 # A pessoa corrigindo a resposta anterior
@@ -405,6 +406,9 @@ class Recall:
         hits = []
         for item, kind, source, key, text, created, rank in rows:
             if key and key in exclude:
+                continue
+            # Uma palavra só ("Palmeiras?") não basta para trazer uma conversa antiga: o trecho seria quase aleatório
+            if strict and kind == TURN and len(wanted) < 2:
                 continue
             words = set(re.findall(r"\w+", fold(text)))
             found = sum(1 for t in wanted if t in words or any(w.startswith(t) for w in words))
