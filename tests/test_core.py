@@ -585,8 +585,11 @@ class WhenTest(unittest.TestCase):
 
 class NextcloudTest(unittest.TestCase):
     def route(self, query, connected=True):
+        # Sem a integração do KTasks (que, se ligada nesta máquina, desviaria as tarefas para ele), estes
+        # pedidos vão direto para o Nextcloud — que é o que este teste verifica.
         with patch.object(registry, "execute", side_effect=lambda name, **kw: f"{name}:{json.dumps(kw, ensure_ascii=False)}"), \
-             patch("skills.nextcloud.client.load_account", return_value=object() if connected else None):
+             patch("skills.nextcloud.client.load_account", return_value=object() if connected else None), \
+             patch.object(config, "KTASKS", False):
             return handle_deterministic_command(query) or ""
 
     def test_requests_are_understood(self):

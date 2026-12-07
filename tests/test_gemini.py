@@ -66,7 +66,10 @@ class GeminiApiTest(unittest.TestCase):
             here = os.getcwd()
             os.chdir(elsewhere)
             try:
-                with patch.dict(os.environ, {"GEMINI_API_KEY": ""}), patch.object(gemini, "PROJECT_DIR", Path(project)), \
+                # cloud.key leria a chave do ambiente ou do KWallet; aqui zeramos essa origem para testar
+                # só a precedência do .env do projeto sobre o da pasta atual.
+                with patch.dict(os.environ, {"GEMINI_API_KEY": ""}), patch("core.cloud.key", return_value=""), \
+                     patch.object(gemini, "PROJECT_DIR", Path(project)), \
                      patch.object(gemini.GeminiSkill, "KEY_FILE", Path(project, "nao-existe.key")):
                     self.assertEqual(skill._get_api_key(), "chave-certa")
             finally:
