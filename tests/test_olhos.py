@@ -808,3 +808,120 @@ class TeachRoutingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FeedbackFixesTest(unittest.TestCase):
+    """Correções das avaliações de 06–07/12: perguntas sobre a pessoa, foto, retrato e leitura pelo modelo visual."""
+
+    def route(self, text, on):
+        from skills.eyes import requests
+
+        calls = []
+        requests._pending = None
+        with patch.object(requests, "eyes", MagicMock(on=on)):
+            requests.handle(text, lambda skill, **args: calls.append(args) or "ok")
+        return calls
+
+    def test_questions_about_the_person_go_to_the_camera_with_the_question(self):
+        for text in ("Qual a cor do meu cabelo?", "Qual a cor do cabelo da pessoa que você vê?", "Estou de óculos?",
+                     "Eu estou acenando?", "Como você me vê?"):
+            self.assertEqual(self.route(text, False), [{"action": "ask", "question": text.rstrip("?")}], text)
+        self.assertEqual(self.route("O que você acha dessa pessoa?", True)[0]["action"], "ask")
+        self.assertEqual(self.route("Você consegue tirar uma foto minha?", False), [{"action": "photo"}])
+        self.assertEqual(self.route("Quero que você me descreva e gere uma imagem de como você me vê.", True), [{"action": "portrait"}])
+        self.assertEqual(self.route("Sim, o que estou fazendo agora?", True), [{"action": "activity"}])
+        for text in ("Quais roupas devo levar na viagem?", "qual a cor do céu?", "como eu faço café?", "como eu estou?"):
+            self.assertEqual(self.route(text, False), [], text)
+
+    def test_the_question_survives_turning_the_camera_on(self):
+        from skills.eyes import requests
+
+        requests.offer("ask", "Qual a cor do meu cabelo")
+        calls = []
+        with patch.object(requests, "eyes", MagicMock(on=False)):
+            requests.handle("sim", lambda skill, **args: calls.append(args) or "ok")
+        self.assertEqual(calls, [{"action": "start", "then": "ask", "question": "Qual a cor do meu cabelo"}])
+
+    def test_ask_sends_the_exact_question_to_the_visual_model(self):
+        from skills.eyes import skill
+
+        with tempfile.TemporaryDirectory() as folder:
+            photo = Path(folder) / "foto.jpg"
+            photo.write_bytes(b"x")
+            asked = {}
+            with patch.object(skill, "eyes", MagicMock(snapshot=MagicMock(return_value=photo))), \
+                 patch("skills.vision.skill.VisionSkill._find_available_vlm", return_value="qwen2.5vl:3b"), \
+                 patch("skills.vision.skill.VisionSkill._prepare_image_base64", return_value="BASE64"), \
+                 patch.object(skill, "_ask_visual_model", side_effect=lambda m, i, prompt: asked.setdefault("p", prompt) and "Seu cabelo é preto e cacheado."), \
+                 patch.object(skill, "_to_portuguese", side_effect=lambda text, task: text):
+                self.assertEqual(skill.ask("Qual a cor do meu cabelo?"), "Seu cabelo é preto e cacheado.")
+        self.assertIn("Qual a cor do meu cabelo?", asked["p"])
+
+    def test_photo_is_saved_privately_in_pictures(self):
+        from skills.eyes import skill
+
+        with tempfile.TemporaryDirectory() as folder:
+            shot = Path(folder) / "quadro.jpg"
+            shot.write_bytes(b"jpeg")
+            with patch.object(skill, "eyes", MagicMock(snapshot=MagicMock(return_value=shot))), \
+                 patch.object(skill, "_pictures", return_value=Path(folder) / "Imagens" / "Kepler"):
+                answer = skill.photo()
+            saved = Path(answer.split("salvei em ")[1])
+            self.assertTrue(saved.is_file())
+            self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+            self.assertFalse(shot.exists())
+
+    def test_portrait_describes_then_draws(self):
+        from skills.eyes import skill
+        from skills.registry import registry
+
+        with patch.object(skill, "ask", return_value="Uma pessoa de cabelo cacheado e camisa preta."), \
+             patch.object(registry, "execute", return_value="Imagem salva em /tmp/x.png") as draw:
+            answer = skill.portrait()
+        self.assertIn("cabelo cacheado", draw.call_args.kwargs["description"])
+        self.assertTrue(answer.startswith("Vejo você assim: Uma pessoa"))
+        self.assertIn("Imagem salva", answer)
+
+    def test_read_falls_back_to_the_visual_model_when_ocr_finds_nothing(self):
+        from skills.eyes import skill
+
+        for seen, expected in (("Bom dia!\nReunião às 15h", "Li isto:\nBom dia!\nReunião às 15h"), ("SEM TEXTO", "Não consegui ler")):
+            with tempfile.TemporaryDirectory() as folder:
+                photo = Path(folder) / "foto.jpg"
+                photo.write_bytes(b"x")
+                with patch.object(skill, "eyes", MagicMock(snapshot=MagicMock(return_value=photo))), \
+                     patch("skills.vision.skill.VisionSkill._run_ocr", return_value=""), \
+                     patch("skills.vision.skill.VisionSkill._find_available_vlm", return_value="qwen2.5vl:3b"), \
+                     patch("skills.vision.skill.VisionSkill._prepare_image_base64", return_value="BASE64"), \
+                     patch.object(skill, "_ask_visual_model", return_value=seen):
+                    self.assertTrue(skill.read().startswith(expected), seen)
+                self.assertFalse(photo.exists())
+
+
+class PretendedToolTest(unittest.TestCase):
+    def test_narrated_tool_use_is_detected(self):
+        from core.agent import pretends_tool_use
+
+        for text in ("Posso usar essa ferramenta.\n\nExecutando 'identify'... Não consegui identificar.",
+                     "Executado 'generate': Uma pessoa sentada diante da câmera.",
+                     "Executando consulta ao status do computador...  - CPU: 50%"):
+            self.assertTrue(pretends_tool_use(text), text)
+        for text in ("O script executando em segundo plano consome CPU.", "Executei o backup ontem?", "Como posso ajudar?"):
+            self.assertFalse(pretends_tool_use(text), text)
+
+
+class SearchRoutingTest(unittest.TestCase):
+    def test_lone_search_asks_and_things_to_do_are_searched(self):
+        from actions.deterministic_router import handle_deterministic_command
+        from skills.registry import registry
+
+        calls = []
+        with patch.object(registry, "execute", side_effect=lambda name, **args: calls.append((name, args)) or "ok"):
+            self.assertEqual(handle_deterministic_command("busca"), "O que você quer que eu pesquise?")
+            handle_deterministic_command("receita de pão de queijo")
+            handle_deterministic_command("E o que tem de legal pra fazer em Ferraz de Vasconcelos?")
+            self.assertEqual(handle_deterministic_command("pesquise"), "O que você quer que eu pesquise?")
+            self.assertEqual(handle_deterministic_command("deixa"), "Tudo bem.")
+            self.assertIsNone(handle_deterministic_command("o que fazer com o arroz que sobrou?"))
+        self.assertEqual(calls, [("browser", {"action": "search", "query": "receita de pão de queijo"}),
+                                 ("browser", {"action": "search", "query": "o que fazer em Ferraz de Vasconcelos"})])

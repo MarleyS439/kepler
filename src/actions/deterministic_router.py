@@ -61,6 +61,38 @@ def _run(skill: str, **kwargs: Any) -> str:
     return str(registry.execute(skill, **kwargs))
 
 
+# "busca", sozinho: o Kepler pergunta o quê, e a próxima frase (dentro deste tempo) é pesquisada
+SEARCH_WAIT_SECONDS = 90.0
+_search_until = 0.0
+
+
+def _what_to_search(_: _Request) -> str:
+    global _search_until
+    import time
+
+    _search_until = time.monotonic() + SEARCH_WAIT_SECONDS
+    return "O que você quer que eu pesquise?"
+
+
+def _pending_search(text: str, folded: str) -> Optional[str]:
+    """A frase que responde ao "o que você quer que eu pesquise?" vira a pesquisa (um "deixa"/"nada" cancela)."""
+    global _search_until
+    import time
+
+    waiting, _search_until = _search_until, 0.0
+    if not waiting or time.monotonic() > waiting or folded.startswith("/"):
+        return None
+    if re.fullmatch(r"(?:nada|deixa|deixa pra la|esquece|cancela|nao|nenhuma|nenhum)(?: .*)?", folded):
+        return "Tudo bem."
+    return _run("browser", action="search", query=text.strip(" .!?"))
+
+
+def _things_to_do(request: _Request) -> str:
+    """"O que tem de legal pra fazer em Ferraz de Vasconcelos?": uma pesquisa na web, não o conhecimento do modelo."""
+    place = request.raw("place") or request.raw("place2") or request.raw("place3")
+    return _run("browser", action="search", query=f"o que fazer em {place}")
+
+
 def _time(_: _Request) -> str:
     return f"Agora são {datetime.now().strftime('%H:%M')}."
 
@@ -257,6 +289,12 @@ _LOOK_FOR = (
 # Avaliadas em ordem sobre o texto normalizado (minúsculo, sem acentos, sem cortesias)
 _RULES: List[_Rule] = _rules(
     (r"que horas?(?: sao| e| tem)?|(?:as )?horas?|hora", _time),
+    (r"(?:busca|busque|buscar|pesquisa|pesquise|pesquisar|procura|procure|procurar)(?: (?:na|pela) (?:internet|web|rede))?", _what_to_search),
+    (r"(?:e )?(?:o que|que|oque) (?:tem|ha|existe) (?:de )?(?:legal|bom|interessante|divertido|bacana)"
+     r" (?:pra|para) (?:fazer|visitar|conhecer|passear) (?:em|no|na|nos|nas) (?P<place>.{2,60})"
+     r"|(?:e )?(?:o que|que|oque) (?:fazer|visitar|conhecer) (?:em|no|na|nos|nas) (?P<place2>.{2,60})"
+     r"|(?:pontos turisticos|passeios|atracoes|lugares (?:legais|para visitar|pra visitar|para conhecer)) (?:em|no|na|de|do|da) (?P<place3>.{2,60})",
+     _things_to_do),
     (r"(?:que|qual) (?:e o )?dia (?:e |de )?hoje|(?:qual (?:e )?)?(?:a )?data(?: de)? hoje|que dia e hoje", _date),
     (r"(?:limp(?:e|a|ar) (?:a )?tela|clear screen)", _clear),
     # Som
@@ -378,7 +416,8 @@ def handle_deterministic_command(query: str) -> Optional[str]:
     from skills.image import requests as image_requests
     from skills.song import requests as song_requests
 
-    answer = (agenda.answer_pending(text, tasks_run) or eyes_requests.handle(text, _run) or song_requests.handle(text, _run)
+    answer = (_pending_search(text, folded) or agenda.answer_pending(text, tasks_run) or eyes_requests.handle(text, _run)
+              or song_requests.handle(text, _run)
               or image_requests.handle(text, _run)
               or ktasks.handle(text, _run) or news.handle(text, _run))
     if answer:

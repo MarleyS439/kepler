@@ -15,8 +15,8 @@ from eyes.manager import eyes
 Run = Callable[..., str]
 CONFIRM_SECONDS = 60.0
 
-# Pedido à espera do "sim" para ligar a câmera: a ação e até quando vale a resposta
-_pending: Optional[Tuple[str, float]] = None
+# Pedido à espera do "sim" para ligar a câmera: a ação, até quando vale a resposta e a pergunta (em 'ask')
+_pending: Optional[Tuple[str, float, str]] = None
 
 # Palavras em volta do pedido que não mudam o que se quer ("Kepler, eu preciso que você veja isso aqui agora")
 _PREFIX = re.compile(
@@ -76,6 +76,27 @@ _LEARNED = re.compile(
 )
 _READ = re.compile(r"(?:le|leia|ler)(?: para mim| pra mim)? (?:o que (?:eu )?(?:estou|to) (?:mostrando|exibindo)|o que (?:esta|ta) na camera|o texto na camera)")
 _READ_WHEN_ON = re.compile(r"(?:le|leia)(?: para mim| pra mim)? (?:isso|isto|esse texto|este texto|esse papel|o papel|o que esta escrito)")
+# Perguntas sobre a aparência de quem está diante da câmera: vão com a pergunta exata ao modelo visual
+_BODY = (r"(?:cabelo|cabelos|barba|bigode|olhos|oculos|camisa|camiseta|blusa|roupa|casaco|moletom|blusao|rosto|pele"
+         r"|bone|chapeu|fone|fones|headset|brinco|brincos|colar|tatuagem|sobrancelha|sobrancelhas)")
+_ASK = re.compile(
+    rf"(?:qual|quais|de que) (?:e |eh |sao )?(?:a )?cor (?:e |eh )?(?:do|da|dos|das) (?:meu|minha|meus|minhas) {_BODY}"
+    rf"|(?:qual|quais|de que) (?:e |eh |sao )?(?:a )?cor (?:do|da|dos|das) {_BODY} (?:da|dessa|desta|daquela) pessoa(?: .*)?"
+    rf"|como (?:e|eh|esta|ta|sao|estao) (?:o |a |os |as )?(?:meu|minha|meus|minhas) (?:{_BODY}|cara|aparencia|visual)"
+    rf"|(?:eu )?(?:estou|to|tou) (?:de|usando|com|vestindo) (?:um |uma )?{_BODY}"
+    r"|(?:eu )?(?:estou|to|tou) (?:acenando|sorrindo|piscando|apontando|fazendo joia|com a mao levantada)"
+    r"|(?:que|qual) gesto (?:eu )?(?:estou|to|tou) fazendo|quantos dedos (?:eu )?(?:estou|to|tou) mostrando"
+    r"|como (?:voce |vc )?me (?:ve|enxerga|descreveria)|me descreva|descreva-me|(?:como|o que) (?:voce |vc )?(?:acha|ve) (?:de mim|dessa pessoa|desta pessoa|da minha aparencia|do meu visual)"
+)
+# Com os olhos ligados, perguntas vagas também são sobre a imagem
+_ASK_WHEN_ON = re.compile(r"como (?:eu )?(?:estou|to|tou|pareco)|(?:o que|que) (?:voce |vc )?acha (?:dessa|desta|da) pessoa|quem (?:e|eh) essa pessoa")
+_PHOTO = re.compile(r"(?:tirar|tire|tira|bater|bata|bate|fazer|faca|faz) (?:uma )?(?:foto|selfie)(?: minha| de mim)?(?: pela camera| com a camera| na camera)?"
+                    r"|(?:uma )?(?:foto|selfie) (?:minha|de mim)")
+_PORTRAIT = re.compile(
+    r"(?:me descreva e |me descreve e |descreva-me e )?(?:gere|gera|crie|cria|faca|faz|desenhe|desenha|gerar|criar|fazer|desenhar)"
+    r" (?:uma )?(?:imagem|ilustracao|desenho|retrato|foto) (?:de como (?:voce |vc )?me (?:ve|enxerga|esta vendo|imagina)|minha|de mim)"
+    r"(?: pelo que (?:voce |vc )?(?:ve|esta vendo))?"
+)
 # "Essa pessoa sou eu", logo depois de os olhos verem alguém
 _ITS_ME = re.compile(r"(?:(?:essa|esta|esse|a) (?:pessoa|ai) (?:sou|e) eu|(?:sou|e|eh) eu|quem (?:voce |vc )?(?:esta|ta) vendo sou eu)(?: mesmo| mesma)?")
 _YES = re.compile(r"(?:sim|pode|pode sim|pode ligar|liga|ligue|ligar|claro|ok|beleza|quero|por favor|isso|vai|manda ver|bora)(?: (?:sim|pode|ligar|liga|ligue|por favor|kepler|a camera|os olhos))*")
@@ -114,11 +135,11 @@ def _core(text: str) -> str:
     return folded
 
 
-def offer(action: str) -> str:
+def offer(action: str, question: str = "") -> str:
     """Os olhos estão desligados: pergunta se pode ligar e guarda o pedido para o "sim"."""
     global _pending
     error = eyes.summary().get("error")
-    _pending = (action, time.monotonic() + CONFIRM_SECONDS)
+    _pending = (action, time.monotonic() + CONFIRM_SECONDS, question)
     reason = f" Da última vez: {error}" if error else ""
     return f"Os olhos estão desligados.{reason} Quer que eu ligue a câmera para ver?"
 
@@ -130,7 +151,8 @@ def _answer_offer(folded: str, run: Run) -> Optional[str]:
         return None
     folded = " ".join(re.sub(r"[,;!.]", " ", folded).split())
     if _YES.fullmatch(folded):
-        return run("eyes", action=waiting[0]) if eyes.on else run("eyes", action="start", then=waiting[0])
+        extra = {"question": waiting[2]} if waiting[2] else {}
+        return run("eyes", action=waiting[0], **extra) if eyes.on else run("eyes", action="start", then=waiting[0], **extra)
     if _NO.fullmatch(folded):
         return "Tudo bem." if eyes.on else "Tudo bem, a câmera continua desligada."
     return None
@@ -163,9 +185,17 @@ def handle(text: str, run: Run) -> Optional[str]:
     if eyes.on and _ITS_ME.fullmatch(folded) and "pessoa" in (eyes.summary().get("sentence") or ""):
         global _pending
         eyes.touch()
-        _pending = ("identify", time.monotonic() + CONFIRM_SECONDS)
+        _pending = ("identify", time.monotonic() + CONFIRM_SECONDS, "")
         return ("Oi! Então é você que estou vendo. Eu só sei que há uma pessoa diante da câmera: não reconheço rostos nem guardo "
                 "imagens. Quer que eu diga o que você está segurando?")
+    # "Sim, o que estou fazendo agora?": o "sim" (já não é a resposta a uma oferta) não muda o pedido
+    folded = re.sub(r"^(?:sim|nao|certo|ok|beleza),? ", "", folded)
+    if _PORTRAIT.fullmatch(folded):
+        return run("eyes", action="portrait")
+    if _PHOTO.fullmatch(folded):
+        return run("eyes", action="photo")
+    if _ASK.fullmatch(folded) or (eyes.on and _ASK_WHEN_ON.fullmatch(folded)):
+        return run("eyes", action="ask", question=spoken)
     if _ACTIVITY_PERSON.fullmatch(folded) or (eyes.on and _ACTIVITY_SELF.fullmatch(folded)):
         return run("eyes", action="activity")
     if _DESCRIBE.fullmatch(folded) or (eyes.on and _DESCRIBE_WHEN_ON.fullmatch(folded)):

@@ -48,6 +48,7 @@ SIGNALS: Dict[str, str] = {
     "cortada": "a resposta foi cortada",
     "lento": f"levou mais de {_SLOW_SECONDS} s",
     "repetido": "você repetiu o pedido logo depois",
+    "fingiu": "escreveu que usou uma ferramenta sem usar",
 }
 
 _calls: Deque[Dict[str, Any]] = deque(maxlen=30)
@@ -102,6 +103,7 @@ def record(question: str, reply: Any, by_voice: bool = False, interrupted: bool 
     flags = {
         "erro": reply.error, "habilidade": any(call["status"] == "erro" for call in calls), "nao_soube": unsure,
         "interrompido": interrupted, "cortada": reply.truncated, "lento": reply.seconds > _SLOW_SECONDS, "repetido": _is_repeated(question),
+        "fingiu": getattr(reply, "pretended", False),
     }
     entry = {
         "id": uuid.uuid4().hex[:12], "time": datetime.now().isoformat(timespec="seconds"), "version": _version(),

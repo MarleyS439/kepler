@@ -131,6 +131,19 @@ class AgentOutput:
         """A resposta virá sem passar pelo modelo."""
 
 
+# "Executando 'identify'...", "Executado 'generate':", "Executando consulta ao status do computador..."
+_PRETEND_RE = re.compile(
+    r"(?:^|\n|[.!?] )\s*(?:\*\*)?(?:executando|executado|executei|chamando a ferramenta|usando a ferramenta|acionando)"
+    r"(?:\*\*)?\s*(?:['\"`(\[]|a? ?(?:consulta|ferramenta|fun[cç][aã]o|a[cç][aã]o|comando)\b)",
+    re.IGNORECASE,
+)
+
+
+def pretends_tool_use(text: str) -> bool:
+    """Se o texto narra a execução de uma ferramenta (o modelo pequeno às vezes finge em vez de chamar)."""
+    return bool(_PRETEND_RE.search(text or ""))
+
+
 @dataclass
 class Reply:
     """Resultado de um pedido ao agente."""
@@ -155,6 +168,8 @@ class Reply:
     notes: List[str] = field(default_factory=list)
     # A pergunta foi junto com conteúdo de arquivos ou trechos guardados: as anotações dela não valem
     outside: bool = False
+    # O modelo escreveu que executou uma ferramenta ("Executando 'identify'...") sem chamá-la
+    pretended: bool = False
     # Quantos trechos da memória acompanharam a pergunta
     recalled: int = 0
     # Uma anotação cobre a pergunta quase inteira: a resposta está na memória
@@ -373,6 +388,13 @@ class Agent:
                 out.text(separator + answer)
                 break
 
+        if not reply.tools and pretends_tool_use(reply.text):
+            # A resposta já está na tela: o aviso vem logo abaixo, para ninguém confiar num resultado inventado
+            reply.pretended = True
+            warning = ("\n\n⚠ Nada disso foi executado: o modelo escreveu como se tivesse usado uma ferramenta, sem usá-la. "
+                       "Peça de novo de forma direta.")
+            reply.text += warning
+            out.text(warning)
         if not reply.text.strip():
             if reply.truncated and reply.thinking_tokens:
                 reply.text = (

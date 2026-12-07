@@ -179,9 +179,16 @@ class GeminiSkill(Skill):
 
         user_content = f"{prompt}"
 
+        # Primeiro o modelo pedido em GEMINI_MODEL, depois o escolhido para o cérebro na nuvem (que se atualiza quando
+        # o Google tira um modelo do ar) e por fim os nomes de reserva
+        from core import cloud
+
         wanted = os.environ.get("GEMINI_MODEL", "").strip()
-        models = [wanted] + [m for m in self.API_MODELS if m != wanted] if wanted else self.API_MODELS
+        models = list(dict.fromkeys(m for m in (wanted, cloud.model("gemini"), *self.API_MODELS) if m))
         problem = "não foi possível falar com a API do Gemini. Verifique sua conexão com a internet"
+        # O erro mostrado é o primeiro que não seja "modelo inexistente": um 404 do último nome de reserva não pode
+        # esconder que a conexão caiu ou demorou demais na primeira tentativa
+        first_problem = ""
         for model_name in models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
             payload = {
@@ -201,11 +208,13 @@ class GeminiSkill(Skill):
                 resp = requests.post(url, json=payload, headers={"x-goog-api-key": api_key}, timeout=20)
             except requests.exceptions.RequestException as exc:
                 problem = f"falha de conexão com a API do Gemini ({type(exc).__name__})"
+                first_problem = first_problem or problem
                 continue
             try:
                 data = resp.json()
             except ValueError:
                 problem = f"a API do Gemini respondeu algo inválido (HTTP {resp.status_code})"
+                first_problem = first_problem or problem
                 continue
             message = (data.get("error") or {}).get("message", "") if isinstance(data, dict) else ""
             if resp.status_code in (400, 401, 403):
@@ -219,6 +228,7 @@ class GeminiSkill(Skill):
                 continue
             if resp.status_code != 200:
                 problem = f"a API do Gemini recusou o pedido (HTTP {resp.status_code}{': ' + message if message else ''})"
+                first_problem = first_problem or problem
                 continue
             candidates = data.get("candidates") or []
             parts = (candidates[0].get("content") or {}).get("parts") or [{}] if candidates else [{}]
@@ -231,7 +241,7 @@ class GeminiSkill(Skill):
             cleaned = raw_text if config.RICH_REPLIES else re.sub(r"\*\*([^*]+)\*\*", r"\1", raw_text).replace("**", "")
             return f"✨ Gemini ({model_name}):\n{cleaned}"
 
-        return f"Erro: {problem}."
+        return f"Erro: {first_problem or problem}."
 
     def _open_in_chromium(self, prompt: str) -> str:
         """

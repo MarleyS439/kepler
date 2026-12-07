@@ -69,7 +69,9 @@ CATALOG: Dict[str, Info] = {
     "notify": Info("Notificações", "notifications", "Dia a dia", ""),
     "eyes": Info("Kepler Eyes", "camera-web", "Computador", "", (
         ("look", "Dizer o que a câmera está vendo"), ("identify", "Dizer o que você mostra ou segura"), ("describe", "Descrever a cena com o modelo visual"),
-        ("activity", "Dizer o que a pessoa está fazendo"), ("read", "Ler um texto mostrado à câmera"),
+        ("activity", "Dizer o que a pessoa está fazendo"), ("ask", "Responder perguntas sobre a imagem (cabelo, roupa, gesto)"),
+        ("photo", "Tirar uma foto e salvar em Imagens"), ("portrait", "Gerar uma imagem de como ele te vê"),
+        ("read", "Ler um texto mostrado à câmera"),
         ("learn", "Guardar um objeto mostrado para reconhecê-lo depois"), ("forget", "Esquecer um objeto ensinado"),
         ("learned", "Listar os objetos ensinados"), ("start", "Ligar os olhos"), ("stop", "Desligar os olhos"))),
     "application": Info("Programas", "applications-all", "Computador", "Fechar programas", (

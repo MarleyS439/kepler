@@ -14,6 +14,7 @@ import os
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from eyes.manager import EyesError, eyes
@@ -72,7 +73,9 @@ class EyesSkill(Skill):
     def description(self) -> str:
         return ("Olhos pela webcam: 'look' diz que objetos estão à vista; 'identify' diz o que o usuário mostra ou segura; "
                 "'describe' descreve a cena; 'activity' diz o que a pessoa está fazendo; 'read' lê um texto mostrado à "
-                "câmera; 'learn' guarda o objeto mostrado com o nome em 'label' para reconhecê-lo depois; 'forget' "
+                "câmera; 'ask' responde a pergunta em 'question' sobre o que a câmera mostra (aparência, roupa, cor do "
+                "cabelo, gesto); 'photo' tira uma foto e salva em Imagens; 'portrait' descreve o usuário e gera uma "
+                "imagem de como o Kepler o vê; 'learn' guarda o objeto mostrado com o nome em 'label' para reconhecê-lo depois; 'forget' "
                 "esquece um objeto ensinado (nome em 'label', ou 'tudo'); 'learned' lista os objetos ensinados. Liga e desliga a câmera.")
 
     @property
@@ -81,9 +84,11 @@ class EyesSkill(Skill):
             "type": "object",
             "properties": {
                 "action": {"type": "string",
-                           "enum": ["look", "identify", "describe", "activity", "read", "learn", "forget", "learned", "start", "stop"],
+                           "enum": ["look", "identify", "describe", "activity", "ask", "photo", "portrait", "read", "learn", "forget",
+                                    "learned", "start", "stop"],
                            "description": "Ação."},
                 "label": {"type": "string", "description": "Nome do objeto, para 'learn' e 'forget' (ex.: 'minha caneca')."},
+                "question": {"type": "string", "description": "Em 'ask', a pergunta do usuário, como ele fez."},
             },
             "required": ["action"],
         }
@@ -93,8 +98,9 @@ class EyesSkill(Skill):
         if name not in ACTIONS and name not in ("learn", "forget"):
             return "Erro: ação dos olhos não reconhecida."
         try:
+            question = str(kwargs.get("question") or "")
             if name == "start":
-                return start(str(kwargs.get("then") or ""))
+                return start(str(kwargs.get("then") or ""), question)
             if name == "learn":
                 return learn(str(kwargs.get("label") or ""))
             if name == "forget":
@@ -103,13 +109,13 @@ class EyesSkill(Skill):
                 # Desligados, pergunta se pode ligar em vez de só recusar; o "sim" vem em requests
                 from skills.eyes.requests import offer
 
-                return offer(name)
-            return ACTIONS[name]()
+                return offer(name, question)
+            return ask(question) if name == "ask" else ACTIONS[name]()
         except EyesError as exc:
             return f"Erro: {exc}"
 
 
-def start(then: str = "") -> str:
+def start(then: str = "", question: str = "") -> str:
     """Liga os olhos. Com 'then', espera a câmera e já faz o que foi pedido antes do "sim"."""
     from config import config
 
@@ -119,7 +125,7 @@ def start(then: str = "") -> str:
         return "Os olhos já estão ligados."
     if then in SEEING:
         _wait_ready(needs_sight=then == "look")
-        return f"Liguei os olhos. {ACTIONS[then]()}"
+        return f"Liguei os olhos. {ask(question) if then == 'ask' else ACTIONS[then]()}"
     return (f"Olhos ligados. Pergunte \"o que você está vendo?\". Eles desligam sozinhos depois de "
             f"{_minutes()} minutos sem uso, e nada é gravado.")
 
@@ -245,6 +251,60 @@ def activity() -> str:
     return _scene(ACTIVITY_PT, ACTIVITY_EN, ACTIVITY_TASK)
 
 
+APPEARANCE = "Descreva a aparência da pessoa: cabelo, rosto, roupa, o que ela está fazendo e o que aparece ao fundo."
+ASK_TASK = ("Traduza para o português do Brasil, em no máximo duas frases, esta resposta sobre uma imagem da webcam. "
+            "Não comente a qualidade, as cores ou o estilo da foto.")
+
+
+def ask(question: str) -> str:
+    """Responde uma pergunta exata sobre o quadro atual ("qual a cor do meu cabelo?", "estou de óculos?")."""
+    question = " ".join(question.split()) or "O que aparece nesta imagem?"
+    pt_prompt = (f"Olhe esta imagem de webcam e responda em português do Brasil, em no máximo duas frases: {question} "
+                 "Quem pergunta é a pessoa que aparece na imagem; fale com ela por \"você\". Se a resposta não estiver "
+                 "visível, diga isso. Não comente a qualidade da foto.")
+    # O moondream só entende inglês: a pergunta vai traduzida, e a resposta volta para o português
+    en_question = _to_portuguese(question, "Translate this question to English. Reply with only the translation.")
+    en_prompt = f"Look at this webcam image and answer briefly: {en_question or question}"
+    return _scene(pt_prompt, en_prompt, ASK_TASK)
+
+
+def _pictures() -> Path:
+    """A pasta de imagens do usuário (xdg-user-dir), com a subpasta do Kepler."""
+    import subprocess
+
+    try:
+        found = subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True, text=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        found = ""
+    base = Path(found) if found and Path(found) != Path.home() else Path.home() / "Imagens"
+    return base / "Kepler"
+
+
+def photo() -> str:
+    """Tira uma foto pela câmera, porque o usuário pediu, e salva na pasta de imagens (só ele pode ler)."""
+    import shutil
+    from datetime import datetime
+
+    path = eyes.snapshot()
+    folder = _pictures()
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"foto-{datetime.now():%Y-%m-%d-%H%M%S}.jpg"
+    shutil.move(str(path), target)
+    target.chmod(0o600)
+    return f"Tirei a foto e salvei em {target}"
+
+
+def portrait() -> str:
+    """Descreve a pessoa diante da câmera e gera uma imagem de como o Kepler a vê."""
+    from skills.registry import registry
+
+    seen = ask(APPEARANCE)
+    if seen.startswith(("Erro", "Para descrever")):
+        return seen
+    image = registry.execute("image", action="generate", description=f"Retrato de uma pessoa, a partir desta descrição: {seen}")
+    return f"Vejo você assim: {seen}\n\n{image}"
+
+
 def _scene(pt_prompt: str, en_prompt: str, en_task: str) -> str:
     """
     Pede ao modelo visual uma descrição em português do quadro atual.
@@ -291,12 +351,30 @@ def _look_closely() -> str:
     return _ask_visual_model(model, image, VISUAL_PROMPT) or "Erro: o modelo visual não respondeu. Tente de novo."
 
 
-def read() -> str:
-    from skills.vision.skill import VisionSkill
+READ_PT = ("Transcreva exatamente o texto visível nesta imagem de webcam, linha por linha, sem traduzir nem comentar. "
+           "Se não houver texto legível, responda só: SEM TEXTO")
+READ_EN = "Transcribe exactly the text visible in this image, line by line. If there is no readable text, reply only: NO TEXT"
 
+
+def read() -> str:
+    """
+    Lê o texto mostrado à câmera. O OCR é rápido, mas falha com a imagem de uma webcam (pouca resolução, papel
+    torto, reflexo); quando ele não acha nada, o modelo visual tenta ler.
+    """
+    from skills.vision.skill import ENGLISH_ONLY_MODELS, VisionSkill
+
+    vision = VisionSkill()
     path = eyes.snapshot()
     try:
-        text = VisionSkill()._run_ocr(path).strip()
+        text = vision._run_ocr(path).strip()
+        if len(text) < 3 or text.startswith(("Erro", "Aviso do OCR")):
+            model = vision._find_available_vlm()
+            image = vision._prepare_image_base64(path, max_dim=1024) if model else ""
+            if model and image:
+                english_only = model.lower().startswith(ENGLISH_ONLY_MODELS)
+                seen = _ask_visual_model(model, image, READ_EN if english_only else READ_PT).strip()
+                if seen and not re.fullmatch(r"\W*(?:sem texto|no text)\W*", seen, re.IGNORECASE):
+                    text = seen
     finally:
         path.unlink(missing_ok=True)
     if text.startswith(("Erro", "Aviso do OCR")):
@@ -388,10 +466,11 @@ def _to_portuguese(text: str, task: str) -> str:
 
 
 ACTIONS: Dict[str, Callable[[], str]] = {"look": look, "identify": identify, "describe": describe, "activity": activity,
-                                         "read": read, "learned": learned, "stop": stop, "start": start}
+                                         "read": read, "learned": learned, "stop": stop, "start": start, "photo": photo,
+                                         "portrait": portrait, "ask": lambda: ask("")}
 # Ações que precisam da câmera ligada (desligada, o Kepler oferece ligar). 'learn' precisa, mas é tratada à parte
 # porque carrega um rótulo; 'forget' e 'learned' não precisam da câmera.
-SEEING = frozenset({"look", "identify", "describe", "activity", "read"})
+SEEING = frozenset({"look", "identify", "describe", "activity", "read", "ask", "photo", "portrait"})
 
 
 def _translate_name(thing: str) -> str:
