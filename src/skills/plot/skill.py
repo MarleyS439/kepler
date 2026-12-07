@@ -8,6 +8,7 @@ os valores, e o Kepler calcula os pontos com o avaliador seguro de expr.py.
 
 import math
 import re
+import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from actions.calculator import format_number
@@ -16,6 +17,10 @@ from skills.plot import expr
 
 MAX_SERIES = 4
 MAX_BARS = 24
+# O que acabou de ser desenhado, para "calcule a área dessa esfera" e "faz agora em 3D" (vale por 10 minutos)
+REMEMBER_SECONDS = 600
+last_shapes: List[Tuple[str, Dict[str, float]]] = []
+last_function: Dict[str, Any] = {}
 
 
 def _number(value: Any, default: float) -> float:
@@ -105,8 +110,12 @@ class PlotSkill(Skill):
                 "por ';'), de x_min a x_max; derivative=true mostra a derivada e integral=true pinta a área e calcula a "
                 "integral. 'data': valores numéricos em 'values', com 'labels' (barras). 'scene': objetos 3D em 'scene', "
                 "um por linha: 'sphere: r=2', 'cube: size=2', 'box: w=2, d=1, h=3', 'cylinder: r=1, h=3', 'cone: r=1, h=2', "
-                "'torus: R=2, r=0.5', 'helix: r=1, turns=3' (center=(x, y, z) opcional), superfícies 'z = sin(x)*cos(y)', "
+                "'torus: R=2, r=0.5', 'helix: r=1, turns=3', 'pyramid: n=4, h=2', 'prism: n=6', 'dodecahedron' (center=(x, y, z) "
+                "opcional), qualquer objeto por pontos: 'polyhedron: (0,0,0) (2,0,0) (0,2,0) (0,0,2)' (o sólido em volta), "
+                "'mesh: pontos | 0 1 2, 0 2 3' (faces pelos números dos pontos), 'polygon: (0,0) (2,0) (1,1)' e 'line: ...'; "
+                "superfícies 'z = sin(x)*cos(y)', "
                 "curvas 'x = cos(t)' / 'y = sin(t)' / 'z = t/5' com 't: 0..6pi' e 'points3d: (1, 2, 3)'. "
+                "'calculate': contas em 'expression', com as variáveis antes ('a=3; b=10; (a+b)/sqrt(a)'). "
                 "Para explicar cálculo ou geometria, desenhe um exemplo.")
 
     @property
@@ -114,7 +123,7 @@ class PlotSkill(Skill):
         return {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["function", "data", "scene"], "description": "Função de x, valores ou cena 3D."},
+                "action": {"type": "string", "enum": ["function", "data", "scene", "calculate"], "description": "Função de x, valores, cena 3D ou conta."},
                 "scene": {"type": "string", "description": "Cena 3D, um item por linha, como 'sphere: r=2' ou 'z = x^2 - y^2'."},
                 "expression": {"type": "string", "description": "Função de x, como 'x^2 - 2x' ou 'sin(x); cos(x)'."},
                 "x_min": {"type": "number", "description": "Começo do intervalo de x."},
@@ -129,6 +138,8 @@ class PlotSkill(Skill):
         }
 
     def execute(self, **kwargs: Any) -> str:
+        if str(kwargs.get("action") or "") == "calculate":
+            return self._calculate(kwargs)
         if str(kwargs.get("action") or "") == "scene" or (kwargs.get("scene") and not kwargs.get("expression")):
             return self._scene(kwargs)
         if str(kwargs.get("action") or "function") == "data" or (kwargs.get("values") and not kwargs.get("expression")):
@@ -153,6 +164,8 @@ class PlotSkill(Skill):
                 compiled.append(expr.compile_function(text))
             except expr.ExprError as error:
                 return f"Não consegui desenhar \"{text}\": {error}"
+        last_function.clear()
+        last_function.update(text=texts[0], at=time.monotonic())
         series, lines, curves = [], [], []
         for source, function in compiled:
             name = f"f(x) = {expr.pretty(source)}" if len(compiled) == 1 else expr.pretty(source)
@@ -190,6 +203,26 @@ class PlotSkill(Skill):
         self._emit({"kind": "line", "title": title, "series": series, "shade": shade, "summary": text}, text)
         return text + self._terminal(curves)
 
+    # ---- contas
+
+    def _calculate(self, args: Dict[str, Any]) -> str:
+        """'a=3; b=10; (a+b)/sqrt(a)' -> cada valor e o resultado, pelo avaliador seguro."""
+        from actions import algebra
+        from core.evaluation import fold
+
+        parts = [p.strip() for p in re.split(r"[;\n]", str(args.get("expression") or "")) if p.strip()]
+        if not parts:
+            return "Qual conta? Por exemplo: 'a=3; b=10; (a+b)/2'."
+        *definitions, expression = parts
+        sentence = (f"se {', '.join(definitions)}, quanto e {expression}" if definitions else f"calcule {expression}")
+        answer = algebra.solve(fold(sentence))
+        if answer is None:
+            try:
+                return f"{expression} = {_fmt(algebra.evaluate(fold(expression)))}"
+            except ValueError as error:
+                return f"Não consegui calcular \"{expression}\": {error}"
+        return answer
+
     # ---- valores
 
     def _data(self, args: Dict[str, Any]) -> str:
@@ -223,7 +256,11 @@ class PlotSkill(Skill):
         try:
             spec = scene.parse(text)
         except scene.PlotError as error:
-            return f"Não consegui montar a cena: {error}"
+            return (f"Não consegui montar a cena: {error}. Escreva um objeto por linha, como 'sphere: r=2', "
+                    "'cone: r=1, h=2' ou 'z = x^2 - y^2'.")
+        shapes = scene.shapes_of(text)
+        if shapes:
+            last_shapes[:] = [(name, args, time.monotonic()) for name, args in shapes]
         if spec.kind == "bars":
             return self._data({"values": "; ".join(str(v) for _l, v in spec.bars), "labels": ", ".join(l for l, _v in spec.bars),
                                "title": spec.title})
@@ -243,7 +280,7 @@ class PlotSkill(Skill):
         if self._window():
             from ui import events
 
-            events.emit("chart", text="", title=spec.title or payload["name"], chart=payload)
+            events.emit("chart", text="", title=spec.title or str(args.get("title") or "").strip() or payload["name"], chart=payload)
             return summary
         drawing = scene_braille(payload)
         return summary + (f"\n```\n{drawing}\n```" if drawing else "")
@@ -270,7 +307,10 @@ class PlotSkill(Skill):
 
 
 SHAPE_NAMES = {"sphere": "esfera", "cube": "cubo", "box": "caixa", "cylinder": "cilindro", "cone": "cone", "torus": "toro",
-               "helix": "hélice", "circle": "círculo", "ellipse": "elipse", "parametric surface": "superfície paramétrica"}
+               "helix": "hélice", "circle": "círculo", "ellipse": "elipse", "parametric surface": "superfície paramétrica",
+               "tetrahedron": "tetraedro", "octahedron": "octaedro", "icosahedron": "icosaedro", "pyramid": "pirâmide",
+               "dodecahedron": "dodecaedro", "prism": "prisma", "polyhedron": "poliedro", "mesh": "malha", "polygon": "polígono",
+               "line": "linha"}
 
 
 def _round(point: Optional[Sequence[float]]) -> Optional[List[float]]:

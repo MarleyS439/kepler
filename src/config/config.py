@@ -429,7 +429,7 @@ TOOL_BRIEFS: Dict[str, str] = {
     "ktasks": "Tarefas, rotina e agenda do usuário no KTasks: 'day' resume o dia (rotina, tarefas e compromissos), 'list_tasks', 'list_routine', 'add_task', 'complete_task', 'open'. Em when, copie a data como ele disse.",
     "image": "Gera imagens: 'generate' com a descrição nas palavras do usuário; 'again' faz outra versão da última; 'change' altera a última (estilo, cores, detalhes).",
     "song": "Reconhece a música que está tocando (no computador ou no ambiente) ouvindo uns segundos: use para 'que música é essa?', 'quem canta essa?'.",
-    "plot": "Gráfico interativo na conversa: 'function' desenha funções de x (expression, x_min, x_max; derivative e integral mostram a derivada e a área), 'data' faz barras com values e labels, 'scene' desenha em 3D (scene, uma linha por item: 'sphere: r=2', 'cube: size=2', 'cone: r=1, h=2', 'torus: R=2, r=0.5', 'z = sin(x)*cos(y)'). Use para plotar e para mostrar exemplos de cálculo; nunca escreva código para isso.",
+    "plot": "Gráfico interativo na conversa: 'function' desenha funções de x (expression, x_min, x_max; derivative e integral mostram a derivada e a área), 'data' faz barras com values e labels, 'scene' desenha em 3D (scene, uma linha por item: 'sphere: r=2', 'cube: size=2', 'cone: r=1, h=2', 'pyramid: h=2', 'icosahedron', 'z = x^2 - y^2'), 'calculate' faz contas (expression com as variáveis antes: 'a=3; b=10; (a+b)/sqrt(a)'). Use para plotar, para mostrar exemplos de cálculo e para toda conta: nunca faça a conta de cabeça nem escreva código.",
     "media": "Música e vídeo em reprodução: 'play', 'pause', 'next', 'previous', 'stop' e 'status' (o que está tocando).",
 }
 

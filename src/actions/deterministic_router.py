@@ -14,6 +14,7 @@ import time
 from datetime import datetime
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
+from actions import algebra
 from actions.calculator import calculate
 from actions.intent_router import canonical_name, fold, normalize_input
 
@@ -439,7 +440,7 @@ def handle_deterministic_command(query: str) -> Optional[str]:
     answer = (_pending_search(text, folded) or agenda.answer_pending(text, tasks_run) or eyes_requests.handle(text, _run)
               or song_requests.handle(text, _run)
               # Antes das imagens: "desenhe o gráfico de x²" é gráfico, não ilustração
-              or plot_requests.handle(text, _run) or image_requests.handle(text, _run)
+              or plot_requests.handle(text, _run) or algebra.solve(folded) or image_requests.handle(text, _run)
               or ktasks.handle(text, _run) or news.handle(text, _run))
     if answer:
         return answer

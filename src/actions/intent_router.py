@@ -350,8 +350,12 @@ class RobustIntentRouter:
         },
         "plot": {
             "keywords": {"grafico", "graficos", "plot", "plote", "plotar", "plota", "plotagem", "curva", "derivada", "integral", "funcao",
-                         "3d", "esfera", "cubo", "cilindro", "cone", "toro", "helice", "superficie", "paraboloide"},
-            "patterns": [re.compile(r"\b(calculo (diferencial|integral)|f\s*\(\s*x\s*\))")],
+                         "3d", "esfera", "cubo", "cilindro", "cone", "toro", "helice", "superficie", "paraboloide", "piramide", "poliedro",
+                         "tetraedro", "octaedro", "icosaedro", "polinomio", "polinomial", "calcule", "calcular", "calcula", "raiz",
+                         "equacao", "area", "volume", "conta"},
+            "patterns": [re.compile(r"\b(calculo (diferencial|integral)|f\s*\(\s*x\s*\))"),
+                         # Contas: "a = 3", "quanto é 2^10", "sqrt(90)"
+                         re.compile(r"(?:^|[\s,(])[a-z]\s*=\s*[-\d(]|\bquanto (?:e|vale|da|fica)\b.*\d|\bsqrt\s*\(")],
             "weight": 4,
         },
         "gemini": {

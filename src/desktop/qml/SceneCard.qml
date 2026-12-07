@@ -101,6 +101,27 @@ Rectangle {
         return [parseInt(hex.substr(1, 2), 16), parseInt(hex.substr(3, 2), 16), parseInt(hex.substr(5, 2), 16)];
     }
 
+    // Na janela maximizada (ChartWindow.qml) o gráfico ocupa toda a altura
+    property bool expanded: false
+    signal closeRequested()
+    property var maximizedWindow: null
+
+    function openMaximized() {
+        const component = Qt.createComponent(Qt.resolvedUrl("ChartWindow.qml"));
+        if (component.status !== Component.Ready) {
+            console.warn(component.errorString());
+            return;
+        }
+        // Guardada aqui: sem referência, o coletor de lixo do JavaScript apagaria a janela
+        card.maximizedWindow = component.createObject(null, {cardSource: Qt.resolvedUrl("SceneCard.qml"), chart: card.chart, chartTitle: card.title});
+        if (!card.maximizedWindow) {
+            console.warn(component.errorString());
+            return;
+        }
+        card.maximizedWindow.closing.connect(() => card.maximizedWindow = null);
+        card.maximizedWindow.show();
+    }
+
     implicitHeight: content.implicitHeight + Kirigami.Units.largeSpacing * 2
     radius: Kirigami.Units.cornerRadius * 2
     color: Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, 0.06)
@@ -140,6 +161,24 @@ Rectangle {
                 QQC2.ToolTip.text: text
                 onClicked: card.resetView()
             }
+            QQC2.ToolButton {
+                visible: !card.expanded
+                icon.name: "view-fullscreen"
+                text: "Maximizar"
+                display: QQC2.AbstractButton.IconOnly
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: "Maximizar para interagir"
+                onClicked: card.openMaximized()
+            }
+            QQC2.ToolButton {
+                visible: card.expanded
+                icon.name: "window-close"
+                text: "Fechar"
+                display: QQC2.AbstractButton.TextBesideIcon
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: "Fechar (Esc)"
+                onClicked: card.closeRequested()
+            }
         }
 
         // Legenda: um quadrado por objeto, na cor dele
@@ -174,7 +213,8 @@ Rectangle {
             id: scene
 
             Layout.fillWidth: true
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 17
+            Layout.preferredHeight: card.expanded ? -1 : Kirigami.Units.gridUnit * 17
+            Layout.fillHeight: card.expanded
             renderStrategy: Canvas.Cooperative
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()

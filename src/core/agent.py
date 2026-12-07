@@ -134,14 +134,19 @@ class AgentOutput:
 # "Executando 'identify'...", "Executado 'generate':", "Executando consulta ao status do computador..."
 _PRETEND_RE = re.compile(
     r"(?:^|\n|[.!?] )\s*(?:\*\*)?(?:executando|executado|executei|chamando a ferramenta|usando a ferramenta|acionando)"
-    r"(?:\*\*)?\s*(?:['\"`(\[]|a? ?(?:consulta|ferramenta|fun[cç][aã]o|a[cç][aã]o|comando)\b)",
+    r"(?:\*\*)?\s*(?:['\"`(\[]|[ao]? ?(?:consulta|ferramenta|fun[cç][aã]o|a[cç][aã]o|comando|plot|gr[aá]fico|desenho)\b)",
+    re.IGNORECASE,
+)
+# "Este é o gráfico interativo que você solicitou", "Aqui está o gráfico 3D": sem a ferramenta, não há gráfico
+_PRETEND_CHART_RE = re.compile(
+    r"\b(?:este|esse|aqui) (?:[eé] |est[aá] )?(?:o |seu )?(?:gr[aá]fico|plot|desenho)\b|\bgerei o gr[aá]fico\b|\bdesenhei o gr[aá]fico\b",
     re.IGNORECASE,
 )
 
 
 def pretends_tool_use(text: str) -> bool:
     """Se o texto narra a execução de uma ferramenta (o modelo pequeno às vezes finge em vez de chamar)."""
-    return bool(_PRETEND_RE.search(text or ""))
+    return bool(_PRETEND_RE.search(text or "") or _PRETEND_CHART_RE.search(text or ""))
 
 
 @dataclass
