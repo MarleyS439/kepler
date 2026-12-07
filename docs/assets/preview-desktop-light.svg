@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1152 720" width="1152" height="720" font-family="'Noto Sans', 'Segoe UI', system-ui, sans-serif">
+  <defs>
+    <linearGradient id="waveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#5a7bff"/>
+      <stop offset="50%" stop-color="#e65fd0"/>
+      <stop offset="100%" stop-color="#ff7fa8"/>
+    </linearGradient>
+    <linearGradient id="waveSoft" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#5a7bff" stop-opacity="0.18"/>
+      <stop offset="50%" stop-color="#e65fd0" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#ff7fa8" stop-opacity="0.18"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Breeze Light Window Body -->
+  <rect width="1152" height="720" fill="#fcfcfc"/>
+
+  <!-- Kirigami Sidebar -->
+  <rect x="0" y="0" width="232" height="720" fill="#eff0f1"/>
+  <line x1="232" y1="0" x2="232" y2="720" stroke="#dcdfe2" stroke-width="1"/>
+
+  <!-- Sidebar Items -->
+  <rect x="12" y="20" width="208" height="38" rx="6" fill="#1d99f3" fill-opacity="0.14"/>
+  <rect x="12" y="20" width="3" height="38" rx="1.5" fill="#1d99f3"/>
+  <circle cx="34" cy="39" r="7" fill="none" stroke="#1d99f3" stroke-width="1.8"/>
+  <text x="52" y="44" font-size="14" font-weight="600" fill="#1d99f3">Conversa</text>
+
+  <rect x="26" y="77" width="14" height="14" rx="3" fill="none" stroke="#5d646b" stroke-width="1.6"/>
+  <text x="52" y="89" font-size="14" fill="#232629">Habilidades</text>
+
+  <path d="M27 134v-8M33 134v-12M39 134v-5" stroke="#5d646b" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="52" y="133" font-size="14" fill="#232629">Funcionamento</text>
+
+  <circle cx="33" cy="172" r="6" fill="none" stroke="#5d646b" stroke-width="1.6"/>
+  <text x="52" y="177" font-size="14" fill="#232629">Configurações</text>
+
+  <!-- Sidebar Footer Status -->
+  <rect x="14" y="628" width="204" height="74" rx="6" fill="#fcfcfc" stroke="#dcdfe2"/>
+  <circle cx="30" cy="650" r="5" fill="#27ae60"/>
+  <text x="42" y="654" font-size="12.5" font-weight="600" fill="#232629">Online · Híbrido</text>
+  <text x="26" y="674" font-size="11.5" fill="#5d646b">Ollama: qwen2.5:3b-instruct</text>
+  <text x="26" y="691" font-size="11.5" fill="#5d646b">Voz: Piper Cadu · Wake: Kepler</text>
+
+  <!-- Top Toolbar inside Page -->
+  <rect x="233" y="0" width="919" height="48" fill="#f5f6f7"/>
+  <line x1="233" y1="48" x2="1152" y2="48" stroke="#dcdfe2" stroke-width="1"/>
+  <text x="256" y="30" font-size="15" font-weight="700" fill="#232629">Conversa</text>
+  <rect x="868" y="11" width="126" height="26" rx="4" fill="#fcfcfc" stroke="#cfd4d8"/>
+  <text x="883" y="29" font-size="12" fill="#232629">Nova conversa</text>
+  <rect x="1004" y="11" width="124" height="26" rx="4" fill="#fcfcfc" stroke="#cfd4d8"/>
+  <text x="1020" y="29" font-size="12" fill="#da4453">Excluir conversa</text>
+
+  <!-- User Message 1 -->
+  <rect x="760" y="76" width="356" height="44" rx="8" fill="#1d99f3"/>
+  <text x="780" y="103" font-size="14.5" font-weight="500" fill="#ffffff">farmácias perto de mim</text>
+
+  <!-- Kepler Response 1 -->
+  <rect x="264" y="140" width="660" height="148" rx="8" fill="#f6f7f8" stroke="#dcdfe2"/>
+  <text x="284" y="168" font-size="13.5" font-weight="700" fill="#1d99f3">✦ Kepler</text>
+  <rect x="360" y="151" width="94" height="22" rx="11" fill="#27ae60" fill-opacity="0.14"/>
+  <text x="372" y="166" font-size="11.5" font-weight="600" fill="#27ae60">⚡ instantâneo</text>
+
+  <text x="284" y="196" font-size="14" fill="#232629">Farmácias perto de você:</text>
+  <text x="296" y="220" font-size="13.5" fill="#232629">• Drogaria São Paulo · 180 m · Avenida Paulista 1766</text>
+  <text x="296" y="242" font-size="13.5" fill="#232629">• Drogasil · 350 m · Rua Pamplona 386 · 07:00-23:00</text>
+  <text x="284" y="270" font-size="11.5" fill="#5d646b">👍 Útil   👎 Reportar falha</text>
+
+  <!-- User Message 2 -->
+  <rect x="652" y="308" width="464" height="44" rx="8" fill="#1d99f3"/>
+  <text x="672" y="335" font-size="14.5" font-weight="500" fill="#ffffff">analise o relatório que está em Downloads</text>
+
+  <!-- Tool Pill & Kepler Response 2 -->
+  <rect x="264" y="372" width="660" height="164" rx="8" fill="#f6f7f8" stroke="#dcdfe2"/>
+  <text x="284" y="400" font-size="13.5" font-weight="700" fill="#1d99f3">✦ Kepler</text>
+  <rect x="360" y="383" width="212" height="22" rx="4" fill="#9b59b6" fill-opacity="0.12"/>
+  <text x="370" y="398" font-size="11.5" font-weight="600" fill="#7d3c98">document · relatorio-trimestral.pdf</text>
+
+  <text x="284" y="428" font-size="14" fill="#232629">Encontrei o arquivo em ~/Downloads/relatorio-trimestral.pdf.</text>
+  <text x="284" y="452" font-size="13.5" fill="#232629">• Receita operacional subiu 14% em relação ao trimestre anterior.</text>
+  <text x="284" y="474" font-size="13.5" fill="#232629">• Prazo de entrega da etapa final: 20 de dezembro.</text>
+  <text x="284" y="508" font-size="11.5" fill="#5d646b">👍 Útil   👎 Reportar falha · 1.2s · 42 tokens/s</text>
+
+  <!-- Voice Wave Ribbon -->
+  <rect x="264" y="556" width="852" height="58" rx="8" fill="url(#waveSoft)" stroke="#dcdfe2"/>
+  <path d="M 284 585 Q 350 562, 416 585 T 548 585 T 680 585 T 812 585 T 944 585 T 1096 585" fill="none" stroke="url(#waveGrad)" stroke-width="3" stroke-linecap="round"/>
+  <path d="M 284 585 Q 350 604, 416 585 T 548 585 T 680 585 T 812 585 T 944 585 T 1096 585" fill="none" stroke="url(#waveGrad)" stroke-width="1.8" stroke-opacity="0.65" stroke-linecap="round"/>
+
+  <!-- Bottom Composer -->
+  <rect x="264" y="628" width="852" height="68" rx="8" fill="#ffffff" stroke="#cfd4d8"/>
+  <text x="284" y="660" font-size="14" fill="#5d646b">Pergunte ao Kepler, arraste arquivos ou use /comandos...</text>
+  <rect x="938" y="642" width="76" height="36" rx="5" fill="#eff0f1" stroke="#cfd4d8"/>
+  <text x="959" y="665" font-size="13" font-weight="600" fill="#232629">Falar</text>
+  <rect x="1024" y="642" width="76" height="36" rx="5" fill="#1d99f3"/>
+  <text x="1042" y="665" font-size="13" font-weight="600" fill="#ffffff">Enviar</text>
+</svg>

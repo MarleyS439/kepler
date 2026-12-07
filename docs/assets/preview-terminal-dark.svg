@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1152 720" width="1152" height="720" font-family="'Hack', 'JetBrains Mono', ui-monospace, monospace">
+  <rect width="1152" height="720" fill="#171a1c"/>
+
+  <!-- Banner Art -->
+  <text x="44" y="68" font-size="15" fill="#3daee9">    ╭─────╮  ●</text>
+  <text x="44" y="90" font-size="15" fill="#3daee9">  ──┤  ✦  ├──╯</text>
+  <text x="44" y="112" font-size="15" fill="#3daee9">    ╰─────╯</text>
+
+  <text x="230" y="72" font-size="18" font-weight="700" fill="#eff0f1">Kepler</text>
+  <text x="304" y="72" font-size="14" fill="#8b949e">· modo híbrido · qwen2.5:3b-instruct</text>
+  <text x="230" y="102" font-size="14" fill="#8b949e">Digite e ouça a resposta. Enter interrompe a fala.</text>
+
+  <line x1="44" y1="142" x2="1108" y2="142" stroke="#2d3237" stroke-width="1"/>
+
+  <!-- Query 1 -->
+  <text x="44" y="184" font-size="16" font-weight="700" fill="#3daee9">❯</text>
+  <text x="68" y="184" font-size="16" font-weight="600" fill="#eff0f1">farmácias perto de mim</text>
+
+  <text x="44" y="226" font-size="15.5" font-weight="700" fill="#3daee9">✦ Kepler</text>
+  <text x="142" y="226" font-size="14" font-weight="600" fill="#2ecc71">⚡ instantâneo</text>
+  <text x="66" y="256" font-size="15" fill="#e6edf3">Farmácias perto de você:</text>
+  <text x="66" y="284" font-size="15" fill="#e6edf3">• Drogaria São Paulo · 180 m · Avenida Paulista 1766</text>
+  <text x="66" y="312" font-size="15" fill="#e6edf3">• Drogasil · 350 m · Rua Pamplona 386 · 07:00-23:00</text>
+
+  <!-- Query 2 -->
+  <text x="44" y="370" font-size="16" font-weight="700" fill="#3daee9">❯</text>
+  <text x="68" y="370" font-size="16" font-weight="600" fill="#eff0f1">/status</text>
+
+  <rect x="66" y="394" width="1042" height="122" rx="6" fill="#1f2326" stroke="#2d3237"/>
+  <text x="86" y="424" font-size="14.5" fill="#8b949e">Modelo     </text><text x="210" y="424" font-size="14.5" font-weight="600" fill="#eff0f1">qwen2.5:3b-instruct · perfil econômico (2 núcleos)</text>
+  <text x="86" y="454" font-size="14.5" fill="#8b949e">Voz/Ouvido </text><text x="210" y="454" font-size="14.5" font-weight="600" fill="#eff0f1">Piper Cadu · Faster-Whisper base · palavra "Kepler"</text>
+  <text x="86" y="484" font-size="14.5" fill="#8b949e">Contexto   </text><text x="210" y="484" font-size="14.5" font-weight="600" fill="#2ecc71">███░░░░░░░░░░░░░░░ 3% (~240 de 8192 tokens)</text>
+
+  <!-- Prompt Box -->
+  <rect x="44" y="564" width="1064" height="84" rx="6" fill="#1b1e20" stroke="#3daee9" stroke-width="1.5"/>
+  <rect x="62" y="554" width="84" height="20" fill="#171a1c"/>
+  <text x="70" y="569" font-size="13.5" font-weight="700" fill="#3daee9">Kepler</text>
+  <text x="64" y="614" font-size="16" font-weight="700" fill="#3daee9">❯</text>
+  <text x="88" y="614" font-size="16" fill="#6e7681">quais são as últimas notícias?</text>
+
+  <!-- Footer Status Bar -->
+  <text x="48" y="680" font-size="13.5" fill="#8b949e">híbrido · qwen2.5:3b-instruct · online · contexto 3%</text>
+  <text x="810" y="680" font-size="13.5" fill="#8b949e">/ comandos   Tab completa</text>
+</svg>

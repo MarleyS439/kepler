@@ -215,7 +215,7 @@ class InstantRouterTest(unittest.TestCase):
             "tira o som": ("terminal", "mute"),
             "coloque um timer de 15 minutos para o café": ("timer", "café"),
             "me lembra de beber Água em 10 minutos": ("timer", "beber Água"),
-            "Anote que o Murilo paga dia 5": ("memory", "o Murilo paga dia 5"),
+            "Anote que o Lucas paga dia 5": ("memory", "o Lucas paga dia 5"),
             "como está o tempo em São Paulo hoje?": ("weather", "São Paulo"),
             "quem está usando a porta 11434?": ("ports", "11434"),
             "quais portas estão abertas no computador?": ("ports", "list"),
@@ -269,14 +269,14 @@ class RoutingTest(unittest.TestCase):
 class ContextTest(unittest.TestCase):
     def setUp(self):
         self.manager = ActiveDocumentManager.__new__(ActiveDocumentManager)
-        self.manager._current_doc = {"name": "contrato.pdf", "fact_card": {"pessoas": ["MURILO SILVA"]}, "keywords": []}
+        self.manager._current_doc = {"name": "contrato.pdf", "fact_card": {"pessoas": ["LUCAS SILVA"]}, "keywords": []}
 
     def test_short_terms_do_not_match_inside_words(self):
         for query in ("me explica recursão para iniciantes", "qual a melhor hora para dormir"):
             self.assertFalse(self.manager.is_query_related(query), query)
 
     def test_document_questions_still_match(self):
-        for query in ("qual o RA do aluno?", "e o Murilo?", "o que diz a cláusula 3?"):
+        for query in ("qual o RA do aluno?", "e o Lucas?", "o que diz a cláusula 3?"):
             self.assertTrue(self.manager.is_query_related(query), query)
 
 
@@ -1270,7 +1270,7 @@ class InterfaceTest(unittest.TestCase):
         with patch.object(commands, "notice") as notice:
             self.assertTrue(commands.handle_command("/temq"))
             self.assertIn("/tema", notice.call_args.args[0])
-        self.assertFalse(commands.handle_command("/home/marley/a.txt leia isso"))
+        self.assertFalse(commands.handle_command("/home/usuario/a.txt leia isso"))
         self.assertFalse(commands.handle_command("como está o tempo?"))
         self.assertTrue(commands.is_exit("Tchau!"))
         names = [name for command in commands.COMMANDS for name in command.names]

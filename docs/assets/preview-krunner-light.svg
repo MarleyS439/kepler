@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1152 720" width="1152" height="720" font-family="'Noto Sans', 'Segoe UI', system-ui, sans-serif">
+  <defs>
+    <linearGradient id="deskL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#dfe8f2"/>
+      <stop offset="50%" stop-color="#e8e2f3"/>
+      <stop offset="100%" stop-color="#f2e6ee"/>
+    </linearGradient>
+    <linearGradient id="waveK" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#5a7bff"/>
+      <stop offset="50%" stop-color="#e65fd0"/>
+      <stop offset="100%" stop-color="#ff7fa8"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1152" height="720" fill="url(#deskL)"/>
+
+  <!-- KRunner Bar -->
+  <rect x="246" y="64" width="660" height="176" rx="8" fill="#fcfcfc" stroke="#c8cdd2"/>
+  <rect x="266" y="82" width="620" height="44" rx="5" fill="#eff0f1" stroke="#1d99f3" stroke-width="1.5"/>
+  <text x="286" y="110" font-size="17" fill="#1d99f3" font-weight="700">kp:</text>
+  <text x="322" y="110" font-size="17" fill="#232629">timer de 15 minutos para o café</text>
+  <text x="802" y="109" font-size="12" fill="#5d646b">Alt+Espaço</text>
+
+  <rect x="266" y="140" width="620" height="44" rx="5" fill="#1d99f3" fill-opacity="0.12"/>
+  <circle cx="290" cy="162" r="10" fill="#5a34b8"/>
+  <text x="285" y="166" font-size="11" fill="#ffffff" font-weight="700">✦</text>
+  <text x="314" y="160" font-size="14" font-weight="700" fill="#232629">Perguntar ao Kepler</text>
+  <text x="314" y="177" font-size="12" fill="#5d646b">timer de 15 minutos para o café</text>
+
+  <text x="286" y="216" font-size="13" fill="#5d646b">Abrir janela do Kepler (Alt+Shift+Return)</text>
+
+  <!-- Floating Speech / Answer Balloon -->
+  <rect x="286" y="286" width="580" height="236" rx="10" fill="#fcfcfc" stroke="#c8cdd2"/>
+  <rect x="286" y="286" width="580" height="4" rx="2" fill="url(#waveK)"/>
+  <text x="314" y="324" font-size="14" font-weight="700" fill="#1d99f3">✦ Kepler · Balão de voz</text>
+  <text x="720" y="324" font-size="12" font-weight="600" fill="#27ae60">⚡ instantâneo</text>
+
+  <text x="314" y="362" font-size="16" font-weight="600" fill="#232629">Timer "café" iniciado para 15 minutos.</text>
+  <text x="314" y="388" font-size="13.5" fill="#5d646b">Você receberá um alerta sonoro e uma notificação às 12:10.</text>
+
+  <rect x="314" y="416" width="524" height="40" rx="5" fill="#eff0f1" stroke="#dcdfe2"/>
+  <text x="330" y="441" font-size="13.5" fill="#5d646b">Continuar perguntando pelo balão...</text>
+  <text x="314" y="492" font-size="12" fill="#5d646b">👍 Útil   👎 Reportar falha     ·     Abrir na janela</text>
+
+  <!-- Plasma Bottom Panel Preview -->
+  <rect x="0" y="670" width="1152" height="50" fill="#eff0f1" fill-opacity="0.94"/>
+  <line x1="0" y1="670" x2="1152" y2="670" stroke="#c8cdd2"/>
+  <circle cx="34" cy="695" r="11" fill="#1d99f3" fill-opacity="0.16"/>
+  <circle cx="34" cy="695" r="5" fill="#1d99f3"/>
+  <rect x="64" y="681" width="136" height="28" rx="4" fill="#fcfcfc" stroke="#dcdfe2"/>
+  <text x="82" y="700" font-size="13" font-weight="600" fill="#232629">✦ Kepler (Bandeja)</text>
+  <text x="1030" y="700" font-size="13" font-weight="600" fill="#232629">11:55 · PT</text>
+</svg>
