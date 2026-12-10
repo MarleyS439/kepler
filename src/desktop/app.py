@@ -1586,6 +1586,10 @@ def serve(address: str, desktop: Desktop) -> QLocalServer:
         socket = server.nextPendingConnection()
 
         def read() -> None:
+            # Limita o tamanho da linha para um processo local não esgotar a memória com um pedido gigante
+            if socket.bytesAvailable() > 64 * 1024:
+                socket.abort()
+                return
             if not socket.canReadLine():
                 return
             try:

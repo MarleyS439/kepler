@@ -142,9 +142,18 @@ def _cover(url: str) -> str:
         return ""
     import requests
 
+    from skills.guardrails import is_safe_url
+    from skills.safe_proxy import proxy_url
+
+    # A URL da capa vem de um serviço externo: valida contra IP privado/metadata e busca pelo proxy seguro
+    ok, validated = is_safe_url(url, allow_local=False)
+    if not ok:
+        return ""
+    url = validated
+
     path = listen._runtime_dir() / "kepler-capa.jpg"
     try:
-        response = requests.get(url, timeout=5)
+        response = requests.get(url, timeout=5, proxies={"http": proxy_url(), "https": proxy_url()})
         if not response.ok or len(response.content) > 2_000_000:
             return ""
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

@@ -152,6 +152,11 @@ class ApplicationsSkill(Skill):
             if not app:
                 return f"Não encontrei o aplicativo '{app_name}' entre os programas instalados."
             binary = app.name
+            # Abrir um programa é ação de impacto: pode ser induzida por conteúdo não confiável (injeção de prompt)
+            if not confirm_user_action("application:open", f"Abrir {binary}."):
+                audit_log("application", "open", binary, "DENIED_BY_USER")
+                return f"🛡️ Autorização Negada: o aplicativo '{binary}' não foi aberto."
+            audit_log("application", "open", binary, "ALLOWED")
             try:
                 process = subprocess.Popen(
                     app.command,

@@ -88,7 +88,9 @@ class Stdio(Connection):
         if not shutil.which(command) and not Path(command).is_file():
             raise McpError(f"o comando '{command}' não foi encontrado")
         LOG_DIR.mkdir(parents=True, exist_ok=True)
-        self._log = open(LOG_DIR / f"{name}.log", "ab")  # noqa: SIM115 - fica aberto enquanto o servidor rodar
+        # O stderr do servidor pode conter tokens resolvidos do KWallet: log restrito ao dono (0600)
+        _log_fd = os.open(LOG_DIR / f"{name}.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        self._log = os.fdopen(_log_fd, "ab")  # noqa: SIM115 - fica aberto enquanto o servidor rodar
         try:
             self.process = subprocess.Popen(
                 [command, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._log,

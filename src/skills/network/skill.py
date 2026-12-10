@@ -141,8 +141,11 @@ class NetworkSkill(Skill):
     def _test_ping(self, target: str) -> str:
         """Testa latência e perda de pacotes contra um servidor de destino."""
         target = target.replace("http://", "").replace("https://", "").split("/")[0].strip()
+        if not target:
+            return "Informe um destino válido para o teste de ping."
         try:
-            cmd = ["ping", "-c", "3", "-W", "2", target]
+            # '--' impede que um destino iniciado por '-' seja interpretado como opção do ping
+            cmd = ["ping", "-c", "3", "-W", "2", "--", target]
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
             if res.returncode != 0:
                 return f"Falha no teste de ping para '{target}': Host inalcançável ou sem resposta."

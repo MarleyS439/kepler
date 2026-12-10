@@ -6,6 +6,7 @@ um arquivo privado, a validação de URLs contra SSRF e vazamento, e o registro 
 """
 
 import ipaddress
+import os
 import re
 import socket
 import sys
@@ -51,17 +52,23 @@ def audit_log(skill: str, action: str, detail: str, status: str) -> None:
         ts = datetime.now().isoformat(timespec="seconds")
         clean_detail = " ".join(str(detail).split())[:220]
         line = f"{ts} | {skill} | {action} | {status} | {clean_detail}\n"
-        with open(AUDIT_LOG_FILE, "a", encoding="utf-8") as f:
+        # O log registra comandos, URLs e prompts: nasce com permissão restrita ao dono (0600)
+        fd = os.open(AUDIT_LOG_FILE, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(line)
     except Exception:
         pass
 
 
 SENSITIVE_RE = re.compile(
-    r"\.(?:ssh|gnupg|env|aws|kube|netrc|pgpass|key|pem)\b|shadow|credential|secret|senha|password|passwd|token|keyring|"
-    r"kwallet|id_(?:rsa|ed25519|ecdsa)",
+    r"\.(?:ssh|gnupg|env|aws|kube|netrc|pgpass|key|pem|p12|pfx|keystore|kdbx)\b|"
+    r"shadow|sudoers|credential|secret|senha|password|passwd|token|keyring|wallet|auth\.log|"
+    r"id_(?:rsa|dsa|ed25519|ecdsa)",
     re.IGNORECASE,
 )
+
+# Caminhos de sistema que podem conter segredos/configuração sensível (confirmação exigida, não auto-leitura)
+_SENSITIVE_SYSTEM_PATHS = ("/etc/sudoers", "/etc/ssl/private", "/var/log", "/boot", "/root")
 
 
 def is_private_path(path: Path) -> bool:
@@ -79,6 +86,9 @@ def is_private_path(path: Path) -> bool:
         if any(p.startswith(".") and p != ".." for p in parts) or SENSITIVE_RE.search("/".join(parts)):
             return True
         if len(parts) > 2 and parts[1] == "proc" and (parts[2].isdigit() or parts[2].endswith("self")):
+            return True
+        posix = candidate.as_posix()
+        if any(posix == base or posix.startswith(base + "/") for base in _SENSITIVE_SYSTEM_PATHS):
             return True
     return False
 
