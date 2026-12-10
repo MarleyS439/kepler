@@ -78,16 +78,19 @@ class StoreTest(unittest.TestCase):
         self.db = Database(self)
 
     def test_only_open_tasks_with_local_times(self):
-        today = date.today().isoformat()
-        self.db.task("Pagar boleto", f"{today}T00:00:00")
-        self.db.task("Reunião", "2026-12-08T13:00:00Z", all_day=0, list_id=2)
+        today = date.today()
+        # A reunião precisa cair depois do boleto (hoje 00:00) para a ordenação ser determinística
+        # independentemente da data em que o teste roda; data relativa a hoje evita o bug de calendário.
+        later = today + timedelta(days=2)
+        self.db.task("Pagar boleto", f"{today.isoformat()}T00:00:00")
+        self.db.task("Reunião", f"{later.isoformat()}T13:00:00Z", all_day=0, list_id=2)
         self.db.task("Feita", completed_at="2026-12-01T10:00:00Z", status=2)
         self.db.task("Cancelada", status=3)
         self.db.task("Apagada, esperando sincronizar", sync_state=3)
         tasks = store.open_tasks()
         self.assertEqual([t.title for t in tasks], ["Pagar boleto", "Reunião"])
         meeting = tasks[1]
-        expected = datetime(2026, 12, 8, 13, tzinfo=__import__("datetime").timezone.utc).astimezone().replace(tzinfo=None)
+        expected = datetime(later.year, later.month, later.day, 13, tzinfo=__import__("datetime").timezone.utc).astimezone().replace(tzinfo=None)
         self.assertEqual(meeting.due, expected, "as datas com hora ficam em UTC no banco")
         self.assertEqual(meeting.list_name, "Faculdade")
         self.assertEqual([t.title for t in store.open_tasks("faculdade")], ["Reunião"])
