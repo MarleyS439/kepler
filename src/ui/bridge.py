@@ -403,7 +403,11 @@ class Bridge:
             elif kind == "cancel":
                 self._interrupt()
             elif kind == "answer":
-                self._answers.put((int(message.get("id") or 0), message.get("allow") is True))
+                try:
+                    answer_id = int(message.get("id") or 0)
+                except (ValueError, TypeError):
+                    answer_id = 0
+                self._answers.put((answer_id, message.get("allow") is True))
             elif kind == "eyes_preview":
                 from eyes.manager import eyes
 

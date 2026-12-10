@@ -214,13 +214,23 @@ class BrowserSkill(Skill):
         if not target_url:
             return "Nenhum site ou resultado recente encontrado para abrir no navegador. Faça uma pesquisa primeiro ou forneça a URL."
 
-        ok, validated = is_safe_url(target_url, allow_local=True)
-        if not ok:
-            audit_log("browser", "open", target_url, f"BLOCKED: {validated}")
-            return f"🛡️ Bloqueio de Segurança: URL bloqueada ({validated})."
-        if not self._authorized("open", validated):
-            return "🛡️ Autorização Negada: a página não foi aberta."
-        target_url = validated
+        # Não usamos allow_local=True aqui: abrir no navegador do usuário (com os cookies da sessão)
+        # uma URL de IP privado/LAN permitiria CSRF cego contra roteador e serviços internos.
+        ok, validated = is_safe_url(target_url, allow_local=False)
+        if ok:
+            if not self._authorized("open", validated):
+                return "🛡️ Autorização Negada: a página não foi aberta."
+            target_url = validated
+        else:
+            # Exceção estreita: loopback explícito (dev local) é permitido, mas SEMPRE com confirmação,
+            # nunca auto-autorizado por is_expected_url, e nunca endereços de LAN/metadata.
+            local_ok, local_validated = is_safe_url(target_url, allow_local=True)
+            host = (urllib.parse.urlparse(local_validated).hostname or "").lower() if local_ok else ""
+            if local_ok and host in ("localhost", "127.0.0.1", "::1") and confirm_user_action("browser:open", local_validated):
+                target_url = local_validated
+            else:
+                audit_log("browser", "open", target_url, f"BLOCKED: {validated}")
+                return f"🛡️ Bloqueio de Segurança: URL bloqueada ({validated})."
 
         try:
             subprocess.Popen(

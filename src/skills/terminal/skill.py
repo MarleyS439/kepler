@@ -35,14 +35,21 @@ class TerminalSkill(Skill):
         r"\bxargs\s+(?:/\S*/)?rm\b",
         r"\b(shutil\.rmtree|os\.remove|os\.unlink)\b",
         r"\b(mkfs|fdisk|cfdisk|sfdisk|gdisk|parted|wipefs|cryptsetup)\b",
-        r"\bdd\s+if=",
+        # dd lendo ou gravando em dispositivo de bloco real (pseudo-devices como /dev/zero ficam liberados)
+        r"\bdd\b[^\n]*\bif=/dev/(sd[a-z]|nvme[0-9]|vd[a-z]|hd[a-z]|mmcblk[0-9]|loop[0-9]|sr[0-9]|disk|mapper|dm-)",
+        r"\bdd\b[^\n]*\bof=\s*/dev/(sd[a-z]|nvme[0-9]|vd[a-z]|hd[a-z]|mmcblk[0-9]|loop[0-9]|sr[0-9]|disk|mapper|dm-)",
         r">\s*/dev/(sd[a-z]|nvme[0-9]|vd[a-z]|loop[0-9])",
         r"\b(shutdown|reboot|poweroff|halt|init\s+[06])\b",
         r"\bsystemctl\s+(poweroff|reboot|halt)\b",
         r":\(\)\s*\{\s*:\|:&\s*\};:",
-        r"(curl|wget)\s+.*\|\s*(ba)?sh\b",
-        r"\bchmod\s+(-R\s+)?(777|000)\s+(?:/|~|\$HOME|\.)",
-        r"\bchown\s+-R\s+.*(?:/|~|\$HOME|\.)",
+        # Qualquer shell após um pipe de download (sh, bash, zsh, dash, ksh...)
+        r"(curl|wget)\s+.*\|\s*[a-z]*sh\b",
+        # chmod com permissões perigosas (aceita zeros à esquerda e flags intermediárias) sobre raiz/home/cwd
+        r"\bchmod\s+(?:-[a-zA-Z]+\s+)*0*(?:777|000)\s+(?:/|~|\$HOME|\.)",
+        # chown recursivo (flag em qualquer posição) sobre raiz ou home
+        r"\bchown\b(?=.*\s-[a-zA-Z]*R\b)(?=.*(?:\s/|~|\$HOME))",
+        # Execução inline por interpretador que chama os.system/subprocess/rm/dispositivo
+        r"\b(python3?|perl|ruby|node|php)\b.*\s-(?:c|e)\b.*(?:os\.system|subprocess|\brm\s|shutil|unlink|/dev/)",
     ]
 
     # Comandos que apenas leem informação e podem rodar sem perguntar. Todo o resto pede autorização:

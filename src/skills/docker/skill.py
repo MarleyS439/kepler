@@ -143,7 +143,8 @@ class DockerSkill(Skill):
                 return f"🛡️ Autorização Negada: A ação '{action}' no container '{container}' foi cancelada."
         audit_log("docker", action, container, "ALLOWED")
         try:
-            cmd = ["docker", action, container]
+            # '--' impede que um nome de container iniciado por '-' vire opção do docker
+            cmd = ["docker", action, "--", container]
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
             if res.returncode == 0:
                 action_past = "iniciado" if action == "start" else "pausado/parado" if action == "stop" else "reiniciado"
