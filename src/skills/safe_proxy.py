@@ -42,12 +42,16 @@ class _Handler(socketserver.BaseRequestHandler):
         parsed = urllib.parse.urlsplit(f"//{target}" if tunnel else target)
         if not parsed.hostname or (not tunnel and parsed.scheme != "http"):
             return self._refuse()
+        port = parsed.port or (443 if tunnel else 80)
+        # Só tráfego web: evita usar o proxy para falar protocolos arbitrários (SMTP, SSH, Redis...) em hosts públicos
+        if port not in (80, 443):
+            return self._refuse()
         try:
             addresses = resolve_public_host(parsed.hostname)
         except ValueError:
             return self._refuse()
 
-        with self._connect(addresses, parsed.port or (443 if tunnel else 80)) as upstream:
+        with self._connect(addresses, port) as upstream:
             if tunnel:
                 self.request.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
             else:
