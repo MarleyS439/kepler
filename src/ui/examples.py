@@ -107,6 +107,42 @@ EXAMPLES: Tuple[Example, ...] = (
     Example("me ajude a montar um treino de 3 dias por semana", TALK, "user-available"),
     Example("monte uma lista de compras para a semana", TALK, "view-list-details"),
     Example("explique ", TALK, "help-about"),
+    # ---- Mais ideias de uso
+    # Seu dia
+    Example("o que tenho para fazer hoje?", DAY, "view-task", ("ktasks", "nextcloud")),
+    Example("marque o dentista na sexta às 10h", DAY, "view-calendar-day", ("nextcloud", "ktasks")),
+    Example("pause o timer", DAY, "media-playback-pause", ("timer",)),
+    # Informação
+    Example("vai fazer frio hoje?", INFO, "weather-few-clouds", ("weather",), (ONLINE,)),
+    Example("qual a previsão para o fim de semana?", INFO, "weather-showers-scattered", ("weather",), (ONLINE,)),
+    Example("resuma as notícias de hoje", INFO, "news-subscribe", ("news",), (ONLINE,)),
+    Example("quanto é 3 elevado a 12?", INFO, "accessories-calculator"),
+    # Lugares
+    Example("cafés perto de mim", PLACES, "mark-location", ("maps",), (ONLINE,)),
+    Example("hospitais por perto", PLACES, "mark-location", ("maps",), (ONLINE,)),
+    Example("padarias abertas agora", PLACES, "mark-location", ("maps",), (ONLINE,)),
+    # Computador
+    Example("qual a temperatura da CPU?", PC, "utilities-system-monitor", ("terminal",)),
+    Example("quanta memória está livre?", PC, "utilities-system-monitor", ("terminal",)),
+    Example("abra o gerenciador de arquivos", PC, "system-file-manager", ("application",)),
+    # Arquivos
+    Example("encontre o arquivo do contrato", FILES, "edit-find", ("filesystem",)),
+    Example("quantos arquivos tem na pasta Imagens?", FILES, "folder-image", ("filesystem",)),
+    # Mídia
+    Example("diminua o volume", MEDIA, "audio-volume-low", ("terminal", "media")),
+    Example("deixe no mudo", MEDIA, "audio-volume-muted", ("terminal", "media")),
+    Example("música anterior", MEDIA, "media-skip-backward", ("media",)),
+    # Criar
+    Example("crie uma imagem de uma praia ao pôr do sol", CREATE, "viewimage", ("image",), (ONLINE,)),
+    Example("escreva uma mensagem de aniversário para a minha mãe", CREATE, "mail-message-new"),
+    Example("faça um poema curto sobre o mar", CREATE, "draw-brush"),
+    Example("corrija a gramática deste texto: ", CREATE, "tools-check-spelling"),
+    Example("traduza para o espanhol: ", CREATE, "languages"),
+    # Conversa
+    Example("explique o que é machine learning", TALK, "help-about"),
+    Example("o que é um buraco negro?", TALK, "help-about"),
+    Example("me dê dicas para dormir melhor", TALK, "user-available"),
+    Example("sugira um filme para a noite", TALK, "view-media-video"),
 )
 
 GROUP_ICONS: Dict[str, str] = {
