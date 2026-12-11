@@ -635,6 +635,77 @@ QQC2.Pane {
                 QQC2.ToolTip.text: "Documento aberto. Clique para fechar"
                 onClicked: backend.command("/doc limpar")
             }
+            // Uso de memória da máquina, ao lado do contexto: anel + porcentagem, cor muda quando a memória aperta
+            // (leitura leve de /proc). Detalhes de memória, CPU e swap no tooltip.
+            RowLayout {
+                id: memoryIndicator
+
+                visible: machine.ramTotalGiB > 0
+                spacing: Kirigami.Units.smallSpacing
+                Layout.rightMargin: Kirigami.Units.smallSpacing
+
+                readonly property int percent: machine.ramPercent ?? 0
+                readonly property color tone: machine.level === "high" ? Kirigami.Theme.negativeTextColor
+                    : machine.level === "warn" ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
+
+                Item {
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: Kirigami.Units.iconSizes.small
+                    implicitHeight: implicitWidth
+
+                    Shape {
+                        anchors.fill: parent
+                        preferredRendererType: Shape.CurveRenderer
+
+                        ShapePath {
+                            strokeColor: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.2)
+                            strokeWidth: 2.5
+                            fillColor: "transparent"
+
+                            PathAngleArc {
+                                centerX: Kirigami.Units.iconSizes.small / 2
+                                centerY: centerX
+                                radiusX: centerX - 1.5
+                                radiusY: radiusX
+                                startAngle: 0
+                                sweepAngle: 360
+                            }
+                        }
+                        ShapePath {
+                            strokeColor: memoryIndicator.tone
+                            strokeWidth: 2.5
+                            fillColor: "transparent"
+                            capStyle: ShapePath.RoundCap
+
+                            PathAngleArc {
+                                centerX: Kirigami.Units.iconSizes.small / 2
+                                centerY: centerX
+                                radiusX: centerX - 1.5
+                                radiusY: radiusX
+                                startAngle: -90
+                                sweepAngle: 360 * Math.min(1, memoryIndicator.percent / 100)
+
+                                Behavior on sweepAngle {
+                                    NumberAnimation { duration: Kirigami.Units.longDuration; easing.type: Easing.OutCubic }
+                                }
+                            }
+                        }
+                    }
+                }
+                QQC2.Label {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: `${memoryIndicator.percent}%`
+                    textFormat: Text.PlainText
+                    font: Kirigami.Theme.smallFont
+                    color: machine.level === "ok" ? Kirigami.Theme.disabledTextColor : memoryIndicator.tone
+                }
+
+                HoverHandler { id: memoryHover }
+                QQC2.ToolTip.visible: memoryHover.hovered
+                QQC2.ToolTip.text: machine.summary + (machine.warning ? "\n" + machine.warning : "")
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                Accessible.name: `Memória: ${memoryIndicator.percent}% em uso`
+            }
             // Quanto do contexto do modelo a conversa ocupa; clicar mostra de onde vêm os tokens
             QQC2.ToolButton {
                 id: contextButton
