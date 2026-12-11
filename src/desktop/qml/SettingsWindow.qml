@@ -7,6 +7,8 @@ import org.kde.kirigamiaddons.formcard as FormCard
 FormCard.FormCardPage {
     title: "Janela e bandeja"
 
+    Component.onCompleted: backend.loadDetails()
+
     FormCard.FormCard {
         Layout.topMargin: Kirigami.Units.largeSpacing
 
@@ -22,6 +24,18 @@ FormCard.FormCardPage {
             description: "Só na bandeja. O modelo de IA só vai para a memória quando você usar"
             checked: backend.autostart
             onToggled: backend.autostart = checked
+        }
+    }
+
+    FormCard.FormHeader {
+        title: "Conversa"
+    }
+    FormCard.FormCard {
+        FormCard.FormSwitchDelegate {
+            text: "Prévia do site ao passar o mouse sobre um link"
+            description: "Mostra título e descrição do site. Cada prévia faz uma busca na web, com a mesma verificação de destino das demais"
+            checked: backend.details.link_preview ?? false
+            onToggled: backend.command(`/preview ${checked ? "on" : "off"}`)
         }
     }
 }

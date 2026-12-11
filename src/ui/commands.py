@@ -311,7 +311,21 @@ def _thinking(arg: str) -> None:
                "pode levar de dezenas de segundos a minutos na CPU.")
     else:
         notice(f"Raciocínio ligado, mas o modelo atual ({config.OLLAMA_MODEL}) não tem esse modo; vale quando você usar "
-               "um que tenha, como o qwen3. Veja com /modelo.", "warn", "·")
+               "um modelo que tenha. Veja com /modelo.", "warn", "·")
+
+
+def _preview(arg: str) -> None:
+    """Liga ou desliga o preview de sites ao passar o mouse sobre links na conversa (só na janela)."""
+    word = normalize_input(arg)
+    if word.startswith(("desativ", "deslig")) or word in ("off", "nao", "não", "0"):
+        config.set_link_preview(False)
+    elif word.startswith(("ativ", "lig")) or word in ("on", "sim", "1"):
+        config.set_link_preview(True)
+    elif word:
+        notice("Use /preview on ou /preview off.", "warn", "·")
+        return
+    notice("Preview de sites ligado: na janela, passe o mouse sobre um link para ver o título e a descrição." if config.LINK_PREVIEW
+           else "Preview de sites desligado.")
 
 
 _models_cache: Tuple[float, Dict[str, float]] = (0.0, {})
@@ -1063,6 +1077,9 @@ COMMANDS: Tuple[Command, ...] = (
             pattern=r"((?:ativ|lig|desativ|deslig)\w*) (?:o )?(?:modo de |modo )?(?:racioc[ií]nio|pensar|pensamento|thinking)"),
     Command(("/desempenho", "/cpu"), "quanto da CPU o modelo pode usar", _performance, "Aparência e modelo", "[perfil]",
             lambda: [(name, text) for name, (_, text) in config.CPU_PROFILES.items()]),
+    Command(("/preview", "/previa", "/prévia"), "ver título e descrição do site ao passar o mouse sobre um link, na janela",
+            _preview, "Aparência e modelo", "[on|off]",
+            lambda: (("on", "mostrar o preview"), ("off", "não mostrar"))),
     Command(("/transcricao", "/transcrição"), "modelo que entende a sua fala", _transcription, "Aparência e modelo", "[base|small]",
             lambda: list(config.WHISPER_MODELS.items())),
     Command(("/tema", "/theme"), "ver ou trocar as cores", _theme, "Aparência e modelo", "[nome]",

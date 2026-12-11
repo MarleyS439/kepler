@@ -141,6 +141,9 @@ RICH_REPLIES: bool = False
 THINKING: bool = settings.load().get("thinking") is True
 # No terminal, o raciocínio aparece em cinza antes da resposta (/pensar mostrar | ocultar); a janela tem o próprio botão
 SHOW_REASONING: bool = settings.load().get("show_reasoning") is not False
+# Preview de links na janela: ao passar o mouse sobre um link da conversa, mostra título e descrição do site.
+# Desligado por padrão porque cada preview faz uma busca na web (sempre pela mesma verificação de destino das demais).
+LINK_PREVIEW: bool = settings.load().get("link_preview") is True
 # Integração com o KTasks (tarefas, rotina e agenda). Desligada até o usuário ligar com /ktasks on.
 KTASKS: bool = settings.load().get("ktasks") is True
 
@@ -314,6 +317,13 @@ def set_show_reasoning(shown: bool) -> None:
     global SHOW_REASONING
     SHOW_REASONING = shown
     settings.save(show_reasoning=shown)
+
+
+def set_link_preview(enabled: bool) -> None:
+    """Liga ou desliga o preview de sites ao passar o mouse sobre links na conversa."""
+    global LINK_PREVIEW
+    LINK_PREVIEW = enabled
+    settings.save(link_preview=enabled)
 
 
 def set_thinking(enabled: bool) -> None:
