@@ -372,6 +372,32 @@ class SkillTest(unittest.TestCase):
             fake.summary.return_value = {"on": False, "ready": False, "sentence": "", "error": ""}
             self.assertEqual(skill.look(), skill.OFF)
 
+    def test_turning_on_resumes_a_pending_request(self):
+        """Pediu para ver com os olhos desligados; ligar por comando/interface atende sozinho, sem repetir."""
+        import time
+
+        from skills.eyes import requests, skill
+
+        with patch.object(skill, "eyes", MagicMock(on=False)), patch.object(skill, "_wait_ready"), \
+                patch.object(skill, "ask", return_value="Vejo uma pessoa de camiseta azul.") as ask:
+            requests._pending = ("ask", time.monotonic() + 60, "Descreva essa pessoa.")
+            answer = skill.start()  # como /eyes on ou a alternância da interface (sem 'then')
+        self.assertEqual(answer, "Liguei os olhos. Vejo uma pessoa de camiseta azul.")
+        ask.assert_called_once_with("Descreva essa pessoa.")
+        self.assertIsNone(requests._pending)  # consumido
+
+    def test_turning_on_ignores_an_expired_request(self):
+        import time
+
+        from skills.eyes import requests, skill
+
+        with patch.object(skill, "eyes", MagicMock(on=False)), patch.object(skill, "describe") as describe:
+            requests._pending = ("describe", time.monotonic() - 1, "")  # passou do prazo
+            answer = skill.start()
+        self.assertIn("Olhos ligados", answer)
+        describe.assert_not_called()
+        self.assertIsNone(requests._pending)
+
     def test_offers_to_turn_on_instead_of_refusing(self):
         from skills.eyes import requests
         from skills.registry import registry
