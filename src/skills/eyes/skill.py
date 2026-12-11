@@ -116,13 +116,24 @@ class EyesSkill(Skill):
 
 
 def start(then: str = "", question: str = "") -> str:
-    """Liga os olhos. Com 'then', espera a câmera e já faz o que foi pedido antes do "sim"."""
+    """Liga os olhos. Com 'then', espera a câmera e já faz o que foi pedido antes do "sim". Ligado
+    por comando ou pela interface (sem 'then'), atende sozinho um pedido que ficou à espera do "sim"."""
     from config import config
 
-    if not eyes.on:
+    already_on = eyes.on
+    if not already_on:
         eyes.start(offline=config.OFFLINE_MODE)
-    elif not then:
-        return "Os olhos já estão ligados."
+    if not then:
+        # Ligado por outro caminho: se um pedido esperava o "sim", atende agora em vez de só avisar
+        from skills.eyes.requests import take_pending
+
+        pending = take_pending()
+        if pending:
+            then, question = pending
+    if not then:
+        return "Os olhos já estão ligados." if already_on else (
+            f"Olhos ligados. Pergunte \"o que você está vendo?\". Eles desligam sozinhos depois de "
+            f"{_minutes()} minutos sem uso, e nada é gravado.")
     if then in SEEING:
         _wait_ready(needs_sight=then == "look")
         return f"Liguei os olhos. {ask(question) if then == 'ask' else ACTIONS[then]()}"
