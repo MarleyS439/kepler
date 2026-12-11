@@ -11,6 +11,7 @@ FormCard.FormCardPage {
     readonly property var current: backend.state
     readonly property var memory: details.memory ?? ({})
     readonly property var brain: (details.brains ?? []).find(item => item.name === details.brain)
+    readonly property var version: details.version ?? ({})
 
     function open(name: string) {
         applicationWindow().pageStack.push(Qt.resolvedUrl(`Settings${name}.qml`));
@@ -122,6 +123,16 @@ FormCard.FormCardPage {
                 backend.autostart ? "inicia com o computador" : ""
             ])
             onClicked: page.open("Window")
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormButtonDelegate {
+            text: "Sobre o Kepler"
+            icon.name: "help-about"
+            description: page.summary([
+                page.version.label ?? Qt.application.version,
+                page.version.commit ? `commit ${page.version.commit}` : ""
+            ])
+            onClicked: page.open("About")
         }
     }
 }

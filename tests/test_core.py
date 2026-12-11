@@ -20,7 +20,7 @@ from actions.calculator import calculate
 from actions.deterministic_router import handle_deterministic_command
 from actions.intent_router import intent_router
 from config import config
-from core import llm
+from core import llm, version
 from core.agent import Agent, AgentOutput, Reply, planned_search
 from core.when import WhenError, extract
 from core.tool_calls import ToolTextFilter, extract_text_tool_calls, resolve_call, to_model_messages
@@ -485,13 +485,17 @@ class DesktopTest(unittest.TestCase):
                     if event["type"] == kind:
                         return event
 
-            self.assertEqual(until("state")["mode"], "texto")
+            state = until("state")
+            self.assertEqual(state["mode"], "texto")
+            self.assertEqual(state["version"], version.short())
             send(type="message", text="que horas são?")
             self.assertIn("Agora são", until("text")["delta"])
             ref = until("footer")["ref"]
             send(type="rate", ref=ref, verdict="ruim", reasons=["demorou"], comment="mais rápido")
             self.assertTrue(until("rated")["saved"])
-            self.assertEqual(until("details")["feedback"]["problems"][0]["comment"], "mais rápido")
+            details = until("details")
+            self.assertEqual(details["feedback"]["problems"][0]["comment"], "mais rápido")
+            self.assertEqual(details["version"], version.info())
             send(type="complete", id=7, text="/mod", tab=False)
             self.assertEqual(until("completions")["items"][0]["text"], "/modelo ")
             # Excluir a conversa: pergunta se foi digitado, e não de novo se a janela já confirmou

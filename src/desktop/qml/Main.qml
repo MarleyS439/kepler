@@ -61,6 +61,24 @@ Kirigami.ApplicationWindow {
         footer: ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
 
+            QQC2.Label {
+                id: versionLabel
+
+                Layout.fillWidth: true
+                visible: !sidebar.collapsed
+                horizontalAlignment: Text.AlignHCenter
+                text: backend.state.version || Qt.application.version
+                color: Kirigami.Theme.disabledTextColor
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                elide: Text.ElideRight
+                HoverHandler {
+                    id: versionHover
+                }
+                QQC2.ToolTip.visible: versionHover.hovered
+                QQC2.ToolTip.text: "Configurações → Sobre o Kepler"
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            }
+
             QQC2.ToolButton {
                 Layout.fillWidth: true
                 icon.name: sidebar.collapsed ? "sidebar-expand-left" : "sidebar-collapse-left"

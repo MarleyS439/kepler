@@ -22,7 +22,8 @@ from typing import Any, Dict, List, Optional, Set
 
 try:
     from PySide6.QtCore import (
-        Property, QAbstractListModel, QByteArray, QModelIndex, QObject, QProcess, QSettings, Qt, QTimer, QUrl, Signal, Slot,
+        Property, QAbstractListModel, QByteArray, QCoreApplication, QModelIndex, QObject, QProcess, QSettings, Qt, QTimer, QUrl,
+        Signal, Slot, qVersion,
     )
     from PySide6.QtGui import QActionGroup, QDesktopServices, QGuiApplication, QIcon
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -37,6 +38,9 @@ from markdown import excerpt, highlight_code, safe_document, safe_markdown, spli
 from richtext import markdown_html
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+from core import version  # noqa: E402
+
 QML = Path(__file__).resolve().parent / "qml"
 ICONS = ROOT / "assets" / "icons"
 APP_ID = "kepler"
@@ -374,7 +378,10 @@ class Backend(QObject):
         super().__init__()
         self._options = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "kepler", "desktop", self)
         self._conversation = Conversation(self)
-        self._state: Dict[str, Any] = {"name": "Kepler", "mode": "texto", "model": "", "offline": False, "wake": False, "context": 0, "document": ""}
+        self._state: Dict[str, Any] = {
+            "name": "Kepler", "mode": "texto", "model": "", "offline": False, "wake": False, "context": 0, "document": "",
+            "version": "",
+        }
         self._details: Dict[str, Any] = {}
         # Chaves de API em conferência ou recém-conferidas: {serviço: {"pending", "ok", "text"}}
         self._brain_keys: Dict[str, Dict[str, Any]] = {}
@@ -812,6 +819,21 @@ class Backend(QObject):
     @Slot(str)
     def copy(self, text: str) -> None:
         QGuiApplication.clipboard().setText(text)
+
+    @Slot()
+    def copyVersion(self) -> None:
+        """Copia a versão e o ambiente desta instalação, para colar em um relato de problema."""
+        info = self._details.get("version") or {}
+        lines = [f"Kepler {info.get('full') or QCoreApplication.applicationVersion()}"]
+        if info.get("python"):
+            lines.append(f"Python {info['python']}")
+        if info.get("system"):
+            lines.append(info["system"])
+        lines.append(f"Qt {qVersion()}")
+        if info.get("repository"):
+            lines.append(info["repository"])
+        self.copy("\n".join(lines))
+        self._say("Informações da versão copiadas.")
 
     @Slot(str)
     def openLink(self, link: str) -> None:
@@ -1354,6 +1376,7 @@ class Desktop(QObject):
             self._qml = QQmlApplicationEngine()
             self._qml.rootContext().setContextProperty("backend", self.backend)
             self._qml.rootContext().setContextProperty("machine", self.resources)
+            self._qml.rootContext().setContextProperty("qtVersion", qVersion())
         if name not in self._windows:
             before = len(self._qml.rootObjects())
             self._qml.load(QUrl.fromLocalFile(str(QML / f"{name}.qml")))
@@ -1566,6 +1589,7 @@ def parse_args() -> Dict[str, Any]:
     """Interpreta a linha de comando como um pedido à janela."""
     parser = argparse.ArgumentParser(prog="kepler --desktop", description="Kepler em uma janela do KDE Plasma")
     parser.add_argument("pergunta", nargs="*", help="abre a janela e já envia esta mensagem")
+    parser.add_argument("-V", "--versao", "--version", action="version", version=f"Kepler {version.full()} · Qt {qVersion()}")
     options = parser.add_mutually_exclusive_group()
     for name, text in (
         ("tray", "inicia só na bandeja"), ("ask", "responde à pergunta em um balão, sem abrir a janela"), ("listen", "ouve uma mensagem pelo microfone"), ("toggle", "mostra ou esconde a janela"),
@@ -1634,6 +1658,7 @@ def main() -> None:
     app = QApplication(sys.argv[:1])
     app.setApplicationName(APP_ID)
     app.setApplicationDisplayName("Kepler")
+    app.setApplicationVersion(version.short())
     app.setDesktopFileName(APP_ID)
     app.setWindowIcon(_icon("kepler"))
     app.setQuitOnLastWindowClosed(False)

@@ -18,7 +18,7 @@ from rich.text import Text
 from actions.intent_router import normalize_input
 from config import config
 from config.paths import BASE_DIR
-from core import feedback, llm, settings
+from core import feedback, llm, settings, version
 from memory import conversations, preferences
 from memory.active_context import active_context
 from memory.fast_cache import fast_cache
@@ -536,6 +536,22 @@ def _meter(percent: float, width: int = 20) -> Text:
     return Text("━" * filled, style) + Text("━" * (width - filled), "dim2") + Text(f" {percent:.0f}%")
 
 
+def _about(_: str) -> None:
+    """Versão, commit e ambiente desta instalação."""
+    data = version.info()
+    table = Table.grid(padding=(0, 2))
+    table.add_column(style="dim2", justify="right")
+    table.add_column()
+    table.add_row("Versão", Text(data["full"], "accent"))
+    table.add_row("Python", data["python"])
+    table.add_row("Sistema", data["system"])
+    table.add_row("Licença", data["license"])
+    table.add_row("Código", data["repository"])
+    console.print()
+    console.print(table)
+    console.print(Text("  Na janela, a mesma versão fica em Configurações → Sobre o Kepler. O /status também a mostra.", "dim2"))
+
+
 def _status(_: str) -> None:
     from core import cloud
 
@@ -546,6 +562,7 @@ def _status(_: str) -> None:
     table = Table.grid(padding=(0, 2))
     table.add_column(style="dim2", justify="right")
     table.add_column()
+    table.add_row("Versão", version.full())
     table.add_row("CPU", _meter(psutil.cpu_percent(interval=0.3)))
     table.add_row("RAM", _meter(memory.percent) + Text(f"  {memory.available / 1024**3:.1f} GB livres", "dim2"))
     table.add_row("Disco", _meter(disk.percent) + Text(f"  {disk.free / 1024**3:.0f} GB livres", "dim2"))
@@ -1117,7 +1134,9 @@ COMMANDS: Tuple[Command, ...] = (
     Command(("/excluir", "/apagar", "/delete"), "excluir a conversa e o que ela deixou no histórico", _delete, "Conversa",
             phrases=tuple(f"{verb} {what}" for verb in ("excluir", "exclua", "exclui", "apagar", "apague", "apaga", "deletar", "delete", "deleta")
                           for what in ("conversa", "a conversa", "esta conversa", "essa conversa"))),
-    Command(("/status",), "computador, modelo e uso do contexto", _status, "Informações"),
+    Command(("/status",), "computador, modelo, versão e uso do contexto", _status, "Informações"),
+    Command(("/versao", "/versão", "/version", "/sobre"), "versão, commit e ambiente desta instalação", _about, "Informações",
+            phrases=("qual e a sua versao", "qual a versao do kepler", "que versao e essa", "sobre o kepler")),
     Command(("/avaliar",), "dizer se a última resposta funcionou", _rate, "Informações", "boa|ruim [motivo] [o que você esperava]",
             lambda: (("boa", "funcionou"), ("ruim ", "algo deu errado"))),
     Command(("/bom", "/boa"), "a última resposta funcionou", lambda arg: _rate(f"boa {arg}"), "Informações", "[comentário]"),
