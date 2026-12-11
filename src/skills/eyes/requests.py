@@ -146,6 +146,17 @@ def offer(action: str, question: str = "") -> str:
     return f"Os olhos estão desligados.{reason} Quer que eu ligue a câmera para ver?"
 
 
+def take_pending() -> Optional[Tuple[str, str]]:
+    """Devolve (ação, pergunta) do pedido que esperava o "sim" para ligar a câmera, e o consome.
+    Serve para quando os olhos são ligados por outro caminho (comando ou interface): o pedido é
+    atendido na hora, sem precisar repetir. Vale só por CONFIRM_SECONDS; depois disso, None."""
+    global _pending
+    waiting, _pending = _pending, None
+    if not waiting or time.monotonic() > waiting[1]:
+        return None
+    return waiting[0], waiting[2]
+
+
 def _answer_offer(folded: str, run: Run) -> Optional[str]:
     global _pending
     waiting, _pending = _pending, None
