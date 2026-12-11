@@ -14,13 +14,12 @@ import time
 import uuid
 from collections import Counter, OrderedDict, deque
 from datetime import datetime, timedelta
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, Deque, Dict, Iterable, List
 
 from config import config
 from config.paths import BASE_DIR
-from core import settings
+from core import settings, version
 
 FOLDER = BASE_DIR / "avaliacoes"
 LOG_FILE = FOLDER / "funcionamento.jsonl"
@@ -141,17 +140,9 @@ def _is_repeated(question: str) -> bool:
     )
 
 
-@lru_cache(maxsize=1)
 def _version() -> str:
     """Começo do commit instalado, para saber se um problema é de antes ou de depois de uma correção."""
-    git = config.BASE_DIR / ".git"
-    try:
-        head = (git / "HEAD").read_text().strip()
-        if head.startswith("ref: "):
-            head = (git / head[5:]).read_text().strip()
-        return head[:7]
-    except OSError:
-        return ""
+    return version.commit()
 
 
 def forget_session() -> None:

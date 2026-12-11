@@ -17,7 +17,7 @@ O modelo de IA ([Ollama](https://ollama.com)), a transcrição ([Faster-Whisper]
 ╭─ Kepler ───────────────────────────────────────────────────────────────╮
 │ ❯                                                                      │
 ╰────────────────────────────────────────────────────────────────────────╯
-  híbrido · qwen2.5:3b-instruct · online · contexto 3%   / comandos  Tab completa
+  híbrido · qwen2.5:3b-instruct · online · v1.1.0   / comandos  Tab completa
 ```
 
 **Site:** [marleys439.github.io/kepler](https://marleys439.github.io/kepler/) · **Segurança:** [SECURITY.md](SECURITY.md)
@@ -362,6 +362,7 @@ As ferramentas entram no mesmo roteador das outras habilidades: dizer o nome do 
 | `/bom`, `/ruim [motivo] [comentário]` | Diz se a última resposta funcionou e o que você esperava. Motivos, como na janela: `entendeu`, `ouviu`, `acao`, `nao_fez`, `informacao`, `demorou` (ex.: `/ruim ouviu,demorou pedi o clima de Recife`). `/avaliar boa\|ruim` também vale |
 | `/avaliacoes [exportar\|apagar\|on\|off]` | Mostra como ele tem funcionado, salva um relatório ou controla o registro ✱ |
 | `/skills [nome] [ação] [permissão]` | Lista as habilidades, mostra uma delas ou muda a permissão: `/skills docker perguntar`, `/skills terminal exec desligada` ✱ |
+| `/versao` | Versão, commit e ambiente desta instalação. Na janela, fica em Configurações → Sobre o Kepler. Também `kepler --version` |
 | `/status` `/ajuda` `/sair` | Estado do computador, ajuda e encerrar |
 
 ✱ A escolha fica salva.

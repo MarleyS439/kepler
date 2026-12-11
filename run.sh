@@ -18,6 +18,11 @@ fail() {
 
 [ -x "$PYTHON" ] || fail "Falta o ambiente Python. Execute antes: $DIR/install.sh"
 
+# A versão não precisa do Ollama, do Qt nem da janela
+case "${1:-}" in
+    -V|--version|--versao) exec "$PYTHON" "$DIR/main.py" --version ;;
+esac
+
 ollama_up() { curl -s -m 2 -o /dev/null http://localhost:11434/api/version; }
 
 start_ollama() {

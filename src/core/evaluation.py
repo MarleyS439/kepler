@@ -11,7 +11,6 @@ pasta de dados (avaliacoes/casos.json), porque trazem perguntas da pessoa, e só
 import json
 import re
 import statistics
-import subprocess
 import tempfile
 import time
 import unicodedata
@@ -23,6 +22,7 @@ from unittest.mock import patch
 
 from config import config
 from config.paths import BASE_DIR
+from core import version
 
 PROJECT_CASES = Path(__file__).resolve().parents[2] / "tests" / "avaliacao" / "casos.json"
 USER_CASES = BASE_DIR / "avaliacoes" / "casos.json"
@@ -220,11 +220,7 @@ def import_ratings() -> int:
 
 
 def _version() -> str:
-    try:
-        return subprocess.run(["git", "-C", str(PROJECT_CASES.parents[2]), "rev-parse", "--short", "HEAD"],
-                              capture_output=True, text=True, timeout=5).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    return version.commit()
 
 
 def evaluate(models: List[str], cases: List[Case], on_result: Callable[[str, Result], None]) -> Dict[str, Dict[str, Any]]:

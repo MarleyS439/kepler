@@ -22,6 +22,7 @@ from core import net_resilience  # noqa: E402
 net_resilience.install()
 
 from config import config  # noqa: E402
+from core import version  # noqa: E402
 
 # O que cabe no contexto do modelo é bem menos; o excesso só serviria para a busca do trecho relevante
 MAX_PIPED_BYTES = 400_000
@@ -56,6 +57,7 @@ navegador (abre na hora, sem esperar o modelo):
 Use aspas se a pergunta tiver ?, *, ' ou outros símbolos que o seu shell interpreta.""",
     )
     parser.add_argument("pergunta", nargs="*", help="pergunta, pedido ou /comando: responde em texto e encerra")
+    parser.add_argument("-V", "--versao", "--version", action="version", version=f"%(prog)s {version.full()}")
     parser.add_argument("-m", "--model", help="modelo do Ollama (ex: qwen2.5:3b-instruct)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("-t", "--text", dest="mode", action="store_const", const="texto", help="digitar e ler, sem áudio (padrão)")

@@ -14,6 +14,7 @@ from rich.table import Table
 from rich.text import Text
 
 from config import config
+from core import version
 from desktop.links import find_links, link_for
 from ui import events, theme
 from ui.live import screen
@@ -384,6 +385,7 @@ def banner() -> None:
         config.model_label(),
         "offline" if config.OFFLINE_MODE else "online",
         *([f"espera '{config.wake_word()[0]}'"] if config.WAKEWORD_ENABLED else []),
+        version.short(),
     ]
     grid = Table.grid(padding=(0, 3))
     grid.add_row(Text(art[0], p.accent), Text(" ".join(config.ASSISTANT_NAME.upper()), f"bold {p.accent}"))

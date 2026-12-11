@@ -25,7 +25,7 @@ from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 
 from config import config
-from core import feedback, llm, settings, wallet
+from core import feedback, llm, settings, version, wallet
 from memory import conversations, preferences
 from memory.active_context import active_context
 from memory.memory import get_history_token_estimate
@@ -256,6 +256,7 @@ class Bridge:
             context_stats=self._context_stats(),
             brain_name=cloud.active() or "local",
             document=document["name"] if document else "",
+            version=version.short(),
         )
 
     @staticmethod
@@ -319,6 +320,7 @@ class Bridge:
             conversations_enabled=conversations.enabled(),
             memory=self._memory(),
             preferences=preferences.load(),
+            version=version.info(),
         )
 
     @staticmethod
