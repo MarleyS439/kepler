@@ -48,9 +48,10 @@ _DESCRIBE = re.compile(
     rf"(?:descrev[ae]|descricao d[oa])(?: para mim| pra mim)? (?:o que {_YOU}(?:esta |ta )?(?:vendo|ve|enxerga)|a cena|o ambiente|o lugar"
     r"|o que (?:tem|ha) na (?:minha )?frente|o que aparece na camera)"
 )
-# Só com os olhos ligados: desligados, são perguntas comuns
+# Só com os olhos ligados: desligados, são perguntas comuns ("descreva" sozinho é ambíguo)
 _DESCRIBE_WHEN_ON = re.compile(
     r"(?:como|o que) (?:eu )?(?:estou|to) vestid[oa]|(?:o que|que roupa) (?:eu )?(?:estou|to) vestindo"
+    r"|descrev[ae](?: para mim| pra mim)?(?: (?:isso|isto|a imagem|a foto|a cena|tudo))?"
 )
 # Ação: o que a pessoa está fazendo. "essa pessoa" funciona desligado (oferece ligar); "eu" só faz sentido ligado.
 _ACTIVITY_PERSON = re.compile(r"(?:o que|que) (?:essa|esta|a|aquela) pessoa(?: (?:nos seus olhos|na camera|na minha frente|ai))? (?:esta|ta) fazendo")
@@ -87,6 +88,7 @@ _ASK = re.compile(
     r"|(?:eu )?(?:estou|to|tou) (?:acenando|sorrindo|piscando|apontando|fazendo joia|com a mao levantada)"
     r"|(?:que|qual) gesto (?:eu )?(?:estou|to|tou) fazendo|quantos dedos (?:eu )?(?:estou|to|tou) mostrando"
     r"|como (?:voce |vc )?me (?:ve|enxerga|descreveria)|me descreva|descreva-me|(?:como|o que) (?:voce |vc )?(?:acha|ve) (?:de mim|dessa pessoa|desta pessoa|da minha aparencia|do meu visual)"
+    r"|descrev[ae](?: para mim| pra mim)? (?:essa|esta|a|aquela|esse|este|aquele) pessoa(?: .*)?"
 )
 # Com os olhos ligados, perguntas vagas também são sobre a imagem
 _ASK_WHEN_ON = re.compile(r"como (?:eu )?(?:estou|to|tou|pareco)|(?:o que|que) (?:voce |vc )?acha (?:dessa|desta|da) pessoa|quem (?:e|eh) essa pessoa")
