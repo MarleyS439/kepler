@@ -636,79 +636,147 @@ QQC2.Pane {
                 onClicked: backend.command("/doc limpar")
             }
             // Uso de memória da máquina, ao lado do contexto: anel + porcentagem, cor muda quando a memória aperta
-            // (leitura leve de /proc). Detalhes de memória, CPU e swap no tooltip.
-            RowLayout {
-                id: memoryIndicator
+            // (leitura leve de /proc). Clicar abre os detalhes (memória, CPU e swap), igual ao botão de contexto.
+            QQC2.ToolButton {
+                id: memoryButton
 
                 visible: machine.ramTotalGiB > 0
-                spacing: Kirigami.Units.smallSpacing
-                Layout.rightMargin: Kirigami.Units.smallSpacing
+                leftPadding: Kirigami.Units.largeSpacing
+                rightPadding: Kirigami.Units.largeSpacing
 
                 readonly property int percent: machine.ramPercent ?? 0
                 readonly property color tone: machine.level === "high" ? Kirigami.Theme.negativeTextColor
                     : machine.level === "warn" ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
 
-                Item {
-                    Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: Kirigami.Units.iconSizes.small
-                    implicitHeight: implicitWidth
+                down: memoryPopup.visible
+                Accessible.name: `Memória: ${percent}% em uso. Clique para ver os detalhes`
+                QQC2.ToolTip.visible: hovered && !memoryPopup.visible
+                QQC2.ToolTip.text: "Uso de memória da máquina"
+                onClicked: memoryPopup.visible ? memoryPopup.close() : memoryPopup.open()
 
-                    Shape {
-                        anchors.fill: parent
-                        preferredRendererType: Shape.CurveRenderer
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
 
-                        ShapePath {
-                            strokeColor: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.2)
-                            strokeWidth: 2.5
-                            fillColor: "transparent"
+                    Item {
+                        implicitWidth: Kirigami.Units.iconSizes.small
+                        implicitHeight: implicitWidth
 
-                            PathAngleArc {
-                                centerX: Kirigami.Units.iconSizes.small / 2
-                                centerY: centerX
-                                radiusX: centerX - 1.5
-                                radiusY: radiusX
-                                startAngle: 0
-                                sweepAngle: 360
+                        Shape {
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
+
+                            ShapePath {
+                                strokeColor: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.2)
+                                strokeWidth: 2.5
+                                fillColor: "transparent"
+
+                                PathAngleArc {
+                                    centerX: Kirigami.Units.iconSizes.small / 2
+                                    centerY: centerX
+                                    radiusX: centerX - 1.5
+                                    radiusY: radiusX
+                                    startAngle: 0
+                                    sweepAngle: 360
+                                }
                             }
-                        }
-                        ShapePath {
-                            strokeColor: memoryIndicator.tone
-                            strokeWidth: 2.5
-                            fillColor: "transparent"
-                            capStyle: ShapePath.RoundCap
+                            ShapePath {
+                                strokeColor: memoryButton.tone
+                                strokeWidth: 2.5
+                                fillColor: "transparent"
+                                capStyle: ShapePath.RoundCap
 
-                            PathAngleArc {
-                                centerX: Kirigami.Units.iconSizes.small / 2
-                                centerY: centerX
-                                radiusX: centerX - 1.5
-                                radiusY: radiusX
-                                startAngle: -90
-                                sweepAngle: 360 * Math.min(1, memoryIndicator.percent / 100)
+                                PathAngleArc {
+                                    centerX: Kirigami.Units.iconSizes.small / 2
+                                    centerY: centerX
+                                    radiusX: centerX - 1.5
+                                    radiusY: radiusX
+                                    startAngle: -90
+                                    sweepAngle: 360 * Math.min(1, memoryButton.percent / 100)
 
-                                Behavior on sweepAngle {
-                                    NumberAnimation { duration: Kirigami.Units.longDuration; easing.type: Easing.OutCubic }
+                                    Behavior on sweepAngle {
+                                        NumberAnimation { duration: Kirigami.Units.longDuration; easing.type: Easing.OutCubic }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                QQC2.Label {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: `${memoryIndicator.percent}%`
-                    textFormat: Text.PlainText
-                    font: Kirigami.Theme.smallFont
-                    color: machine.level === "ok" ? Kirigami.Theme.disabledTextColor : memoryIndicator.tone
+                    QQC2.Label {
+                        text: `${memoryButton.percent}%`
+                        textFormat: Text.PlainText
+                        font: Kirigami.Theme.smallFont
+                        color: machine.level === "ok" ? Kirigami.Theme.disabledTextColor : memoryButton.tone
+                    }
                 }
 
-                HoverHandler { id: memoryHover }
-                QQC2.ToolTip.visible: memoryHover.hovered
-                QQC2.ToolTip.text: machine.summary + (machine.warning ? "\n" + machine.warning : "")
-                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                Accessible.name: `Memória: ${memoryIndicator.percent}% em uso`
+                QQC2.Popup {
+                    id: memoryPopup
+
+                    x: memoryButton.width - width
+                    y: -height - Kirigami.Units.smallSpacing
+                    width: Kirigami.Units.gridUnit * 19
+                    padding: Kirigami.Units.largeSpacing
+
+                    contentItem: ColumnLayout {
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Kirigami.Heading {
+                            level: 4
+                            text: "Uso da máquina"
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            text: `Memória: ${machine.ramUsedGiB.toLocaleString(Qt.locale("pt_BR"), "f", 1)} de ${machine.ramTotalGiB.toLocaleString(Qt.locale("pt_BR"), "f", 1)} GiB (${memoryButton.percent}%)`
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                        }
+                        QQC2.ProgressBar {
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 100
+                            value: memoryButton.percent
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: Kirigami.Units.smallSpacing
+                            columns: 2
+                            columnSpacing: Kirigami.Units.largeSpacing
+                            rowSpacing: Kirigami.Units.smallSpacing / 2
+
+                            QQC2.Label { Layout.fillWidth: true; text: "Memória em uso"; color: Kirigami.Theme.disabledTextColor }
+                            QQC2.Label { text: `${memoryButton.percent}%` }
+                            QQC2.Label { Layout.fillWidth: true; text: "Processador"; color: Kirigami.Theme.disabledTextColor }
+                            QQC2.Label { text: `${machine.cpuPercent}%` }
+                            QQC2.Label { Layout.fillWidth: true; visible: machine.swapPercent > 0; text: "Swap em uso"; color: Kirigami.Theme.disabledTextColor }
+                            QQC2.Label { visible: machine.swapPercent > 0; text: `${machine.swapPercent}%` }
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            Layout.topMargin: Kirigami.Units.smallSpacing
+                            visible: machine.warning.length > 0
+                            text: machine.warning
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            font: Kirigami.Theme.smallFont
+                            color: machine.level === "high" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.neutralTextColor
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            Layout.topMargin: machine.warning.length > 0 ? 0 : Kirigami.Units.smallSpacing
+                            text: "Medido em tempo real, só enquanto a janela está aberta."
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.disabledTextColor
+                        }
+                    }
+                }
             }
             // Quanto do contexto do modelo a conversa ocupa; clicar mostra de onde vêm os tokens
             QQC2.ToolButton {
                 id: contextButton
+
+                leftPadding: Kirigami.Units.largeSpacing
+                rightPadding: Kirigami.Units.largeSpacing
 
                 readonly property int percent: backend.state.context ?? 0
                 readonly property color tone: percent >= 95 ? Kirigami.Theme.negativeTextColor
