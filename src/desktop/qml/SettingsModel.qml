@@ -29,7 +29,7 @@ FormCard.FormCardPage {
             text: "Raciocinar antes de responder"
             description: page.details.thinking_supported
                 ? "Acerta mais em problemas difíceis, mas cada resposta pode levar de dezenas de segundos a minutos"
-                : "O modelo atual não tem esse modo; vale para modelos como o qwen3"
+                : "O modelo atual não oferece o modo de raciocínio; alguns modelos maiores têm esse recurso"
             checked: page.details.thinking ?? false
             onToggled: backend.command(`/pensar ${checked ? "on" : "off"}`)
         }

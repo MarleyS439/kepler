@@ -357,6 +357,8 @@ class Backend(QObject):
     answerRefChanged = Signal()
     answeredChanged = Signal()
     completions = Signal(int, list)
+    # Preview de um link: url do link, título, descrição e favicon (data URI) do site
+    linkPreview = Signal(str, str, str, str)
     # Recado curto (resultado de um comando, link que não abriu): fica alguns segundos no rodapé da conversa, sem
     # notificação subindo na tela
     statusChanged = Signal()
@@ -789,6 +791,12 @@ class Backend(QObject):
     def loadDetails(self) -> None:
         self.engine.send("details")
 
+    @Slot(str)
+    def requestLinkPreview(self, link: str) -> None:
+        """Pede o preview de um link (título e descrição do site). Só o worker decide se o recurso está ligado."""
+        if link.startswith(("http://", "https://")):
+            self.engine.send("preview", url=link)
+
     @Slot()
     def loadToday(self) -> None:
         """Pede o resumo de hoje (rotina e tarefas do KTasks) para a tela inicial."""
@@ -990,6 +998,9 @@ class Backend(QObject):
         elif kind == "details":
             self._details = message
             self.detailsChanged.emit()
+        elif kind == "preview":
+            self.linkPreview.emit(str(message.get("url") or ""), str(message.get("title") or ""),
+                                  str(message.get("description") or ""), str(message.get("favicon") or ""))
         elif kind == "brain_key":
             self._brain_keys = {**self._brain_keys, message["provider"]: {"pending": False, "ok": message["ok"], "text": message["text"]}}
             self.brainKeysChanged.emit()  # A página do cérebro mostra o resultado ao lado da chave
