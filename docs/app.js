@@ -34,7 +34,7 @@
     navCompat: "Compatibilidade",
     navInstall: "Instalar",
     navApps: "Mais apps",
-    heroKicker: "Assistente de voz e texto · roda no seu computador",
+    heroKicker: "Assistente de voz e texto · roda no seu computador · v1.1.0",
     heroTitle: "Converse com o seu Linux, com uma IA que não sai do seu computador",
     heroLead: "Fale ou digite em português e o Kepler responde em texto e em voz. Ele abre programas, lê documentos, pesquisa na web, acha lugares no mapa e controla o sistema, no terminal ou em uma janela do KDE Plasma. Sem placa de vídeo, sem conta e sem chave de API.",
     ctaInstall: "Instalar",
