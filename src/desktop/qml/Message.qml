@@ -133,6 +133,8 @@ Item {
     }
 
     component Selectable: TextEdit {
+        id: selectable
+
         readOnly: true
         selectByMouse: true
         wrapMode: TextEdit.Wrap
@@ -142,12 +144,81 @@ Item {
         font: Kirigami.Theme.defaultFont
         onLinkActivated: link => backend.openLink(link)
 
-        HoverHandler {
-            cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor
+        // Prévia do site sob o mouse: pedida só para links da web. Quem decide se o recurso está ligado é o worker,
+        // que só responde (sinal linkPreview) quando a opção está ativa; aqui nada é buscado diretamente.
+        property var preview: null
+
+        onHoveredLinkChanged: {
+            preview = null;
+            if (hoveredLink.startsWith("http://") || hoveredLink.startsWith("https://"))
+                backend.requestLinkPreview(hoveredLink);
         }
-        QQC2.ToolTip.visible: hoveredLink.length > 0
-        // Um arquivo aparece como o caminho, sem file:// nem %20
-        QQC2.ToolTip.text: hoveredLink.startsWith("file://") ? decodeURIComponent(hoveredLink.slice(7)) : hoveredLink
+        Connections {
+            target: backend
+            function onLinkPreview(url, title, description, favicon) {
+                if (url === selectable.hoveredLink && (title.length > 0 || description.length > 0))
+                    selectable.preview = { url: url, title: title, description: description, favicon: favicon };
+            }
+        }
+
+        HoverHandler {
+            cursorShape: selectable.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor
+        }
+
+        QQC2.ToolTip {
+            id: linkTip
+
+            readonly property var card: selectable.preview
+            visible: selectable.hoveredLink.length > 0
+            delay: card ? 0 : 500
+
+            contentItem: ColumnLayout {
+                spacing: Kirigami.Units.smallSpacing
+
+                RowLayout {
+                    visible: linkTip.card && linkTip.card.title.length > 0
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Image {
+                        visible: linkTip.card && linkTip.card.favicon.length > 0
+                        source: linkTip.card ? linkTip.card.favicon : ""
+                        sourceSize.width: Kirigami.Units.iconSizes.small
+                        sourceSize.height: Kirigami.Units.iconSizes.small
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                    }
+                    QQC2.Label {
+                        text: linkTip.card ? linkTip.card.title : ""
+                        font.bold: true
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        Layout.maximumWidth: Kirigami.Units.gridUnit * 18
+                    }
+                }
+                QQC2.Label {
+                    visible: linkTip.card && linkTip.card.description.length > 0
+                    text: linkTip.card ? linkTip.card.description : ""
+                    font: Kirigami.Theme.smallFont
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 3
+                    elide: Text.ElideRight
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 18
+                }
+                QQC2.Label {
+                    // O endereço, sempre; para um arquivo, o caminho sem file:// nem %20
+                    text: selectable.hoveredLink.startsWith("file://") ? decodeURIComponent(selectable.hoveredLink.slice(7)) : selectable.hoveredLink
+                    font: linkTip.card ? Kirigami.Theme.smallFont : Kirigami.Theme.defaultFont
+                    color: linkTip.card ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
+                    wrapMode: Text.WrapAnywhere
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 18
+                }
+            }
+        }
     }
 
     Component {

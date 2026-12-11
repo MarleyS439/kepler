@@ -297,6 +297,7 @@ class Bridge:
             wallet=wallet.available(),
             images_quota=self._image_quota(),
             thinking_supported=llm.supports_thinking(),
+            link_preview=config.LINK_PREVIEW,
             cpu_profiles=[{"name": name, "text": f"{cores} núcleos, {text}"} for name, (cores, text) in config.CPU_PROFILES.items()],
             gemini=config.GEMINI_MODE,
             gemini_modes=[{"name": name, "text": text} for name, text in config.GEMINI_MODES.items()],
@@ -428,7 +429,7 @@ class Bridge:
             elif kind == "wake":
                 # A pessoa abriu a janela ou começou a digitar: há tempo de trazer o modelo para a RAM
                 llm.wake()
-            elif kind in ("complete", "details", "rate", "today"):
+            elif kind in ("complete", "details", "rate", "today", "preview"):
                 self._queries.put(message)
         self._close()
 
@@ -454,6 +455,8 @@ class Bridge:
             try:
                 if message["type"] == "details":
                     self._send_details()
+                elif message["type"] == "preview":
+                    self._send_preview(str(message.get("url") or ""))
                 elif message["type"] == "rate":
                     self._rate(message)
                 elif message["type"] == "today":
@@ -472,6 +475,16 @@ class Bridge:
         self.emit("rated", ref=ref, verdict=verdict, saved=saved)
         if saved:
             self._send_details()
+
+    def _send_preview(self, url: str) -> None:
+        """Preview de um link da conversa: só busca se o recurso estiver ligado; o fetch confere o destino."""
+        if not config.LINK_PREVIEW or not url:
+            return
+        from skills.browser.preview import fetch_preview
+
+        data = fetch_preview(url)
+        if data:
+            self.emit("preview", **data)
 
     def _complete(self, text: str, requested: bool) -> List[Dict[str, str]]:
         items = []

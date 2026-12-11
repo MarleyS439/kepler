@@ -67,28 +67,38 @@ Kirigami.ApplicationWindow {
                 id: resourceChip
 
                 Layout.fillWidth: true
-                Layout.leftMargin: Kirigami.Units.smallSpacing
-                Layout.rightMargin: Kirigami.Units.smallSpacing
                 visible: machine.ramTotalGiB > 0
                 hoverEnabled: true
-                padding: Kirigami.Units.smallSpacing
+                // Mesmo recuo lateral do botão "Recolher a barra" abaixo, para o ponto e o ícone alinharem
+                leftPadding: Kirigami.Units.largeSpacing
+                rightPadding: Kirigami.Units.largeSpacing
+                topPadding: Kirigami.Units.smallSpacing
+                bottomPadding: Kirigami.Units.smallSpacing
 
                 readonly property color tone: machine.level === "high" ? Kirigami.Theme.negativeTextColor
                                             : machine.level === "warn" ? Kirigami.Theme.neutralTextColor
                                             : Kirigami.Theme.disabledTextColor
 
-                contentItem: RowLayout {
-                    spacing: Kirigami.Units.smallSpacing
+                contentItem: Item {
+                    implicitHeight: Math.round(Kirigami.Units.gridUnit * 0.6)
+
                     Rectangle {
-                        Layout.alignment: Qt.AlignVCenter
-                        implicitWidth: Math.round(Kirigami.Units.gridUnit * 0.6)
-                        implicitHeight: implicitWidth
+                        id: resourceDot
+                        width: Math.round(Kirigami.Units.gridUnit * 0.6)
+                        height: width
                         radius: width / 2
                         color: resourceChip.tone
+                        anchors.verticalCenter: parent.verticalCenter
+                        // Recolhida: ponto centralizado como o ícone do botão. Aberta: à esquerda, com o texto ao lado.
+                        anchors.left: sidebar.collapsed ? undefined : parent.left
+                        anchors.horizontalCenter: sidebar.collapsed ? parent.horizontalCenter : undefined
                     }
                     QQC2.Label {
-                        Layout.fillWidth: true
                         visible: !sidebar.collapsed
+                        anchors.left: resourceDot.right
+                        anchors.leftMargin: Kirigami.Units.smallSpacing
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
                         text: "Memória " + machine.ramPercent + "%"
                         color: machine.level === "ok" ? Kirigami.Theme.textColor : resourceChip.tone
                         elide: Text.ElideRight
