@@ -543,6 +543,54 @@ class CommandLineTest(unittest.TestCase):
         self.assertTrue(manager.is_query_related("resuma"))
         self.assertIn("reunião às 15h", manager.get_surgical_context("resuma"))
 
+    def test_default_mode_is_text(self):
+        from config import config
+
+        self.assertFalse(config.SPEAK_ENABLED)
+        self.assertFalse(config.LISTEN_ENABLED)
+
+    def test_attach_context_file(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("kepler_main", Path(__file__).resolve().parent.parent / "main.py")
+        kepler_main = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(kepler_main)
+
+        from memory.active_context import active_context
+
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as tmp:
+            tmp.write("conteúdo importante")
+            path = tmp.name
+        try:
+            with patch("ui.render.notice") as notice_mock:
+                kepler_main.attach_context_file(path)
+            doc = active_context.get_active_document()
+            self.assertIsNotNone(doc)
+            self.assertIn("conteúdo importante", doc["full_text"])
+            notice_mock.assert_called_once()
+        finally:
+            active_context.clear()
+            active_context.attached = False
+            os.unlink(path)
+
+        with patch("ui.render.notice") as notice_mock:
+            kepler_main.attach_context_file("/caminho/inexistente/arquivo.txt")
+        self.assertIn("Não consegui ler", notice_mock.call_args[0][0])
+
+    def test_conversation_loop_runs_initial_question(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("kepler_main", Path(__file__).resolve().parent.parent / "main.py")
+        kepler_main = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(kepler_main)
+
+        with patch("actions.interaction.Interaction.read", side_effect=["sair"]), \
+             patch("actions.interaction.Interaction.ask") as ask_mock, \
+             patch("actions.interaction.Interaction.talk"), \
+             patch("ui.commands.handle_command", return_value=False):
+            kepler_main.conversation_loop("resuma o arquivo")
+        ask_mock.assert_called_once_with("resuma o arquivo")
+
 
 class WhenTest(unittest.TestCase):
     NOW = datetime(2026, 12, 4, 10, 0)  # sexta-feira

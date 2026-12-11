@@ -128,8 +128,8 @@ AUDIO_PLAYER: str = (
 )
 
 # Flags de Controle de Modalidade e Rede
-SPEAK_ENABLED: bool = True     # Se True, fala as respostas e mostra a onda da voz
-LISTEN_ENABLED: bool = True    # Se True, microfone escuta ativamente; se False, digitação no teclado
+SPEAK_ENABLED: bool = False    # Padrão TEXTO: não fala à toa. Se True, fala as respostas e mostra a onda da voz
+LISTEN_ENABLED: bool = False   # Padrão TEXTO: digitação no teclado. Se True, microfone escuta ativamente
 # Ferramentas que dependem da internet e ficam desligadas no modo offline
 ONLINE_SKILLS = frozenset({"browser", "news", "weather", "gemini", "maps", "nextcloud", "image"})
 OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e clima
