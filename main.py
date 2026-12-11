@@ -58,8 +58,8 @@ Use aspas se a pergunta tiver ?, *, ' ou outros símbolos que o seu shell interp
     parser.add_argument("pergunta", nargs="*", help="pergunta, pedido ou /comando: responde em texto e encerra")
     parser.add_argument("-m", "--model", help="modelo do Ollama (ex: qwen2.5:3b-instruct)")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("-t", "--text", dest="mode", action="store_const", const="texto", help="digitar e ler, sem áudio")
-    mode.add_argument("-v", "--voice", dest="mode", action="store_const", const="voz", help="falar e ouvir (padrão)")
+    mode.add_argument("-t", "--text", dest="mode", action="store_const", const="texto", help="digitar e ler, sem áudio (padrão)")
+    mode.add_argument("-v", "--voice", dest="mode", action="store_const", const="voz", help="falar e ouvir")
     mode.add_argument("-y", "--hybrid", dest="mode", action="store_const", const="hibrido", help="digitar e ouvir a resposta")
     parser.add_argument(
         "--offline-mode", nargs="?", const="", default=None, metavar="MODALIDADE",
@@ -75,6 +75,7 @@ Use aspas se a pergunta tiver ?, *, ' ou outros símbolos que o seu shell interp
     )
     parser.add_argument("--bridge", action="store_true", help=argparse.SUPPRESS)  # Usado pela janela: ver src/ui/bridge.py
     parser.add_argument("-w", "--wake", "--wakeword", dest="wakeword", action="store_true", help="espera você chamar pelo nome")
+    parser.add_argument("--anexar", metavar="ARQUIVO", help="abre a conversa (texto) já com o conteúdo do arquivo anexado como contexto")
     return parser.parse_args()
 
 
@@ -101,6 +102,8 @@ def configure(args: argparse.Namespace) -> None:
         mode = MODES.get(args.offline_mode.strip().lower()) or mode or ("texto" if args.pergunta else choose_mode())
     if args.pergunta:
         mode = mode if mode == "hibrido" else "texto"
+    elif args.anexar and not mode:
+        mode = "texto"
     if mode:
         config.set_mode(mode)
     if args.wakeword and not args.pergunta:
@@ -142,24 +145,37 @@ def _run_command(text: str) -> bool:
         return True
 
 
-def conversation_loop() -> None:
-    """Lê mensagens e responde até o usuário encerrar."""
+def _handle_turn(text: str) -> bool:
+    """Processa uma entrada do usuário; retorna True se ela pedir para encerrar."""
     from actions.interaction import Interaction
     from ui import events, prompt
     from ui.commands import is_exit
+
+    with prompt.working():
+        if is_exit(text):
+            if not events.active():
+                Interaction.talk("Até logo!")
+            return True
+        if not _run_command(text):
+            Interaction.ask(text)
+    return False
+
+
+def conversation_loop(initial_question: str = "") -> None:
+    """Lê mensagens e responde até o usuário encerrar."""
+    from actions.interaction import Interaction
+    from ui import prompt
+
+    if initial_question and _handle_turn(initial_question):
+        return
 
     while True:
         try:
             text = Interaction.read()
             if not text:
                 continue
-            with prompt.working():
-                if is_exit(text):
-                    if not events.active():
-                        Interaction.talk("Até logo!")
-                    return
-                if not _run_command(text):
-                    Interaction.ask(text)
+            if _handle_turn(text):
+                return
         except KeyboardInterrupt:
             # Com a barra, Ctrl+C só chega aqui para cancelar o pedido atual; sair é com a linha vazia
             if not prompt.is_active():
@@ -178,6 +194,24 @@ def piped_input() -> str:
     if len(data) > MAX_PIPED_BYTES:
         print(f"A entrada é longa: usei só os primeiros {MAX_PIPED_BYTES // 1000} kB.", file=sys.stderr)
     return data[:MAX_PIPED_BYTES].decode("utf-8", errors="replace").strip()
+
+
+def attach_context_file(path: str) -> None:
+    """Anexa um arquivo como contexto desta sessão interativa (usado por --anexar)."""
+    from memory.active_context import active_context
+    from ui.render import notice
+
+    try:
+        with open(path, encoding="utf-8", errors="replace") as file:
+            text = file.read()
+    except OSError as exc:
+        notice(f"Não consegui ler o contexto de {path}: {exc}", "warn", "·")
+        return
+    if not text.strip():
+        notice(f"O arquivo {path} está vazio.", "warn", "·")
+        return
+    active_context.attach(os.path.basename(path), text)
+    notice("Contexto anexado a esta conversa. Pode perguntar sobre ele.", "ok", "·")
 
 
 def answer_once(question: str) -> int:
@@ -282,7 +316,7 @@ def main() -> None:
     from ui.render import banner
 
     try:
-        if args.pergunta:
+        if args.pergunta and not args.anexar:
             sys.exit(answer_once(" ".join(args.pergunta)))
         from skills.mcp import skill as mcp
 
@@ -292,7 +326,9 @@ def main() -> None:
         prompt.start()
         try:
             banner()
-            conversation_loop()
+            if args.anexar:
+                attach_context_file(args.anexar)
+            conversation_loop(" ".join(args.pergunta) if args.pergunta else "")
         finally:
             prompt.stop()
             mcp.stop_all()
