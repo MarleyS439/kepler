@@ -57,7 +57,8 @@ FormCard.FormCardPage {
             text: "Você e o assistente"
             icon.name: "user-identity"
             description: page.summary([page.details.profile?.name ? `Você: ${page.details.profile.name}` : "Seu nome e e-mail",
-                                       `assistente: ${page.current.name ?? "Kepler"}`])
+                                       `assistente: ${page.current.name ?? "Kepler"}`,
+                                       (page.details.instructions ?? "").length ? "instruções personalizadas" : ""])
             onClicked: page.open("Assistant")
         }
     }

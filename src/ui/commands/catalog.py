@@ -15,12 +15,12 @@ from . import _runtime as rt
 from .base import Command
 from .conversation import (
     _compact, _conversations, _copy, _delete, _document, _examples, _export, _memory, _me,
-    _preferences, _redo, _reset,
+    _preferences, _prompt, _redo, _reset,
 )
 from .modes import (
     _model, _model_names, _offline, _performance, _place, _preview, _set_mode, _thinking, _transcription, _wake,
 )
-from .providers import _brain, _eyes, _gemini, _images, _key, _ktasks, _mcp, _nextcloud
+from .providers import _brain, _eyes, _images, _key, _ktasks, _mcp, _nextcloud
 from .rated import _rate, _ratings
 from .skills import _skill_arguments, _skills
 from .system import _about, _help, _name, _status, _theme
@@ -33,8 +33,6 @@ COMMANDS: Tuple[Command, ...] = (
             lambda: (("on", "ativar"), ("off", "desativar"))),
     Command(("/offline",), "bloquear ferramentas que usam internet", _offline(True), "Modo", phrases=("modo offline", "ativar modo offline")),
     Command(("/online",), "liberar pesquisa, mapas, clima, Nextcloud e Gemini", _offline(False), "Modo", phrases=("modo online", "desativar modo offline")),
-    Command(("/gemini",), "o que fazer quando eu não souber responder", _gemini, "Modo", "auto|perguntar|off",
-            lambda: list(config.GEMINI_MODES.items())),
     Command(("/local",), "onde você está, para buscas por perto e rotas", _place, "Modo", "endereço|auto|apagar",
             lambda: (("auto", "detectar pelas redes Wi-Fi"), ("apagar", "esquecer o local e a permissão")),
             pattern=r"meu (?:endere[cç]o|local) (?:[eé]|agora [eé]) (.+)"),
@@ -90,6 +88,10 @@ COMMANDS: Tuple[Command, ...] = (
             lambda: (("apagar ", "esquecer uma preferência"), ("limpar", "esquecer todas")),
             phrases=("minhas preferencias", "o que voce sabe sobre mim"),
             pattern=r"(?:lembr[ea](?:-se)?|guard[ea]|memoriz[ea]|saiba) (?:que |de que )((?:eu |meu |minha |meus |minhas ).{3,160})"),
+    Command(("/prompt", "/instrucoes", "/instruções"), "instruções personalizadas acrescentadas ao system prompt", _prompt, "Conversa",
+            "[texto|ver|limpar]",
+            lambda: (("ver", "mostrar as instruções atuais"), ("limpar", "voltar ao prompt padrão")),
+            phrases=("ver minhas instrucoes personalizadas", "minhas instrucoes personalizadas", "meu system prompt")),
     Command(("/memoria", "/memória"), "o que aprendi nas conversas e nos documentos lidos", _memory, "Conversa",
             "[apagar N|isso|limpar]",
             lambda: (("apagar ", "esquecer uma anotação"), ("isso", "esquecer a última conversa"), ("limpar", "esquecer tudo")),

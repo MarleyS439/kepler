@@ -39,7 +39,7 @@ CATALOG: Dict[str, Info] = {
     "news": Info("Notícias", "news-subscribe", "Informação", "", (
         ("headlines more", "Buscar manchetes"), ("read", "Ler o começo de uma matéria"), ("open", "Abrir notícias e sites no navegador"))),
     "weather": Info("Clima", "weather-few-clouds", "Informação", ""),
-    "gemini": Info("Google Gemini", "cloudstatus", "Informação", "Enviar uma pergunta que você não mandou enviar, conforme o modo do Gemini", (
+    "gemini": Info("Google Gemini", "cloudstatus", "Informação", "Enviar uma pergunta ao Gemini quando você pedir", (
         ("ask", "Enviar perguntas"), ("open", "Abrir o Gemini no navegador"))),
     "document": Info("Documentos", "x-office-document", "Arquivos e estudo", "Ler arquivos ocultos ou privados", (
         ("read_document", "Ler PDF, Word, planilhas e texto"), ("edit_excel", "Alterar planilhas"))),

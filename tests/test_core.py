@@ -1547,36 +1547,17 @@ class SecurityTest(unittest.TestCase):
 
 
 class GeminiTest(AgentTest):
-    def with_mode(self, mode, query, answer, confirm=True):
-        with patch.object(config, "GEMINI_MODE", mode), patch("core.agent.confirm_user_action", return_value=confirm) as self.confirm, \
-             patch("skills.gemini.skill.GeminiSkill.has_key", return_value=True):
-            return self.ask(query, answer, results=["✨ Gemini:\n29,76 °C"])
-
-    def test_auto_escalates_only_the_question(self):
-        reply = self.with_mode("auto", "explique o ponto de fusão do gálio", "Não sei responder isso.")
-        self.execute.assert_called_once_with("gemini", action="ask", prompt="explique o ponto de fusão do gálio")
-        self.confirm.assert_not_called()
-        self.assertTrue(reply.text.endswith("29,76 °C"))
-        self.assertIn("29,76", HISTORY[-1]["content"])
-
-    def test_nothing_is_sent_without_consent(self):
-        for mode, answer, confirm in (
-            ("off", "Não sei responder isso.", True), ("perguntar", "Não sei responder isso.", False), ("auto", "É 29,76 °C.", True),
-        ):
-            with self.subTest(mode):
-                memory.reset_history()
-                self.with_mode(mode, "explique o ponto de fusão do gálio", answer, confirm)
-                self.execute.assert_not_called()
-
-    def test_offline_never_escalates(self):
-        with patch.object(config, "OFFLINE_MODE", True):
-            self.with_mode("auto", "explique o ponto de fusão do gálio", "Não sei responder isso.")
+    def test_unsure_answer_is_not_sent_to_gemini(self):
+        reply = self.ask("explique o ponto de fusão do gálio", "Não sei responder isso.")
         self.execute.assert_not_called()
+        self.assertEqual(reply.text, "Não sei responder isso.")
+        self.assertNotIn("gemini", reply.tools)
 
     def test_explicit_request_skips_the_local_model(self):
-        self.with_mode("off", "pergunte ao Gemini quem descobriu o gálio", "")
+        reply = self.ask("pergunte ao Gemini quem descobriu o gálio", "", results=["✨ Gemini:\nresposta"])
         self.execute.assert_called_once_with("gemini", action="ask", prompt="quem descobriu o gálio")
         self.assertEqual(self.model.requests, [])
+        self.assertEqual(reply.text, "✨ Gemini:\nresposta")
 
 
 class MapsTest(unittest.TestCase):

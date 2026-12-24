@@ -26,7 +26,7 @@ from prompt_toolkit.document import Document
 
 from config import config
 from core import feedback, llm, settings, version, wallet
-from memory import conversations, preferences
+from memory import conversations, instructions, preferences
 from memory.active_context import active_context
 from memory.memory import get_history_token_estimate
 from skills import policy
@@ -300,8 +300,6 @@ class Bridge:
             thinking_supported=llm.supports_thinking(),
             link_preview=config.LINK_PREVIEW,
             cpu_profiles=[{"name": name, "text": f"{cores} núcleos, {text}"} for name, (cores, text) in config.CPU_PROFILES.items()],
-            gemini=config.GEMINI_MODE,
-            gemini_modes=[{"name": name, "text": text} for name, text in config.GEMINI_MODES.items()],
             place=place.name if place else "",
             nextcloud=account.server if account else "",
             nextcloud_hint="" if account else nextcloud.desktop_server(),
@@ -320,6 +318,8 @@ class Bridge:
             conversations_enabled=conversations.enabled(),
             memory=self._memory(),
             preferences=preferences.load(),
+            instructions=instructions.load(),
+            instructions_max=instructions.MAX_CHARS,
             version=version.info(),
         )
 

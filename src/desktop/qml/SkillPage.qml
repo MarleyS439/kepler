@@ -156,27 +156,4 @@ FormCard.FormCardPage {
             onClicked: backend.command("/local apagar")
         }
     }
-
-    // ---- Gemini
-
-    FormCard.FormHeader {
-        visible: page.name === "gemini"
-        title: "Quando o assistente não souber responder"
-    }
-    FormCard.FormCard {
-        visible: page.name === "gemini"
-
-        Repeater {
-            model: page.name === "gemini" ? backend.details.gemini_modes ?? [] : []
-
-            FormCard.FormRadioDelegate {
-                required property var modelData
-
-                text: ({ off: "Só avisar", perguntar: "Perguntar antes de enviar", auto: "Enviar ao Gemini" })[modelData.name] ?? modelData.name
-                description: modelData.text
-                checked: backend.details.gemini === modelData.name
-                onClicked: backend.command(`/gemini ${modelData.name}`)
-            }
-        }
-    }
 }

@@ -33,6 +33,34 @@ FormCard.FormCardPage {
     }
 
     FormCard.FormHeader {
+        title: "System prompt"
+    }
+    FormCard.FormCard {
+        FormCard.FormTextAreaDelegate {
+            id: customPrompt
+
+            label: "Instruções personalizadas"
+            description: "Acrescentadas ao prompt padrão em todas as conversas. Ajustam estilo, profundidade e formato; as regras de ferramentas e segurança continuam valendo."
+            placeholderText: "Ex.: Responda com mais detalhes, explique o porquê e dê exemplos práticos."
+            text: page.details.instructions ?? ""
+            maximumLength: page.details.instructions_max ?? 4000
+        }
+        FormCard.FormButtonDelegate {
+            text: "Salvar instruções"
+            icon.name: "document-save"
+            enabled: customPrompt.text.trim().length > 0 && customPrompt.text.trim() !== (page.details.instructions ?? "").trim()
+            onClicked: backend.command(`/prompt ${customPrompt.text.trim()}`)
+        }
+        FormCard.FormButtonDelegate {
+            visible: (page.details.instructions ?? "").length > 0
+            text: "Limpar instruções"
+            description: "Volta ao prompt padrão do Kepler"
+            icon.name: "edit-clear"
+            onClicked: backend.command("/prompt limpar")
+        }
+    }
+
+    FormCard.FormHeader {
         title: "Você"
     }
     FormCard.FormCard {

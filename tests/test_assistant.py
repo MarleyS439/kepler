@@ -108,11 +108,14 @@ class TestOptimizations(unittest.TestCase):
         self.assertIn("terminal", res)
 
     def test_system_prompt_is_slim_and_stable(self):
+        from unittest.mock import patch
+
         from config import config
-        prompt = config.build_system_prompt(is_offline=False)
-        self.assertLess(len(prompt), 1800)
-        self.assertEqual(prompt, config.build_system_prompt(is_offline=False))
-        self.assertIn("OFFLINE", config.build_system_prompt(is_offline=True))
+        with patch("memory.instructions.load", return_value=""):
+            prompt = config.build_system_prompt(is_offline=False)
+            self.assertLess(len(prompt), 1800)
+            self.assertEqual(prompt, config.build_system_prompt(is_offline=False))
+            self.assertIn("OFFLINE", config.build_system_prompt(is_offline=True))
 
     def test_split_complete_sentences(self):
         from audio.tts import split_complete_sentences
@@ -278,6 +281,9 @@ class TestMarkdownReplies(unittest.TestCase):
         patcher = patch.object(config, "RICH_REPLIES", False)
         patcher.start()
         self.addCleanup(patcher.stop)
+        prompt_patcher = patch("memory.instructions.load", return_value="")
+        prompt_patcher.start()
+        self.addCleanup(prompt_patcher.stop)
 
     def test_prompt_asks_for_markdown_only_in_the_window(self):
         plain = self.config.build_system_prompt(is_offline=False)

@@ -9,7 +9,7 @@ from rich.text import Text
 
 from actions.intent_router import normalize_input
 from core import feedback
-from memory import conversations, preferences
+from memory import conversations, instructions, preferences
 from memory.fast_cache import fast_cache
 from memory.memory import (
     HISTORY, compact_history, get_history_token_estimate, reset_history,
@@ -150,6 +150,42 @@ def _preferences(arg: str) -> None:
     from memory.memory import refresh_system_prompt
 
     refresh_system_prompt()
+
+
+def _prompt(arg: str) -> None:
+    """Instruções personalizadas acrescentadas ao system prompt (memory/instructions.py)."""
+    from memory.memory import refresh_system_prompt
+
+    text = arg.strip()
+    parts = text.split(None, 1)
+    word = parts[0] if parts else ""
+    rest = parts[1] if len(parts) > 1 else ""
+    folded = normalize_input(word)
+    if not text or (folded in ("ver", "mostrar", "lista", "listar") and not rest.strip()):
+        current = instructions.load()
+        if not current:
+            rt.notice(
+                "Nenhuma instrução personalizada. Use /prompt <texto>, por exemplo: "
+                "/prompt Responda com mais detalhes e explique o porquê.",
+                "dim2", "·",
+            )
+            return
+        rt.console.print(Text("Instruções personalizadas (system prompt):", "heading"))
+        rt.console.print(Text(current))
+        rt.console.print(Text("  /prompt <texto> substitui; /prompt limpar apaga.", "dim2"))
+        return
+    if folded in ("limpar", "apagar", "esquecer", "resetar", "reset") and not rest.strip():
+        instructions.clear()
+        refresh_system_prompt()
+        rt.notice("Instruções personalizadas removidas. Voltei ao prompt padrão.")
+        return
+    try:
+        saved = instructions.save(text)
+    except ValueError as exc:
+        rt.notice(str(exc), "error", "✗")
+        return
+    refresh_system_prompt()
+    rt.notice(f"Instruções personalizadas salvas ({len(saved)} caracteres).")
 
 
 def _me(arg: str) -> None:
