@@ -263,23 +263,6 @@ def wake_word() -> Tuple[str, Path]:
     return (ASSISTANT_NAME, model) if model.exists() else (DEFAULT_NAME, WAKEWORD_MODELS / f"{DEFAULT_NAME.lower()}.onnx")
 
 
-GEMINI_MODES: Dict[str, str] = {
-    "off": "Quando eu não souber, só aviso. Nada é enviado ao Gemini sem você pedir.",
-    "perguntar": "Quando eu não souber, pergunto antes de enviar a questão ao Gemini.",
-    "auto": "Quando eu não souber, envio a sua pergunta ao Gemini (Google) sem perguntar.",
-}
-# O que fazer quando o modelo local não sabe responder
-GEMINI_MODE: str = settings.load().get("gemini") if settings.load().get("gemini") in GEMINI_MODES else "off"
-
-
-def set_gemini_mode(mode: str) -> str:
-    """Define e salva se perguntas sem resposta são encaminhadas ao Gemini ('off', 'perguntar' ou 'auto')."""
-    global GEMINI_MODE
-    GEMINI_MODE = mode
-    settings.save(gemini=mode)
-    return GEMINI_MODES[mode]
-
-
 # Quem responde: "local" (Ollama) ou um serviço na nuvem com a chave da pessoa ("gemini", "claude", "openai")
 BRAIN: str = str(settings.load().get("brain") or "local")
 # Modelo escolhido em cada serviço na nuvem
@@ -475,11 +458,7 @@ def build_system_prompt(is_offline: bool = False) -> str:
         "- Comece pela resposta, sem frases de abertura e sem repetir a pergunta.\n"
         "- Seja breve: 1 a 4 frases para perguntas simples. Só se alongue quando pedirem detalhes.\n"
         "- Use a conversa anterior para entender pedidos curtos como 'e o outro?' ou 'continua'.\n"
-        + (
-            "- Se não tiver certeza de um fato, data, número ou nome, responda somente: Não sei responder isso. Nunca invente.\n"
-            if GEMINI_MODE != "off" and not is_offline else
-            "- Se não souber ou o dado puder estar desatualizado, diga isso. Nunca invente fatos, números ou links.\n"
-        ) +
+        "- Se não souber ou o dado puder estar desatualizado, diga isso. Nunca invente fatos, números ou links.\n"
         "- Quem usa as habilidades é você. Ao usar uma, diga em primeira pessoa o que está fazendo e depois o resultado. "
         "Nunca mande o usuário usar uma ferramenta ou função, nem pergunte se deve usar: se o pedido precisa dela, use.\n"
         "- Quando houver ferramentas e o pedido depender delas, chame a ferramenta em vez de explicar como fazer.\n"
@@ -498,13 +477,21 @@ def build_system_prompt(is_offline: bool = False) -> str:
     saved = settings.load().get("preferences")
     preferences = [" ".join(str(p).split())[:140] for p in saved if isinstance(p, str) and p.strip()][:12] if isinstance(saved, list) else []
     # Nome e e-mail do usuário, lidos do sistema ou escritos no Kepler (memory/profile.py)
-    from memory import profile
+    from memory import instructions, profile
 
     who = profile.prompt_line()
     if who:
         prompt += f"\n- {who}"
     if preferences:
         prompt += "\n\nPREFERÊNCIAS QUE O USUÁRIO PEDIU PARA VOCÊ LEMBRAR (siga quando se aplicarem):\n" + "\n".join(f"- {p}" for p in preferences)
+    # Ajustes da própria pessoa (memory/instructions.py): valem no estilo e na profundidade, não sobre as regras fixas
+    custom = instructions.load()
+    if custom:
+        prompt += (
+            "\n\nAJUSTES DO USUÁRIO PARA O JEITO DE RESPONDER (escritos por ele; siga-os, inclusive quando pedirem "
+            "mais detalhes ou outro formato, sem deixar de cumprir as regras de ferramentas, segurança e privacidade):\n"
+            + custom
+        )
     if RICH_REPLIES:
         prompt += (
             "\n- A resposta aparece numa janela que mostra Markdown. Formate quando ajudar a leitura: listas para passos "

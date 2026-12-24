@@ -16,7 +16,7 @@ from config import config
 from core import llm
 from core.agent_rules import (
     CHART_HINT, CHART_RETRY, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
-    chart_request, has_plot_code, is_unsure, planned_search, pretends_tool_use, wants_detail,
+    chart_request, has_plot_code, is_unsure as is_unsure, planned_search, pretends_tool_use, wants_detail,
 )
 from core.agent_types import AgentOutput, Reply
 from core.tool_calls import (
@@ -27,8 +27,7 @@ from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, fit_history, refresh_system_prompt
 from memory.recall import FACT, fold, recall, terms
 from skills.document import finder
-from skills.guardrails import confirm_user_action, note_user_text
-from skills import policy
+from skills.guardrails import note_user_text
 from skills.registry import registry
 
 MAX_TURNS = 5
@@ -98,7 +97,6 @@ class Agent:
                     return reply
                 fit_history()
                 self._converse(query, out, reply, started, document or (request.files[0] if request else None))
-                self._escalate(query, out, reply)
                 fast_cache.store_if_safe(query, reply.text, reply.tools)
         except llm.LLMError as exc:
             reply.error = True
@@ -307,30 +305,6 @@ class Agent:
                 reply.text = "Não consegui concluir esse pedido. Pode reformular?"
             out.text(reply.text)
         HISTORY.append({"role": "assistant", "content": reply.text})
-
-    def _escalate(self, query: str, out: AgentOutput, reply: Reply) -> None:
-        """
-        Encaminha ao Gemini uma pergunta que o modelo local não soube responder, se o usuário ativou isso.
-        Só a pergunta é enviada: nem a conversa, nem documentos, nem resultados de ferramentas. Pedidos
-        sobre o computador ou sobre um documento ficam de fora, porque o Gemini não teria como responder.
-        """
-        if (
-            config.GEMINI_MODE == "off" or config.OFFLINE_MODE or policy.level("gemini", "ask") == policy.OFF or not is_unsure(reply.text)
-            or not set(reply.tools) <= {"browser"} or active_context.is_query_related(query)
-        ):
-            return
-        from skills.gemini.skill import GeminiSkill
-
-        if not GeminiSkill().has_key():
-            return
-        # Conclui a linha do texto já transmitido antes de uma pergunta ou de outra ferramenta
-        out.thinking("Consultando o Gemini")
-        if config.GEMINI_MODE == "perguntar" and not confirm_user_action("enviar ao Gemini", query):
-            return
-        answer = self._ask_gemini(query, out, reply)
-        reply.text += "\n\n" + answer
-        out.text("\n\n" + answer)
-        HISTORY[-1]["content"] = answer
 
     @staticmethod
     def _ask_gemini(prompt: str, out: AgentOutput, reply: Reply) -> str:

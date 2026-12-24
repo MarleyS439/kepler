@@ -293,19 +293,3 @@ def _connect_nextcloud(address: str) -> "nextcloud.Account":
         activity.stop()
     nextcloud.save_account(account)
     return account
-
-
-def _gemini(arg: str) -> None:
-    mode = {"on": "auto", "ligar": "auto", "desligar": "off", "ask": "perguntar"}.get(normalize_input(arg), normalize_input(arg))
-    if mode in rt.config.GEMINI_MODES:
-        rt.notice(rt.config.set_gemini_mode(mode))
-        from skills.gemini.skill import GeminiSkill
-
-        if mode != "off" and not GeminiSkill().has_key():
-            rt.notice("Sem uma chave do Gemini, nada é encaminhado. Guarde uma com /chave gemini <chave>.", "warn", "·")
-    elif arg:
-        rt.notice("Use /gemini auto, perguntar ou off. Para uma pergunta: \"pergunte ao Gemini ...\".", "warn", "·")
-    else:
-        for name, text in rt.config.GEMINI_MODES.items():
-            active = name == rt.config.GEMINI_MODE
-            rt.console.print(Text(f"  {'●' if active else '○'} {name:<10}", "accent" if active else "") + Text(text, "dim2"))

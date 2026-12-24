@@ -145,7 +145,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `maps` 🌐 | Onde você está, lugares por perto, endereços e rotas; abre no Google Maps | *"Como chegar no MASP?"* |
 | `news` 🌐 | Últimas notícias, por assunto, tema ou site; conta mais sobre uma delas e abre sites de notícia | *"Quais são as últimas notícias?"*, *"Fala mais sobre a segunda"*, *"Abre o G1"* |
 | `weather` 🌐 | Clima atual e previsão dos próximos dias. Sem cidade, usa o local salvo com `/local` | *"Como está o tempo em Curitiba?"* |
-| `gemini` 🌐 | Consulta o Google Gemini quando você pede ou autoriza. Usa o mesmo modelo escolhido para o cérebro na nuvem (que se atualiza quando o Google tira um do ar) e mostra a causa real de uma falha | *"Pergunte ao Gemini como funciona X"* |
+| `gemini` 🌐 | Consulta o Google Gemini quando você pede. Usa o mesmo modelo escolhido para o cérebro na nuvem (que se atualiza quando o Google tira um do ar) e mostra a causa real de uma falha | *"Pergunte ao Gemini como funciona X"* |
 | **Arquivos e estudo** | | |
 | `document` | Lê PDF, Word, planilha e texto pelo nome aproximado, sem precisar do formato. Edita planilhas e responde perguntas sobre o documento aberto | *"Analise o termo de aceite que está em Downloads"* |
 | `knowledge` | Estuda uma pasta de materiais (até 300 arquivos e PDFs de até 400 páginas) e responde com base neles. Os trechos certos também acompanham as perguntas sozinhos, pela [memória](#memória) | *"Estude o diretório ~/estudos"* |
@@ -157,6 +157,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `nextcloud` 🌐 | Cria, lista e conclui tarefas, e cria e lista eventos na sua agenda. Conecte com `/nextcloud` | *"Marque dentista sexta às 15h"* |
 | `memory` | Notas e lembretes | *"Quais são minhas notas?"* |
 | Preferências | Lembra o que você pedir em todas as conversas, como o estilo de resposta ou os programas que usa. Veja com `/preferencias` | *"Lembre que eu prefiro respostas em tópicos"* |
+| Instruções personalizadas | Ajusta estilo, profundidade e formato em todas as conversas com `/prompt` ou Configurações → Você e o assistente | *"Seja mais detalhado e explique o porquê"* |
 | `song` 🌐 | Reconhece a música que está tocando no computador ou no ambiente (TV, rádio, celular), de graça e sem chave. Com um player tocando, responde pelo player, sem internet | *"Que música é essa?"*, *"Quem canta essa?"* |
 | `image` 🌐 | Gera imagens a partir de uma descrição, de graça: pela Cloudflare (FLUX.1) com uma conta gratuita, ou pelo Pollinations sem conta. A imagem aparece na conversa e fica em `~/Imagens/Kepler` | *"Gere uma imagem de um farol na tempestade"*, *"Faz outra"*, *"Agora em estilo aquarela"* |
 | `plot` | Desenha gráficos interativos na conversa: funções de x, com derivada e integral, barras com valores e cenas 3D (formas, superfícies e curvas). No terminal, em braille | *"Plote x² - 2x de 0 a 10 com a derivada"* |
@@ -184,6 +185,15 @@ O Kepler aprende com o uso, sem gastar processamento: nenhum modelo extra, nenhu
 - **Você controla:** `/memoria` (ou *"o que você lembra sobre mim?"*) mostra o que ele anotou; `/memoria apagar N` esquece uma anotação, *"esquece isso"* esquece a última conversa e `/memoria limpar` esquece tudo, menos as pastas estudadas. Apagar uma conversa apaga o que veio dela, e `/conversas off` desliga o aprendizado também.
 
 A busca é por palavras, com plurais e flexões: *"backup"* não acha *"cópia de segurança"*. Ela precisa de duas palavras em comum com a pergunta (uma, se for rara, para as anotações), e conversas com mais de 90 dias pesam metade.
+
+### Personalizar o jeito de responder
+
+O prompt padrão fica em `src/config/config.py`, na função `build_system_prompt`: ele define as regras de ferramentas, segurança, data, modo offline e o formato Markdown da janela. Para mudar estilo, profundidade ou formato sem mexer nelas, use `/prompt <texto>` (ou **Configurações → Você e o assistente → System prompt**), por exemplo:
+
+- `/prompt Responda com mais detalhes, explique o porquê e dê exemplos quando o assunto exigir.`
+- `/prompt Use listas curtas e tópicos em vez de parágrafos longos.`
+
+As instruções ficam em `~/.voice_assistant/settings.json` (até 4.000 caracteres), entram em todas as conversas, valem a partir da próxima pergunta e são passadas ao modelo como parte do system prompt. `/prompt ver` mostra as atuais; `/prompt limpar` volta ao padrão. Elas valem para estilo e formato, mas não substituem as regras de ferramentas, autorização e privacidade.
 
 ### KTasks
 
@@ -278,13 +288,12 @@ Sem endereço salvo, ele pede permissão uma vez e estima a posição pelas rede
 
 Os dados são do OpenStreetMap, um mapa colaborativo: pode faltar comércio em cidades menores, e não há avaliações nem trânsito.
 
-### Quando ele não sabe responder
+### Consultas ao Gemini
 
-Com `/gemini perguntar` ou `/gemini auto`, uma resposta do tipo "não sei" é encaminhada ao Google Gemini. O padrão é `off`.
+O Kepler responde que não sabe quando não tem certeza e não encaminha perguntas ao Gemini por conta própria. Para consultar o Google Gemini, peça explicitamente, por exemplo: "pergunte ao Gemini como funciona X". Também dá para escolher o Gemini como cérebro na nuvem em **Configurações → Quem responde** ou com `/cerebro gemini`.
 
-- **Precisa de chave:** guarde uma chave gratuita do Google AI Studio com `/chave gemini <chave>` ou em **Configurações → Quem responde**. Ela fica no KWallet (o antigo `~/.voice_assistant/gemini.key` ainda funciona). Sem chave, nada é encaminhado: automatizar a página do Gemini contraria os termos de uso do Google.
+- **Precisa de chave:** guarde uma chave gratuita do Google AI Studio com `/chave gemini <chave>` ou em **Configurações → Quem responde**. Ela fica no KWallet (o antigo `~/.voice_assistant/gemini.key` ainda funciona). Sem chave, nada é enviado: automatizar a página do Gemini contraria os termos de uso do Google.
 - **Na tela:** "abra o Gemini" abre a página no navegador com a pergunta já copiada, para você colar.
-- **Limite:** depende de o modelo admitir que não sabe. Uma resposta errada dada com confiança não é detectada.
 
 ### Cérebro na nuvem (opcional)
 
@@ -332,7 +341,6 @@ As ferramentas entram no mesmo roteador das outras habilidades: dizer o nome do 
 | `/texto` `/hibrido` `/voz` | Muda o modo |
 | `/wake on\|off` | Espera a palavra "Kepler" antes de ouvir |
 | `/online` `/offline` | Libera ou bloqueia as funções de internet, sem perder a conversa |
-| `/gemini auto\|perguntar\|off` | O que fazer quando o modelo local não souber |
 | `/cerebro [local\|gemini\|claude\|gpt] [modelo]` | Quem responde: o modelo local ou um serviço na nuvem com a sua chave |
 | `/chave gemini\|claude\|gpt <chave>\|sair` | Guarda no KWallet (ou apaga) a chave de API de um serviço |
 | `/mcp [recarregar\|editar\|segredo <nome> <valor>]` | Servidores MCP: estado, reconectar, editar o `mcp.json` e guardar tokens no KWallet |
@@ -352,6 +360,7 @@ As ferramentas entram no mesmo roteador das outras habilidades: dizer o nome do 
 | `/eu [nome <nome>\|email <e-mail>\|sistema]` | Seu nome e e-mail, lidos das Configurações do Sistema (Usuários) ou do perfil de e-mail do KDE. Dá para escrever outros, e `sistema` volta aos do sistema. O nome vai para o modelo; o e-mail, só para o modelo local |
 | `/exemplos [assunto]` | O que você pode pedir, por assunto |
 | `/preferencias [texto\|apagar N\|limpar]` | O que ele deve lembrar sobre você em todas as conversas |
+| `/prompt [texto\|ver\|limpar]` | Instruções personalizadas acrescentadas ao system prompt em todas as conversas, como pedir mais detalhes ou outro formato. Também em Configurações → Você e o assistente. O prompt padrão fica em `src/config/config.py` (`build_system_prompt`) |
 | `/memoria [apagar N\|isso\|limpar]` | O que ele aprendeu nas conversas e nos arquivos lidos, e como esquecer. `/esquecer` esquece a última conversa |
 | `/conversas [buscar termo\|abrir N\|apagar N\|on\|off]` | Lista, busca, reabre e apaga as conversas guardadas |
 | `/salvar [arquivo]` | Salva a conversa em Markdown |
@@ -424,7 +433,7 @@ O Kepler Eyes é local: as imagens da câmera ficam só na memória e nunca vão
 
 ```
 ~/.voice_assistant/
-├── settings.json     # Tema, modelo, nome, local, preferências lembradas e outras opções
+├── settings.json     # Tema, modelo, nome, local, preferências e instruções personalizadas
 ├── input_history     # O que você digitou
 ├── notes.txt         # Notas e lembretes
 ├── memoria.db        # Memória: o que você contou, conversas, trechos de arquivos lidos e das pastas estudadas

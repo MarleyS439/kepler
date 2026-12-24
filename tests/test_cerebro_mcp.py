@@ -349,19 +349,6 @@ class GeminiWithoutKeyTest(unittest.TestCase):
         http.post.assert_not_called()
         process.Popen.assert_not_called()
 
-    def test_unsure_answer_is_not_escalated_without_key(self):
-        from core import agent
-        from skills.gemini import skill as gemini
-
-        reply = MagicMock(text="Não sei responder.", tools=[])
-        with patch.object(config, "GEMINI_MODE", "auto"), patch.object(config, "OFFLINE_MODE", False), \
-             patch.object(agent, "is_unsure", return_value=True), \
-             patch.object(agent.active_context, "is_query_related", return_value=False), \
-             patch.object(gemini.GeminiSkill, "_get_api_key", return_value=None), \
-             patch.object(agent.Agent, "_ask_gemini") as ask:
-            agent.Agent._escalate(MagicMock(), "pergunta", MagicMock(), reply)
-        ask.assert_not_called()
-
 
 if __name__ == "__main__":
     unittest.main()

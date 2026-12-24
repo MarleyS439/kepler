@@ -169,7 +169,7 @@ def run_case(case: Case) -> Result:
     # Mede só o modelo local: nada vai para o Gemini
     # Uma memória vazia: o que a pessoa já conversou não pode mudar o resultado
     with tempfile.TemporaryDirectory() as folder, patch.object(registry, "execute", _fake_execute(calls)), \
-            patch.object(config, "GEMINI_MODE", "off"), patch("core.agent.recall", Recall(Path(folder) / "memoria.db")) as empty:
+            patch("core.agent.recall", Recall(Path(folder) / "memoria.db")) as empty:
         try:
             reply = Agent().run(case.pergunta)
         finally:

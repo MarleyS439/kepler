@@ -345,8 +345,6 @@ class InputBar:
             ("class:toolbar.mode", f"  {mode_name()}"),
             ("", f" · {config.model_label()} · {'offline' if config.OFFLINE_MODE else 'online'} · contexto {used}%"),
         ]
-        if config.GEMINI_MODE != "off" and not config.OFFLINE_MODE:
-            left.append(("", f" · gemini {config.GEMINI_MODE}"))
         document = active_context.get_active_document()
         if document:
             left.append(("", f" · doc {str(document.get('name', ''))[:24]}"))

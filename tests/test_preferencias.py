@@ -11,7 +11,7 @@ if str(SRC_DIR) not in sys.path:
 
 from config import config  # noqa: E402
 from core import settings  # noqa: E402
-from memory import preferences  # noqa: E402
+from memory import instructions, preferences  # noqa: E402
 
 
 class FakeSettings:
@@ -66,6 +66,56 @@ class PreferencesTest(unittest.TestCase):
             self.assertEqual(preferences.load(), ["Prefiro respostas em tópicos"])
             # Lembrete continua sendo lembrete
             self.assertFalse(commands.handle_command("me lembre de comprar pão"))
+
+
+class InstructionsTest(unittest.TestCase):
+    """Instruções personalizadas: limpeza, limite, prompt e comandos."""
+
+    def setUp(self):
+        self.store = FakeSettings()
+        for target in (patch.object(settings, "load", self.store.load), patch.object(settings, "save", self.store.save)):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def test_saves_cleans_and_limits(self):
+        saved = instructions.save("  Responda com mais detalhes.  \n\n\n\nExplique o porquê.\r\n")
+        self.assertEqual(saved, "Responda com mais detalhes.\n\nExplique o porquê.")
+        self.assertEqual(instructions.load(), saved)
+        with self.assertRaises(ValueError):
+            instructions.save("x" * (instructions.MAX_CHARS + 1))
+        self.assertEqual(instructions.load(), saved, "o erro não pode alterar o que já estava salvo")
+        instructions.clear()
+        self.assertEqual(instructions.load(), "")
+
+    def test_prompt_carries_instructions_and_command_refreshes_history(self):
+        from memory import memory
+        from ui import commands
+
+        previous = memory.HISTORY[0]["content"]
+        self.addCleanup(memory.HISTORY[0].__setitem__, "content", previous)
+        plain = config.build_system_prompt()
+        self.assertNotIn("AJUSTES DO USUÁRIO", plain)
+        with patch.object(commands, "notice") as notice, patch.object(commands, "console"):
+            self.assertTrue(commands.handle_command("/prompt Responda com mais detalhes\nE dê exemplos."))
+            self.assertEqual(instructions.load(), "Responda com mais detalhes\nE dê exemplos.")
+            self.assertIn("Responda com mais detalhes", config.build_system_prompt())
+            self.assertTrue(config.build_system_prompt().startswith(plain))
+            self.assertIn("Responda com mais detalhes\nE dê exemplos.", memory.HISTORY[0]["content"])
+            self.assertTrue(commands.handle_command("/prompt ver"))
+            printed = " ".join(str(call.args[0]) for call in commands.console.print.call_args_list)
+            self.assertIn("Responda com mais detalhes", printed)
+            self.assertTrue(commands.handle_command("/prompt limpar"))
+            self.assertEqual(instructions.load(), "")
+            self.assertNotIn("AJUSTES DO USUÁRIO", memory.HISTORY[0]["content"])
+            self.assertIn("removidas", notice.call_args.args[0])
+
+    def test_too_long_command_reports_error_without_saving(self):
+        from ui import commands
+
+        with patch.object(commands, "notice") as notice:
+            self.assertTrue(commands.handle_command("/prompt " + "x" * (instructions.MAX_CHARS + 1)))
+        self.assertIn("máximo", notice.call_args.args[0])
+        self.assertEqual(instructions.load(), "")
 
 
 class WeatherSavedPlaceTest(unittest.TestCase):
