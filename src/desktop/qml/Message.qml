@@ -1059,7 +1059,7 @@ Item {
                 display: QQC2.AbstractButton.IconOnly
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.text: text
-                onClicked: backend.send("/refazer")
+                onClicked: backend.send("/redo")
             }
             QQC2.ToolButton {
                 visible: footer.latest && message.detail.length > 600

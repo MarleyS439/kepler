@@ -3,13 +3,13 @@
 import difflib
 import re
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 from actions.intent_router import normalize_input
 from config import config
 from core import feedback
 from skills.registry import registry
-from ui import theme
+from ui import i18n, theme
 
 from . import _runtime as rt
 from .base import Command
@@ -25,107 +25,237 @@ from .rated import _rate, _ratings
 from .skills import _skill_arguments, _skills
 from .system import _about, _help, _name, _status, _theme
 
+
+def _t(pt: str, en: str) -> Dict[str, str]:
+    """Descrição que acompanha o idioma do sistema."""
+    return i18n.localized(pt, en)
+
+
+def _value(pt_value: str, en_value: str) -> str:
+    """Valor de argumento no idioma do sistema."""
+    return pt_value if i18n.language() == "pt" else en_value
+
+
+def _choice(pt_value: str, en_value: str, pt_label: str, en_label: str) -> Tuple[str, Dict[str, str]]:
+    """Valor de argumento e texto de ajuda no idioma do sistema."""
+    return _value(pt_value, en_value), _t(pt_label, en_label)
+
+
+_GROUP_MODE = _t("Modo", "Mode")
+_GROUP_MODEL = _t("Aparência e modelo", "Appearance & model")
+_GROUP_CONVERSATION = _t("Conversa", "Conversation")
+_GROUP_INFO = _t("Informações", "Information")
+
+_CPU_PROFILE_EN: Dict[str, str] = {
+    "economico": "half the cores: fewer spikes, heat and fan noise",
+    "equilibrado": "leaves one core free for the rest of the computer",
+    "maximo": "all cores: faster answers, with usage spikes",
+}
+_WHISPER_EN: Dict[str, str] = {
+    "base": "faster and lighter, gets more names wrong",
+    "small": "understands better, takes three times as long and uses about 700 MB more RAM",
+}
+_THEME_EN: Dict[str, str] = {
+    "kepler": "Blue reactor",
+    "ambar": "Amber terminal",
+    "matrix": "Green phosphor",
+    "dracula": "Dracula",
+    "nord": "Nord",
+    "claro": "Light terminal",
+}
+_THEME_VALUE_EN: Dict[str, str] = {"ambar": "amber", "claro": "light"}
+_CPU_VALUE_EN: Dict[str, str] = {"economico": "economic", "equilibrado": "balanced", "maximo": "maximum"}
+_FEEDBACK_VALUE_EN: Dict[str, str] = {
+    "entendeu": "misunderstood", "ouviu": "heard", "acao": "action",
+    "nao_fez": "notdone", "informacao": "information", "demorou": "slow",
+}
+_FEEDBACK_REASON_EN: Dict[str, str] = {
+    "entendeu": "Did not understand the request",
+    "ouviu": "Heard it wrong",
+    "acao": "Did the wrong thing",
+    "nao_fez": "Said it did it, but did not",
+    "informacao": "Wrong information",
+    "demorou": "Took too long",
+}
+
+
 COMMANDS: Tuple[Command, ...] = (
-    Command(("/texto", "/text"), "digitar e ler, sem áudio", _set_mode("texto"), "Modo", phrases=("modo texto", "ativar modo texto")),
-    Command(("/hibrido", "/híbrido", "/hybrid"), "digitar e ouvir a resposta", _set_mode("hibrido"), "Modo", phrases=("modo hibrido", "ativar modo hibrido")),
-    Command(("/voz", "/voice"), "falar e ouvir", _set_mode("voz"), "Modo", phrases=("modo voz", "ativar modo voz")),
-    Command(("/wake", "/wakeword"), "esperar a palavra de ativação antes de ouvir", _wake, "Modo", "on|off",
-            lambda: (("on", "ativar"), ("off", "desativar"))),
-    Command(("/offline",), "bloquear ferramentas que usam internet", _offline(True), "Modo", phrases=("modo offline", "ativar modo offline")),
-    Command(("/online",), "liberar pesquisa, mapas, clima, Nextcloud e Gemini", _offline(False), "Modo", phrases=("modo online", "desativar modo offline")),
-    Command(("/local",), "onde você está, para buscas por perto e rotas", _place, "Modo", "endereço|auto|apagar",
-            lambda: (("auto", "detectar pelas redes Wi-Fi"), ("apagar", "esquecer o local e a permissão")),
+    Command(("/text",), _t("digitar e ler, sem áudio", "type and read, without audio"), _set_mode("texto"), _GROUP_MODE,
+            phrases=("modo texto", "ativar modo texto")),
+    Command(("/hybrid",), _t("digitar e ouvir a resposta", "type and hear the answer"), _set_mode("hibrido"), _GROUP_MODE,
+            phrases=("modo hibrido", "ativar modo hibrido")),
+    Command(("/voice",), _t("falar e ouvir", "speak and hear"), _set_mode("voz"), _GROUP_MODE,
+            phrases=("modo voz", "ativar modo voz")),
+    Command(("/wake", "/wakeword"), _t("esperar a palavra de ativação antes de ouvir", "wait for the wake word before listening"),
+            _wake, _GROUP_MODE, "on|off",
+            lambda: (_choice("on", "on", "ativar", "turn on"), _choice("off", "off", "desativar", "turn off"))),
+    Command(("/offline",), _t("bloquear ferramentas que usam internet", "block tools that use the internet"), _offline(True), _GROUP_MODE,
+            phrases=("modo offline", "ativar modo offline")),
+    Command(("/online",), _t("liberar pesquisa, mapas, clima, Nextcloud e Gemini",
+                             "allow search, maps, weather, Nextcloud and Gemini"), _offline(False), _GROUP_MODE,
+            phrases=("modo online", "desativar modo offline")),
+    Command(("/location",), _t("onde você está, para buscas por perto e rotas",
+                               "where you are, for nearby searches and directions"), _place, _GROUP_MODE,
+            _t("endereço|auto|apagar", "address|auto|forget"),
+            lambda: (_choice("auto", "auto", "detectar pelas redes Wi-Fi", "detect from Wi-Fi networks"),
+                     _choice("apagar", "forget", "esquecer o local e a permissão", "forget the location and permission")),
             pattern=r"meu (?:endere[cç]o|local) (?:[eé]|agora [eé]) (.+)"),
-    Command(("/nextcloud",), "conectar suas tarefas e sua agenda", _nextcloud, "Modo", "[endereço|tarefas|agenda|sair]",
-            lambda: (("tarefas ", "escolher a lista das tarefas novas"), ("agenda ", "escolher o calendário dos eventos novos"), ("sair", "desconectar"))),
-    Command(("/modelo", "/model"), "ver ou trocar o modelo de IA", _model, "Aparência e modelo", "[nome]",
-            _model_names,
+    Command(("/nextcloud",), _t("conectar suas tarefas e sua agenda", "connect your tasks and calendar"), _nextcloud, _GROUP_MODE,
+            _t("[endereço|tarefas|agenda|sair]", "[address|tasks|calendar|exit]"),
+            lambda: (_choice("tarefas ", "tasks ", "escolher a lista das tarefas novas", "choose the list for new tasks"),
+                     _choice("agenda ", "calendar ", "escolher o calendário dos eventos novos", "choose the calendar for new events"),
+                     _choice("sair", "exit", "desconectar", "disconnect"))),
+    Command(("/model",), _t("ver ou trocar o modelo de IA", "see or change the AI model"), _model, _GROUP_MODEL,
+            _t("[nome]", "[name]"), _model_names,
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar) (?:o |de )?modelo para (?:o )?(\S+)"),
-    Command(("/cerebro",), "quem responde: o modelo local ou Gemini, Claude ou GPT com a sua chave", _brain, "Modo",
-            "[local|gemini|claude|gpt] [modelo]",
-            lambda: (("local", "modelo local, no computador"), ("gemini", "Google Gemini"), ("claude", "Anthropic Claude"), ("gpt", "OpenAI GPT"))),
-    Command(("/chave",), "guarda no KWallet a chave de API do Gemini, do Claude ou do GPT", _key, "Modo", "<serviço> <chave>|sair"),
-    Command(("/mcp",), "servidores MCP: ferramentas de outros programas como habilidades", _mcp, "Modo",
-            "[recarregar|editar|segredo <nome> <valor>]",
-            lambda: (("recarregar", "reconectar depois de editar"), ("editar", "abrir o mcp.json"), ("segredo", "guardar um token no KWallet"))),
-    Command(("/imagens",), "por onde as imagens são geradas (Pollinations ou Cloudflare, de graça)", _images, "Modo",
-            "[cloudflare <conta> <token>|sair]"),
-    Command(("/eyes", "/olhos"), "Kepler Eyes: a câmera reconhece objetos ao vivo", _eyes, "Modo", "[on|off]",
-            lambda: (("on", "ligar os olhos"), ("off", "desligar os olhos")),
+    Command(("/brain",), _t("quem responde: o modelo local ou Gemini, Claude ou GPT com a sua chave",
+                             "who answers: the local model or Gemini, Claude or GPT with your key"), _brain, _GROUP_MODE,
+            _t("[local|gemini|claude|gpt] [modelo]", "[local|gemini|claude|gpt] [model]"),
+            lambda: (_choice("local", "local", "modelo local, no computador", "local model, on this computer"),
+                     _choice("gemini", "gemini", "Google Gemini", "Google Gemini"),
+                     _choice("claude", "claude", "Anthropic Claude", "Anthropic Claude"),
+                     _choice("gpt", "gpt", "OpenAI GPT", "OpenAI GPT"))),
+    Command(("/key",), _t("guarda no KWallet a chave de API do Gemini, do Claude ou do GPT",
+                          "store the Gemini, Claude or GPT API key in KWallet"), _key, _GROUP_MODE,
+            _t("<serviço> <chave>|sair", "<service> <key>|exit")),
+    Command(("/mcp",), _t("servidores MCP: ferramentas de outros programas como habilidades",
+                          "MCP servers: tools from other programs as skills"), _mcp, _GROUP_MODE,
+            _t("[recarregar|editar|segredo <nome> <valor>]", "[reload|edit|secret <name> <value>]"),
+            lambda: (_choice("recarregar", "reload", "reconectar depois de editar", "reconnect after editing"),
+                     _choice("editar", "edit", "abrir o mcp.json", "open mcp.json"),
+                     _choice("segredo", "secret", "guardar um token no KWallet", "store a token in KWallet"))),
+    Command(("/images",), _t("por onde as imagens são geradas (Pollinations ou Cloudflare, de graça)",
+                             "where images are generated (Pollinations or Cloudflare, for free)"), _images, _GROUP_MODE,
+            _t("[cloudflare <conta> <token>|sair]", "[cloudflare <account> <token>|exit]")),
+    Command(("/eyes",), _t("Kepler Eyes: a câmera reconhece objetos ao vivo",
+                           "Kepler Eyes: the camera recognizes objects live"), _eyes, _GROUP_MODE, "[on|off]",
+            lambda: (_choice("on", "on", "ligar os olhos", "turn eyes on"),
+                     _choice("off", "off", "desligar os olhos", "turn eyes off")),
             pattern=r"((?:lig|abr|ativ|deslig|fech|desativ)\w*) (?:os (?:seus |teus )?olhos|o kepler eyes|kepler eyes)"),
-    Command(("/ktasks",), "integração com o KTasks: tarefas, rotina e agenda do dia", _ktasks, "Modo", "[on|off]",
-            lambda: (("on", "ligar a integração"), ("off", "desligar a integração")),
+    Command(("/ktasks",), _t("integração com o KTasks: tarefas, rotina e agenda do dia",
+                             "KTasks integration: tasks, routine and today's schedule"), _ktasks, _GROUP_MODE, "[on|off]",
+            lambda: (_choice("on", "on", "ligar a integração", "enable the integration"),
+                     _choice("off", "off", "desligar a integração", "disable the integration")),
             pattern=r"((?:ativ|lig|desativ|deslig)\w*) (?:a )?(?:integra[cç][aã]o (?:com |do )?(?:o )?)?k ?tasks"),
-    Command(("/pensar", "/raciocinio", "/raciocínio", "/thinking"), "raciocinar antes de responder, nos modelos que têm esse modo",
-            _thinking, "Aparência e modelo", "[on|off|mostrar|ocultar]",
-            lambda: (("on", "pensar antes de responder"), ("off", "responder direto"), ("mostrar", "ver o raciocínio no terminal"),
-                     ("ocultar", "esconder o raciocínio no terminal")),
+    Command(("/thinking",), _t("raciocinar antes de responder, nos modelos que têm esse modo",
+                               "reason before answering, on models that have this mode"), _thinking, _GROUP_MODEL,
+            _t("[on|off|mostrar|ocultar]", "[on|off|show|hide]"),
+            lambda: (_choice("on", "on", "pensar antes de responder", "think before answering"),
+                     _choice("off", "off", "responder direto", "answer directly"),
+                     _choice("mostrar", "show", "ver o raciocínio no terminal", "show the reasoning in the terminal"),
+                     _choice("ocultar", "hide", "esconder o raciocínio no terminal", "hide the reasoning in the terminal")),
             pattern=r"((?:ativ|lig|desativ|deslig)\w*) (?:o )?(?:modo de |modo )?(?:racioc[ií]nio|pensar|pensamento|thinking)"),
-    Command(("/desempenho", "/cpu"), "quanto da CPU o modelo pode usar", _performance, "Aparência e modelo", "[perfil]",
-            lambda: [(name, text) for name, (_, text) in config.CPU_PROFILES.items()]),
-    Command(("/preview", "/previa", "/prévia"), "ver título e descrição do site ao passar o mouse sobre um link, na janela",
-            _preview, "Aparência e modelo", "[on|off]",
-            lambda: (("on", "mostrar o preview"), ("off", "não mostrar"))),
-    Command(("/transcricao", "/transcrição"), "modelo que entende a sua fala", _transcription, "Aparência e modelo", "[base|small]",
-            lambda: list(config.WHISPER_MODELS.items())),
-    Command(("/tema", "/theme"), "ver ou trocar as cores", _theme, "Aparência e modelo", "[nome]",
-            lambda: [(name, p.label) for name, p in theme.PALETTES.items()],
+    Command(("/performance", "/cpu"), _t("quanto da CPU o modelo pode usar", "how much CPU the model may use"),
+            _performance, _GROUP_MODEL, _t("[perfil]", "[profile]"),
+            lambda: [(_value(name, _CPU_VALUE_EN.get(name, name)), _t(text, _CPU_PROFILE_EN.get(name, text)))
+                     for name, (_, text) in config.CPU_PROFILES.items()]),
+    Command(("/preview",), _t("ver título e descrição do site ao passar o mouse sobre um link, na janela",
+                              "see a site's title and description when hovering over a link, in the window"),
+            _preview, _GROUP_MODEL, "[on|off]",
+            lambda: (_choice("on", "on", "mostrar o preview", "show the preview"),
+                     _choice("off", "off", "não mostrar", "do not show"))),
+    Command(("/transcription",), _t("modelo que entende a sua fala", "model that understands your speech"),
+            _transcription, _GROUP_MODEL, "[base|small]",
+            lambda: [(name, _t(text, _WHISPER_EN.get(name, text))) for name, text in config.WHISPER_MODELS.items()]),
+    Command(("/theme",), _t("ver ou trocar as cores", "see or change the colors"), _theme, _GROUP_MODEL,
+            _t("[nome]", "[name]"),
+            lambda: [(_value(name, _THEME_VALUE_EN.get(name, name)), _t(p.label, _THEME_EN.get(name, p.label)))
+                     for name, p in theme.PALETTES.items()],
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar|que) (?:o )?tema para (?:o )?(.+)"),
-    Command(("/nome", "/name"), "ver ou trocar o nome do assistente", _name, "Aparência e modelo", "[nome]",
+    Command(("/name",), _t("ver ou trocar o nome do assistente", "see or change the assistant's name"), _name, _GROUP_MODEL,
+            _t("[nome]", "[name]"),
             pattern=r"(?:mud|troc|troqu|alter)(?:e|a|ar|que) (?:o )?(?:seu nome|nome do assistente) para (.+)"),
-    Command(("/copiar", "/copy"), "copiar a última resposta", _copy, "Conversa", phrases=("copie a resposta", "copia a resposta", "copiar a resposta")),
-    Command(("/conversas", "/historico", "/histórico"), "abrir, buscar ou apagar conversas guardadas", _conversations, "Conversa",
-            "[buscar termo|abrir N|apagar N|on|off]",
-            lambda: (("buscar", "procurar nas conversas"), ("abrir", "continuar uma conversa"), ("apagar", "apagar uma conversa"),
-                     ("on", "guardar as conversas"), ("off", "não guardar mais")), phrases=("minhas conversas", "historico de conversas")),
-    Command(("/eu",), "seu nome e e-mail (lidos do sistema)", _me, "Conversa", "[nome <nome>|email <e-mail>|sistema]",
-            lambda: (("nome ", "escrever outro nome"), ("email ", "escrever outro e-mail"), ("sistema", "usar o do sistema")),
+    Command(("/copy",), _t("copiar a última resposta", "copy the last answer"), _copy, _GROUP_CONVERSATION,
+            phrases=("copie a resposta", "copia a resposta", "copiar a resposta")),
+    Command(("/conversations", "/history"), _t("abrir, buscar ou apagar conversas guardadas",
+                                               "open, search or delete saved conversations"), _conversations,
+            _GROUP_CONVERSATION, _t("[buscar termo|abrir N|apagar N|on|off]", "[search term|open N|delete N|on|off]"),
+            lambda: (_choice("buscar", "search", "procurar nas conversas", "search through conversations"),
+                     _choice("abrir", "open", "continuar uma conversa", "continue a conversation"),
+                     _choice("apagar", "delete", "apagar uma conversa", "delete a conversation"),
+                     _choice("on", "on", "guardar as conversas", "save conversations"),
+                     _choice("off", "off", "não guardar mais", "stop saving them")),
+            phrases=("minhas conversas", "historico de conversas")),
+    Command(("/me",), _t("seu nome e e-mail (lidos do sistema)", "your name and e-mail (read from the system)"), _me,
+            _GROUP_CONVERSATION, _t("[nome <nome>|email <e-mail>|sistema]", "[name <name>|email <e-mail>|system]"),
+            lambda: (_choice("nome ", "name ", "escrever outro nome", "write another name"),
+                     _choice("email ", "email ", "escrever outro e-mail", "write another e-mail"),
+                     _choice("sistema", "system", "usar o do sistema", "use the system one")),
             phrases=("qual e o meu nome", "quem sou eu", "meu nome e meu email")),
-    Command(("/exemplos",), "o que você pode me pedir, por assunto", _examples, "Informações", "[assunto]",
+    Command(("/examples",), _t("o que você pode me pedir, por assunto", "what you can ask me, by subject"), _examples,
+            _GROUP_INFO, _t("[assunto]", "[subject]"),
             phrases=("o que voce pode fazer", "o que voce sabe fazer", "o que posso pedir", "me de exemplos", "quais sao suas habilidades")),
-    Command(("/preferencias", "/preferências", "/lembrar"), "o que devo lembrar sobre você em todas as conversas", _preferences, "Conversa",
-            "[texto|apagar N|limpar]",
-            lambda: (("apagar ", "esquecer uma preferência"), ("limpar", "esquecer todas")),
+    Command(("/preferences",), _t("o que devo lembrar sobre você em todas as conversas",
+                                  "what I should remember about you in every conversation"), _preferences,
+            _GROUP_CONVERSATION, _t("[texto|apagar N|limpar]", "[text|delete N|clear]"),
+            lambda: (_choice("apagar ", "delete ", "esquecer uma preferência", "forget a preference"),
+                     _choice("limpar", "clear", "esquecer todas", "forget them all")),
             phrases=("minhas preferencias", "o que voce sabe sobre mim"),
             pattern=r"(?:lembr[ea](?:-se)?|guard[ea]|memoriz[ea]|saiba) (?:que |de que )((?:eu |meu |minha |meus |minhas ).{3,160})"),
-    Command(("/prompt", "/instrucoes", "/instruções"), "instruções personalizadas acrescentadas ao system prompt", _prompt, "Conversa",
-            "[texto|ver|limpar]",
-            lambda: (("ver", "mostrar as instruções atuais"), ("limpar", "voltar ao prompt padrão")),
+    Command(("/prompt",), _t("instruções personalizadas acrescentadas ao system prompt",
+                             "custom instructions added to the system prompt"), _prompt, _GROUP_CONVERSATION,
+            _t("[texto|ver|limpar]", "[text|view|clear]"),
+            lambda: (_choice("ver", "view", "mostrar as instruções atuais", "show the current instructions"),
+                     _choice("limpar", "clear", "voltar ao prompt padrão", "return to the default prompt")),
             phrases=("ver minhas instrucoes personalizadas", "minhas instrucoes personalizadas", "meu system prompt")),
-    Command(("/memoria", "/memória"), "o que aprendi nas conversas e nos documentos lidos", _memory, "Conversa",
-            "[apagar N|isso|limpar]",
-            lambda: (("apagar ", "esquecer uma anotação"), ("isso", "esquecer a última conversa"), ("limpar", "esquecer tudo")),
+    Command(("/memory",), _t("o que aprendi nas conversas e nos documentos lidos",
+                             "what I learned in conversations and from documents read"), _memory, _GROUP_CONVERSATION,
+            _t("[apagar N|isso|limpar]", "[delete N|that|clear]"),
+            lambda: (_choice("apagar ", "delete ", "esquecer uma anotação", "forget a note"),
+                     _choice("isso", "that", "esquecer a última conversa", "forget the last conversation"),
+                     _choice("limpar", "clear", "esquecer tudo", "forget everything")),
             phrases=("o que voce lembra sobre mim", "o que voce lembra de mim", "o que voce aprendeu sobre mim", "sua memoria")),
-    Command(("/esquecer",), "esquecer a última conversa", lambda _: _memory("isso"), "Conversa",
+    Command(("/forget",), _t("esquecer a última conversa", "forget the last conversation"),
+            lambda _: _memory("that"), _GROUP_CONVERSATION,
             phrases=("esquece isso", "esqueca isso", "esquece o que eu disse", "esqueca o que eu disse")),
-    Command(("/refazer", "/redo"), "responder de novo a última pergunta", _redo, "Conversa",
+    Command(("/redo",), _t("responder de novo a última pergunta", "answer the last question again"), _redo, _GROUP_CONVERSATION,
             phrases=("refaca a resposta", "responda de novo", "refazer a resposta")),
-    Command(("/salvar", "/export"), "salvar a conversa em Markdown", _export, "Conversa", "[arquivo]"),
-    Command(("/doc", "/documento"), "ver ou fechar o documento ativo", _document, "Conversa", "[limpar]", lambda: (("limpar", "fechar documento"),)),
-    Command(("/compact", "/compactar"), "resumir o que já foi conversado", _compact, "Conversa", phrases=("compactar contexto",)),
-    Command(("/limpar", "/clear", "/reset"), "começar uma conversa nova", _reset, "Conversa", phrases=("limpar conversa", "nova conversa")),
-    Command(("/excluir", "/apagar", "/delete"), "excluir a conversa e o que ela deixou no histórico", _delete, "Conversa",
+    Command(("/save", "/export"), _t("salvar a conversa em Markdown", "save the conversation as Markdown"), _export,
+            _GROUP_CONVERSATION, _t("[arquivo]", "[file]")),
+    Command(("/doc",), _t("ver ou fechar o documento ativo", "view or close the active document"), _document,
+            _GROUP_CONVERSATION, _t("[limpar]", "[clear]"),
+            lambda: (_choice("limpar", "clear", "fechar documento", "close document"),)),
+    Command(("/compact",), _t("resumir o que já foi conversado", "summarize what has been said so far"), _compact,
+            _GROUP_CONVERSATION, phrases=("compactar contexto",)),
+    Command(("/clear", "/reset"), _t("começar uma conversa nova", "start a new conversation"), _reset, _GROUP_CONVERSATION,
+            phrases=("limpar conversa", "nova conversa")),
+    Command(("/delete",), _t("excluir a conversa e o que ela deixou no histórico",
+                             "delete the conversation and what it left in history"), _delete, _GROUP_CONVERSATION,
             phrases=tuple(f"{verb} {what}" for verb in ("excluir", "exclua", "exclui", "apagar", "apague", "apaga", "deletar", "delete", "deleta")
                           for what in ("conversa", "a conversa", "esta conversa", "essa conversa"))),
-    Command(("/status",), "computador, modelo, versão e uso do contexto", _status, "Informações"),
-    Command(("/versao", "/versão", "/version", "/sobre"), "versão, commit e ambiente desta instalação", _about, "Informações",
+    Command(("/status",), _t("computador, modelo, versão e uso do contexto",
+                             "computer, model, version and context usage"), _status, _GROUP_INFO),
+    Command(("/version", "/about"), _t("versão, commit e ambiente desta instalação",
+                                       "version, commit and environment of this installation"), _about, _GROUP_INFO,
             phrases=("qual e a sua versao", "qual a versao do kepler", "que versao e essa", "sobre o kepler")),
-    Command(("/avaliar",), "dizer se a última resposta funcionou", _rate, "Informações", "boa|ruim [motivo] [o que você esperava]",
-            lambda: (("boa", "funcionou"), ("ruim ", "algo deu errado"))),
-    Command(("/bom", "/boa"), "a última resposta funcionou", lambda arg: _rate(f"boa {arg}"), "Informações", "[comentário]"),
-    Command(("/ruim",), "a última resposta deu errado", lambda arg: _rate(f"ruim {arg}"), "Informações", "[motivo] [o que você esperava]",
-            lambda: tuple(feedback.REASONS.items())),
-    Command(("/avaliacoes", "/avaliações"), "como tenho funcionado e o que deu errado", _ratings, "Informações", "[exportar|apagar|on|off]",
-            lambda: (("exportar", "salvar um relatório"), ("apagar", "apagar o registro e as avaliações"), ("on", "ligar o registro automático"), ("off", "desligar"))),
-    Command(("/skills",), "ver o que o assistente sabe fazer e limitar cada habilidade", _skills, "Informações", "[nome] [permissão]", _skill_arguments,
+    Command(("/rate",), _t("dizer se a última resposta funcionou", "say whether the last answer worked"), _rate,
+            _GROUP_INFO, _t("boa|ruim [motivo] [o que você esperava]", "good|bad [reason] [what you expected]"),
+            lambda: (_choice("boa", "good", "funcionou", "it worked"),
+                     _choice("ruim ", "bad ", "algo deu errado", "something went wrong"))),
+    Command(("/good",), _t("a última resposta funcionou", "the last answer worked"),
+            lambda arg: _rate(f"boa {arg}"), _GROUP_INFO, _t("[comentário]", "[comment]")),
+    Command(("/bad",), _t("a última resposta deu errado", "the last answer went wrong"),
+            lambda arg: _rate(f"ruim {arg}"), _GROUP_INFO,
+            _t("[motivo] [o que você esperava]", "[reason] [what you expected]"),
+            lambda: tuple((_value(name, _FEEDBACK_VALUE_EN.get(name, name)), _t(text, _FEEDBACK_REASON_EN.get(name, text)))
+                          for name, text in feedback.REASONS.items())),
+    Command(("/ratings",), _t("como tenho funcionado e o que deu errado", "how I have been working and what went wrong"),
+            _ratings, _GROUP_INFO, _t("[exportar|apagar|on|off]", "[export|delete|on|off]"),
+            lambda: (_choice("exportar", "export", "salvar um relatório", "save a report"),
+                     _choice("apagar", "delete", "apagar o registro e as avaliações", "delete the log and ratings"),
+                     _choice("on", "on", "ligar o registro automático", "enable automatic logging"),
+                     _choice("off", "off", "desligar", "disable it"))),
+    Command(("/skills",), _t("ver o que o assistente sabe fazer e limitar cada habilidade",
+                             "see what the assistant can do and limit each skill"), _skills, _GROUP_INFO,
+            _t("[nome] [permissão]", "[name] [permission]"), _skill_arguments,
             phrases=("liste suas skills", "lista suas skills", "listar skills", "quais sao suas skills", "quais skills voce tem",
                      "o que voce pode fazer", "o que voce sabe fazer")),
-    Command(("/ajuda", "/help"), "esta lista", _help, "Informações"),
-    Command(("/sair", "/exit", "/quit"), "encerrar", lambda _: None, "Informações"),
+    Command(("/help",), _t("esta lista", "this list"), _help, _GROUP_INFO),
+    Command(("/exit", "/quit"), _t("encerrar", "quit"), lambda _: None, _GROUP_INFO),
 )
 
 
-EXIT_WORDS = frozenset({"sair", "encerrar", "tchau", "fechar", "exit", "quit", "/sair", "/exit", "/quit"})
+EXIT_WORDS = frozenset({"sair", "encerrar", "tchau", "fechar", "exit", "quit", "/exit", "/quit"})
 
 
 def find_command(name: str) -> Optional[Command]:
@@ -171,5 +301,9 @@ def handle_command(text: str) -> bool:
         command.run((match[2] or "").strip())
         return True
     close = difflib.get_close_matches(match[1], [n for c in COMMANDS for n in c.names], n=1)
-    rt.notice(f"Comando '{match[1]}' não existe." + (f" Você quis dizer {close[0]}?" if close else " Veja /ajuda."), "warn", "·")
+    if i18n.language() == "pt":
+        message = f"Comando '{match[1]}' não existe." + (f" Você quis dizer {close[0]}?" if close else " Veja /help.")
+    else:
+        message = f"Command '{match[1]}' does not exist." + (f" Did you mean {close[0]}?" if close else " See /help.")
+    rt.notice(message, "warn", "·")
     return True

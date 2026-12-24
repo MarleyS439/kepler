@@ -10,7 +10,7 @@ from actions.intent_router import normalize_input
 from memory.fast_cache import fast_cache
 from skills.maps import location
 from skills.registry import registry
-from ui import events
+from ui import events, i18n
 from ui.render import activity
 from core import settings
 
@@ -41,24 +41,24 @@ def _offline(enabled: bool) -> Callable[[str], None]:
 
 
 def _wake(arg: str) -> None:
-    enabled = normalize_input(arg) not in ("off", "desligar", "nao", "0")
+    enabled = normalize_input(arg) not in ("off", "desligar", "nao", "0", "disable", "disabled", "no", "false")
     rt.notice(rt.config.set_wakeword(enabled))
 
 
 def _thinking(arg: str) -> None:
     """Liga ou desliga o raciocínio antes da resposta; sem argumento, diz como está."""
     word = normalize_input(arg)
-    if word in ("mostrar", "exibir", "ver", "ocultar", "esconder"):
-        rt.config.set_show_reasoning(word in ("mostrar", "exibir", "ver"))
+    if word in ("mostrar", "exibir", "ver", "ocultar", "esconder", "show", "display", "view", "hide"):
+        rt.config.set_show_reasoning(word in ("mostrar", "exibir", "ver", "show", "display", "view"))
         rt.notice("O raciocínio aparece em cinza antes da resposta." if rt.config.SHOW_REASONING
                else "O raciocínio fica oculto: só aparece quanto tempo o modelo pensou.")
         return
-    if word.startswith(("desativ", "deslig")) or word in ("off", "nao", "0"):
+    if word.startswith(("desativ", "deslig", "disab")) or word in ("off", "nao", "0", "no", "false"):
         rt.config.set_thinking(False)
-    elif word.startswith(("ativ", "lig")) or word in ("on", "sim", "1"):
+    elif word.startswith(("ativ", "lig", "enab")) or word in ("on", "sim", "1", "yes", "true"):
         rt.config.set_thinking(True)
     elif word:
-        rt.notice("Use /pensar on, /pensar off, /pensar mostrar ou /pensar ocultar.", "warn", "·")
+        rt.notice("Use /thinking on, /thinking off, /thinking show ou /thinking hide.", "warn", "·")
         return
     supported = rt.llm.supports_thinking()
     if not rt.config.THINKING:
@@ -68,15 +68,15 @@ def _thinking(arg: str) -> None:
                "pode levar de dezenas de segundos a minutos na CPU.")
     else:
         rt.notice(f"Raciocínio ligado, mas o modelo atual ({rt.config.OLLAMA_MODEL}) não tem esse modo; vale quando você usar "
-               "um modelo que tenha. Veja com /modelo.", "warn", "·")
+               "um modelo que tenha. Veja com /model.", "warn", "·")
 
 
 def _preview(arg: str) -> None:
     """Liga ou desliga o preview de sites ao passar o mouse sobre links na conversa (só na janela)."""
     word = normalize_input(arg)
-    if word.startswith(("desativ", "deslig")) or word in ("off", "nao", "não", "0"):
+    if word.startswith(("desativ", "deslig", "disab")) or word in ("off", "nao", "não", "no", "0"):
         rt.config.set_link_preview(False)
-    elif word.startswith(("ativ", "lig")) or word in ("on", "sim", "1"):
+    elif word.startswith(("ativ", "lig", "enab")) or word in ("on", "sim", "yes", "1"):
         rt.config.set_link_preview(True)
     elif word:
         rt.notice("Use /preview on ou /preview off.", "warn", "·")
@@ -93,7 +93,10 @@ def _model_names() -> List[Tuple[str, str]]:
         cache = (time.monotonic(), rt.config.get_model_sizes())
         package._models_cache = cache
     return [
-        (name, f"{size:.1f} GB{' · em uso' if name == rt.config.OLLAMA_MODEL else ''}".replace(".", ",", 1))
+        (name, i18n.localized(
+            f"{size:.1f} GB{' · em uso' if name == rt.config.OLLAMA_MODEL else ''}".replace(".", ",", 1),
+            f"{size:.1f} GB{' · in use' if name == rt.config.OLLAMA_MODEL else ''}",
+        ))
         for name, size in cache[1].items()
     ]
 
@@ -106,7 +109,7 @@ def _model(arg: str) -> None:
             return
         for name, detail in models:
             active = name == rt.config.OLLAMA_MODEL
-            rt.console.print(Text(f"  {'●' if active else '○'} {name:<24}", "accent" if active else "") + Text(detail, "dim2"))
+            rt.console.print(Text(f"  {'●' if active else '○'} {name:<24}", "accent" if active else "") + Text(i18n.pick(detail), "dim2"))
         shortcut = "" if events.active() else "Ctrl+O abre a lista na barra. "
         rt.console.print(Text(f"  {shortcut}Modelos menores usam menos memória e CPU.", "dim2"))
         return
@@ -123,6 +126,7 @@ def _model(arg: str) -> None:
 
 def _performance(arg: str) -> None:
     name = normalize_input(arg)
+    name = {"economic": "economico", "balanced": "equilibrado", "maximum": "maximo", "max": "maximo"}.get(name, name)
     if name in rt.config.CPU_PROFILES:
         rt.notice(rt.config.set_cpu_profile(name))
         rt.llm.warmup_async()
@@ -137,19 +141,19 @@ def _performance(arg: str) -> None:
 def _place(arg: str) -> None:
     choice = normalize_input(arg)
     saved = location.saved_place()
-    if choice in ("apagar", "limpar", "esquecer"):
+    if choice in ("apagar", "limpar", "esquecer", "forget", "delete", "clear", "remove"):
         location.forget()
         rt.notice("Apaguei seu local e a permissão para detectá-lo.")
         return
     if not arg:
-        rt.notice(f"Seu local: {saved.name}." if saved else "Nenhum local salvo. Use /local <endereço> ou /local auto.", "dim2", "·")
+        rt.notice(f"Seu local: {saved.name}." if saved else "Nenhum local salvo. Use /location <endereço> ou /location auto.", "dim2", "·")
         return
     if rt.config.OFFLINE_MODE:
         rt.notice("Preciso da internet para isso. Use /online.", "warn", "·")
         return
     activity.start("Localizando")
     try:
-        if choice in ("auto", "detectar"):
+        if choice in ("auto", "detectar", "detect"):
             location.save_place(None)
             location.detect()
             message = registry.execute("maps", action="where")

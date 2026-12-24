@@ -10,7 +10,7 @@ Os servidores ficam em ~/.voice_assistant/mcp.json, no mesmo formato do Claude D
     }}
 
 Segredos nunca ficam no arquivo: "kwallet:<nome>" é lido do KWallet (entrada "mcp-<nome>" da pasta Kepler),
-guardado antes com /mcp segredo <nome> <valor>. Servidores locais conversam pela entrada e saída padrão; remotos,
+guardado antes com /mcp secret <nome> <valor>. Servidores locais conversam pela entrada e saída padrão; remotos,
 por HTTP ("Streamable HTTP"). Servidores que exigem login OAuth não são suportados: use um token.
 """
 
@@ -54,7 +54,7 @@ def _resolve(values: Dict[str, Any]) -> Dict[str, str]:
             name = text[len(SECRET_PREFIX):].strip()
             found = wallet.read(secret_entry(name))
             if not found:
-                raise McpError(f"falta o segredo '{name}' no KWallet (guarde com /mcp segredo {name} <valor>)")
+                raise McpError(f"falta o segredo '{name}' no KWallet (guarde com /mcp secret {name} <valor>)")
             text = found
         resolved[str(key)] = text
     return resolved
@@ -394,8 +394,8 @@ def load_config() -> Dict[str, Dict[str, Any]]:
 TEMPLATE = """\
 // Servidores MCP do Kepler. Mesmo formato do Claude Desktop, mas aqui comentários (//) e vírgulas sobrando valem.
 //
-// Para ligar um modelo: tire as // do começo das linhas dele, salve e use /mcp recarregar. /mcp mostra o resultado.
-// Tokens e senhas nunca ficam aqui: escreva "kwallet:<nome>" e guarde o valor com /mcp segredo <nome> <valor>.
+// Para ligar um modelo: tire as // do começo das linhas dele, salve e use /mcp reload. /mcp mostra o resultado.
+// Tokens e senhas nunca ficam aqui: escreva "kwallet:<nome>" e guarde o valor com /mcp secret <nome> <valor>.
 //
 // Campos de um servidor local: "command" (obrigatório), "args", "env", "cwd".
 // Campos de um servidor remoto: "url" (obrigatório), "headers". Login por OAuth não é suportado: use um token.
@@ -440,7 +440,7 @@ TEMPLATE = """\
     //   "args": ["mcp-server-sqlite", "--db-path", "/home/USUARIO/dados.db"]
     // },
 
-    // GitHub pelo Docker (issues, pull requests, código). Antes: /mcp segredo github <token do GitHub>
+    // GitHub pelo Docker (issues, pull requests, código). Antes: /mcp secret github <token do GitHub>
     // "github": {
     //   "title": "GitHub",
     //   "command": "docker",
@@ -448,7 +448,7 @@ TEMPLATE = """\
     //   "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "kwallet:github"}
     // },
 
-    // GitHub remoto, sem instalar nada. Antes: /mcp segredo github-remoto Bearer <token do GitHub>
+    // GitHub remoto, sem instalar nada. Antes: /mcp secret github-remoto Bearer <token do GitHub>
     // "github-remoto": {
     //   "title": "GitHub",
     //   "url": "https://api.githubcopilot.com/mcp/",

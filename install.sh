@@ -344,7 +344,7 @@ PY
 }
 
 save_model() {
-    # Só registra a escolha quando ela difere do padrão e o usuário ainda não escolheu outro pelo /modelo
+    # Só registra a escolha quando ela difere do padrão e o usuário ainda não escolheu outro pelo /model
     (cd "$TARGET/src" && EXPLICIT="$MODEL_EXPLICIT" "$TARGET/.venv/bin/python" - "$MODEL" "$DEFAULT_MODEL" <<'PY'
 import os, sys
 sys.path.insert(0, ".")

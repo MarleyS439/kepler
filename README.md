@@ -117,13 +117,13 @@ Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem t
 - **Habilidades:** mostra o que cada uma pode fazer e deixa escolher entre *livre*, *perguntar* e *desligada*, para a habilidade inteira ou para cada ação.
 - **Conversas guardadas:** a página com o relógio lista as conversas anteriores, com busca pelas perguntas. Clique numa delas para continuar de onde parou. Apagar uma pede confirmação.
 - **Tela inicial:** com a conversa vazia, ele cumprimenta pelo seu nome conforme a hora e, com o KTasks ligado, mostra o cartão **Hoje no KTasks**. Embaixo, **Que tal…** sorteia seis ideias entre dezenas de exemplos, uma de cada assunto, só com as que funcionam agora (sem internet, as que precisam dela ficam de fora); **Outras ideias** sorteia de novo.
-- **O que posso pedir:** na barra lateral ou na tela inicial, a lista completa de exemplos por assunto (seu dia, informação, lugares, computador, arquivos, mídia, criar, conversa), com busca. Clicar envia; os que terminam em "…" vão para a caixa de digitar. No terminal, `/exemplos`. Cada exemplo é conferido com o modelo de verdade antes de entrar na lista.
+- **O que posso pedir:** na barra lateral ou na tela inicial, a lista completa de exemplos por assunto (seu dia, informação, lugares, computador, arquivos, mídia, criar, conversa), com busca. Clicar envia; os que terminam em "…" vão para a caixa de digitar. No terminal, `/examples`. Cada exemplo é conferido com o modelo de verdade antes de entrar na lista.
 - **Mensagens e ferramentas:** cada resposta mostra o horário, e uma linha separa os dias ("Hoje", "Ontem", a data), também nas conversas reabertas. Enquanto ele trabalha, a própria conversa mostra o que está fazendo e há quanto tempo (*Pensando… 12s · carregando o modelo na RAM*). Ao passar o mouse sobre uma pergunta sua aparecem o horário e os botões de copiar e de **editar e reenviar**, que põe o texto de volta na caixa de digitação. As ferramentas usadas aparecem pelo nome e ícone da habilidade e pelo que fizeram (*KTasks · Resumir o dia*), com um selo de sucesso ou erro; várias seguidas formam um grupo que abre ao clicar. Alguns avisos trazem um botão, como **Tentar de novo** ou **Voltar ao Claude agora**.
 - **Buscar e navegar:** `Ctrl+F` busca na conversa (Enter vai ao próximo resultado, Shift+Enter ao anterior). Rolando para reler, um botão avisa quantas respostas novas chegaram; `Ctrl+End` volta ao fim.
 - **Barra de digitação:** o nome do modelo, no canto, abre a escolha entre os modelos locais e os serviços na nuvem. O anel ao lado mostra quanto do contexto a conversa ocupa e, ao clicar, de onde vêm os tokens, com os botões de resumir e de nova conversa. O modo de conversa (texto, híbrido ou voz) fica ao lado do microfone.
 - **Atalhos:** `F1` ou o menu ⋮ mostram as teclas da janela e as ações rápidas mais usadas.
 - **Barra lateral:** arraste a borda com o mouse para deixá-la da largura que quiser; soltando estreita demais, ela recolhe e fica só com os ícones. Duplo clique na borda ou o botão no rodapé da barra alternam. A barra e a página se movem juntas, e a largura escolhida fica guardada.
-- **Raciocínio:** com um modelo que raciocina (`/pensar on`), o que ele pensa aparece num bloco à parte, aberto enquanto ele pensa e recolhido ao terminar, com quanto tempo levou. Um clique abre ou fecha, e a última escolha vale para os próximos. O bloco tem altura limitada e rola sozinho, então um raciocínio longo não empurra a conversa.
+- **Raciocínio:** com um modelo que raciocina (`/thinking on`), o que ele pensa aparece num bloco à parte, aberto enquanto ele pensa e recolhido ao terminar, com quanto tempo levou. Um clique abre ou fecha, e a última escolha vale para os próximos. O bloco tem altura limitada e rola sozinho, então um raciocínio longo não empurra a conversa.
 - **Kepler Eyes:** a página com a câmera, na barra lateral, liga os olhos e mostra o que eles reconhecem, o consumo de CPU e memória e, se você quiser, a imagem em tons de cinza com as caixas do que foi reconhecido. Dela também saem os pedidos de descrever a cena e de ler um texto. O botão **Olhos** da conversa liga e desliga sem sair dela.
 - **Notificações:** saem com o nome e o ícone do Kepler (antes o Plasma mostrava "notify-send" com um ícone de documento vazio). As de resposta pronta têm o botão **Abrir**, e as de temporizador têm **Mais 5 minutos** e **Dispensar**.
 - **Continuar, refazer e resumir:** abaixo da última resposta há botões para pedir o resto de uma resposta que parou antes do fim, para responder de novo a mesma pergunta e para resumir uma resposta longa.
@@ -144,7 +144,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `browser` 🌐 | Pesquisa na web, lê páginas e abre resultados no navegador | *"Pesquise as novidades do Linux 7"* |
 | `maps` 🌐 | Onde você está, lugares por perto, endereços e rotas; abre no Google Maps | *"Como chegar no MASP?"* |
 | `news` 🌐 | Últimas notícias, por assunto, tema ou site; conta mais sobre uma delas e abre sites de notícia | *"Quais são as últimas notícias?"*, *"Fala mais sobre a segunda"*, *"Abre o G1"* |
-| `weather` 🌐 | Clima atual e previsão dos próximos dias. Sem cidade, usa o local salvo com `/local` | *"Como está o tempo em Curitiba?"* |
+| `weather` 🌐 | Clima atual e previsão dos próximos dias. Sem cidade, usa o local salvo com `/location` | *"Como está o tempo em Curitiba?"* |
 | `gemini` 🌐 | Consulta o Google Gemini quando você pede. Usa o mesmo modelo escolhido para o cérebro na nuvem (que se atualiza quando o Google tira um do ar) e mostra a causa real de uma falha | *"Pergunte ao Gemini como funciona X"* |
 | **Arquivos e estudo** | | |
 | `document` | Lê PDF, Word, planilha e texto pelo nome aproximado, sem precisar do formato. Edita planilhas e responde perguntas sobre o documento aberto | *"Analise o termo de aceite que está em Downloads"* |
@@ -156,7 +156,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | `ktasks` | Integração com o [KTasks](https://github.com/MarleyS439/ktasks): resumo do dia (rotina, tarefas e agenda do KOrganizer), tarefas pendentes, rotina de um dia e criação de tarefas. O diário fica de fora. Ligue com `/ktasks on` ou em Configurações → Internet e integrações | *"Como está meu dia?"*, *"Minha rotina de amanhã"*, *"Crie a tarefa pagar boleto amanhã às 9h"* |
 | `nextcloud` 🌐 | Cria, lista e conclui tarefas, e cria e lista eventos na sua agenda. Conecte com `/nextcloud` | *"Marque dentista sexta às 15h"* |
 | `memory` | Notas e lembretes | *"Quais são minhas notas?"* |
-| Preferências | Lembra o que você pedir em todas as conversas, como o estilo de resposta ou os programas que usa. Veja com `/preferencias` | *"Lembre que eu prefiro respostas em tópicos"* |
+| Preferências | Lembra o que você pedir em todas as conversas, como o estilo de resposta ou os programas que usa. Veja com `/preferences` | *"Lembre que eu prefiro respostas em tópicos"* |
 | Instruções personalizadas | Ajusta estilo, profundidade e formato em todas as conversas com `/prompt` ou Configurações → Você e o assistente | *"Seja mais detalhado e explique o porquê"* |
 | `song` 🌐 | Reconhece a música que está tocando no computador ou no ambiente (TV, rádio, celular), de graça e sem chave. Com um player tocando, responde pelo player, sem internet | *"Que música é essa?"*, *"Quem canta essa?"* |
 | `image` 🌐 | Gera imagens a partir de uma descrição, de graça: pela Cloudflare (FLUX.1) com uma conta gratuita, ou pelo Pollinations sem conta. A imagem aparece na conversa e fica em `~/Imagens/Kepler` | *"Gere uma imagem de um farol na tempestade"*, *"Faz outra"*, *"Agora em estilo aquarela"* |
@@ -182,7 +182,7 @@ O Kepler aprende com o uso, sem gastar processamento: nenhum modelo extra, nenhu
 - **O que ele leu:** os trechos dos últimos 60 arquivos abertos e das pastas estudadas.
 - **Quando entra:** a cada pergunta, só o que tem bastante a ver com ela (no máximo uns 500 tokens) vai junto, e aparece como **Memória** entre as habilidades usadas, com o que foi lembrado. Se uma anotação já responde, ele responde direto, sem consultar o computador à toa: *"qual o IP do meu servidor de casa?"* sai em uns 5 s, em vez de 20.
 - **Correções:** *"não, é a 8097"* ou *"errado"* logo depois de uma resposta tiram ela da memória e guardam a correção, que passa a valer o dobro. Avaliar uma resposta como ruim também a tira da memória.
-- **Você controla:** `/memoria` (ou *"o que você lembra sobre mim?"*) mostra o que ele anotou; `/memoria apagar N` esquece uma anotação, *"esquece isso"* esquece a última conversa e `/memoria limpar` esquece tudo, menos as pastas estudadas. Apagar uma conversa apaga o que veio dela, e `/conversas off` desliga o aprendizado também.
+- **Você controla:** `/memory` (ou *"o que você lembra sobre mim?"*) mostra o que ele anotou; `/memory delete N` esquece uma anotação, *"esquece isso"* esquece a última conversa e `/memory clear` esquece tudo, menos as pastas estudadas. Apagar uma conversa apaga o que veio dela, e `/conversations off` desliga o aprendizado também.
 
 A busca é por palavras, com plurais e flexões: *"backup"* não acha *"cópia de segurança"*. Ela precisa de duas palavras em comum com a pergunta (uma, se for rara, para as anotações), e conversas com mais de 90 dias pesam metade.
 
@@ -193,7 +193,7 @@ O prompt padrão fica em `src/config/config.py`, na função `build_system_promp
 - `/prompt Responda com mais detalhes, explique o porquê e dê exemplos quando o assunto exigir.`
 - `/prompt Use listas curtas e tópicos em vez de parágrafos longos.`
 
-As instruções ficam em `~/.voice_assistant/settings.json` (até 4.000 caracteres), entram em todas as conversas, valem a partir da próxima pergunta e são passadas ao modelo como parte do system prompt. `/prompt ver` mostra as atuais; `/prompt limpar` volta ao padrão. Elas valem para estilo e formato, mas não substituem as regras de ferramentas, autorização e privacidade.
+As instruções ficam em `~/.voice_assistant/settings.json` (até 4.000 caracteres), entram em todas as conversas, valem a partir da próxima pergunta e são passadas ao modelo como parte do system prompt. `/prompt view` mostra as atuais; `/prompt clear` volta ao padrão. Elas valem para estilo e formato, mas não substituem as regras de ferramentas, autorização e privacidade.
 
 ### KTasks
 
@@ -274,15 +274,15 @@ Sem a Cloudflare configurada, usa o Pollinations. Com ela, o Pollinations fica d
 1. Crie uma conta em [dash.cloudflare.com](https://dash.cloudflare.com/sign-up) (só e-mail e senha).
 2. Abra **AI → Workers AI** e clique em **Use REST API** (o Kepler usa só o modelo `flux-1-schnell`, que entra no plano gratuito; modelos como o FLUX.2 pedem plano pago). Ali aparece o **ID da conta** (32 letras e números).
 3. Na mesma página, em **Create a Workers AI API Token**, crie o token. Ele vem com as permissões **Workers AI: Read** e **Edit**, e só serve para isso.
-4. No Kepler, coloque os dois em **Configurações → Gerar imagens** e clique em **Conferir e salvar**. No terminal: `/imagens cloudflare <ID da conta> <token>`.
+4. No Kepler, coloque os dois em **Configurações → Gerar imagens** e clique em **Conferir e salvar**. No terminal: `/images cloudflare <ID da conta> <token>`.
 
-**Cota de consumo:** cada imagem da Cloudflare vem com os neurons que gastou (uns 173), e o Kepler soma o dia. A resposta, o `/imagens` e **Configurações → Gerar imagens** mostram algo como *"Cota de hoje na Cloudflare: 346 de 10.000 neurons (3%), dá umas 55 imagens até 21:00"*. Esse contador vê só o que o Kepler gerou. Para ele mostrar o total real da conta, incluindo o que você usar fora dele, edite o token em **My Profile → API Tokens** e acrescente a permissão **Account → Account Analytics → Read**. O Kepler passa a consultar as análises da Cloudflare (com um ou dois minutos de atraso) e usa o maior dos dois números.
+**Cota de consumo:** cada imagem da Cloudflare vem com os neurons que gastou (uns 173), e o Kepler soma o dia. A resposta, o `/images` e **Configurações → Gerar imagens** mostram algo como *"Cota de hoje na Cloudflare: 346 de 10.000 neurons (3%), dá umas 55 imagens até 21:00"*. Esse contador vê só o que o Kepler gerou. Para ele mostrar o total real da conta, incluindo o que você usar fora dele, edite o token em **My Profile → API Tokens** e acrescente a permissão **Account → Account Analytics → Read**. O Kepler passa a consultar as análises da Cloudflare (com um ou dois minutos de atraso) e usa o maior dos dois números.
 
-O token é conferido antes de ser salvo e fica no **KWallet** (pasta *Kepler* da carteira do KDE), nunca em arquivo; não aparece na conversa nem no histórico das setas. Com a carteira fechada, o KDE pede a senha dela. `/imagens` mostra qual serviço está em uso; `/imagens sair` apaga a conta. Também dá para usar as variáveis `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`.
+O token é conferido antes de ser salvo e fica no **KWallet** (pasta *Kepler* da carteira do KDE), nunca em arquivo; não aparece na conversa nem no histórico das setas. Com a carteira fechada, o KDE pede a senha dela. `/images` mostra qual serviço está em uso; `/images exit` apaga a conta. Também dá para usar as variáveis `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`.
 
 ### Mapas e localização
 
-O jeito mais confiável é salvar seu endereço: `/local Rua Exemplo 100, Santos`.
+O jeito mais confiável é salvar seu endereço: `/location Rua Exemplo 100, Santos`.
 
 Sem endereço salvo, ele pede permissão uma vez e estima a posição pelas redes Wi-Fi ao redor, com o serviço aberto [BeaconDB](https://beacondb.net). Onde não há cobertura, só se chega à região, e ele avisa em vez de listar lugares errados.
 
@@ -290,9 +290,9 @@ Os dados são do OpenStreetMap, um mapa colaborativo: pode faltar comércio em c
 
 ### Consultas ao Gemini
 
-O Kepler responde que não sabe quando não tem certeza e não encaminha perguntas ao Gemini por conta própria. Para consultar o Google Gemini, peça explicitamente, por exemplo: "pergunte ao Gemini como funciona X". Também dá para escolher o Gemini como cérebro na nuvem em **Configurações → Quem responde** ou com `/cerebro gemini`.
+O Kepler responde que não sabe quando não tem certeza e não encaminha perguntas ao Gemini por conta própria. Para consultar o Google Gemini, peça explicitamente, por exemplo: "pergunte ao Gemini como funciona X". Também dá para escolher o Gemini como cérebro na nuvem em **Configurações → Quem responde** ou com `/brain gemini`.
 
-- **Precisa de chave:** guarde uma chave gratuita do Google AI Studio com `/chave gemini <chave>` ou em **Configurações → Quem responde**. Ela fica no KWallet (o antigo `~/.voice_assistant/gemini.key` ainda funciona). Sem chave, nada é enviado: automatizar a página do Gemini contraria os termos de uso do Google.
+- **Precisa de chave:** guarde uma chave gratuita do Google AI Studio com `/key gemini <chave>` ou em **Configurações → Quem responde**. Ela fica no KWallet (o antigo `~/.voice_assistant/gemini.key` ainda funciona). Sem chave, nada é enviado: automatizar a página do Gemini contraria os termos de uso do Google.
 - **Na tela:** "abra o Gemini" abre a página no navegador com a pergunta já copiada, para você colar.
 
 ### Cérebro na nuvem (opcional)
@@ -305,17 +305,17 @@ Por padrão, quem responde é o modelo local, no computador: de graça e sem env
 | **Claude** (Anthropic) | Pago: cada mensagem é cobrada na sua conta | [console.anthropic.com](https://console.anthropic.com/settings/keys) |
 | **GPT** (OpenAI) | Pago: cada mensagem é cobrada na sua conta | [platform.openai.com](https://platform.openai.com/api-keys) |
 
-1. Ponha a chave em **Configurações → Quem responde** (**Adicionar uma chave**) ou com `/chave gemini|claude|gpt <chave>`. Ela é conferida (listar os modelos não custa nada) e guardada no **KWallet**, nunca em arquivo, e não aparece na conversa nem no histórico das setas.
-2. Escolha em **Quem responde**, no nome do modelo da barra de digitação ou com `/cerebro gemini|claude|gpt`. O modelo é escolhido sozinho (o de melhor custo-benefício que a conta tiver, como `claude-haiku-5-5`, `gemini-3.5-flash` ou `gpt-5-mini`); para outro, use a lista **Modelo** do serviço em Configurações → Quem responde, que mostra os modelos da sua conta, ou `/cerebro claude claude-sonnet-5-5`. As configurações mostram de onde vem cada chave (KWallet ou variável de ambiente) e o final dela. Se o serviço tirar do ar o modelo em uso, o Kepler troca sozinho pelo que o próprio serviço indica (ou o melhor que a conta tiver), avisa e responde, sem cair no modelo local.
-3. `/cerebro` mostra as opções e `/cerebro local` volta ao modelo local. `/chave claude sair` apaga a chave.
+1. Ponha a chave em **Configurações → Quem responde** (**Adicionar uma chave**) ou com `/key gemini|claude|gpt <chave>`. Ela é conferida (listar os modelos não custa nada) e guardada no **KWallet**, nunca em arquivo, e não aparece na conversa nem no histórico das setas.
+2. Escolha em **Quem responde**, no nome do modelo da barra de digitação ou com `/brain gemini|claude|gpt`. O modelo é escolhido sozinho (o de melhor custo-benefício que a conta tiver, como `claude-haiku-5-5`, `gemini-3.5-flash` ou `gpt-5-mini`); para outro, use a lista **Modelo** do serviço em Configurações → Quem responde, que mostra os modelos da sua conta, ou `/brain claude claude-sonnet-5-5`. As configurações mostram de onde vem cada chave (KWallet ou variável de ambiente) e o final dela. Se o serviço tirar do ar o modelo em uso, o Kepler troca sozinho pelo que o próprio serviço indica (ou o melhor que a conta tiver), avisa e responde, sem cair no modelo local.
+3. `/brain` mostra as opções e `/brain local` volta ao modelo local. `/key claude exit` apaga a chave.
 
-As habilidades funcionam igual. O modelo local fica de **reserva**: no modo offline, ou se o serviço falhar antes de responder (sem internet, conexão caída, resposta vazia, chave recusada, cota ou crédito esgotados), a resposta sai dele, com um aviso. Depois de uma falha, o serviço fica dois minutos de lado e a barra mostra *reserva do Claude*; o botão do aviso, ou `/cerebro claude`, tenta de novo na hora. Com um serviço na nuvem respondendo, o modelo local sai da RAM.
+As habilidades funcionam igual. O modelo local fica de **reserva**: no modo offline, ou se o serviço falhar antes de responder (sem internet, conexão caída, resposta vazia, chave recusada, cota ou crédito esgotados), a resposta sai dele, com um aviso. Depois de uma falha, o serviço fica dois minutos de lado e a barra mostra *reserva do Claude*; o botão do aviso, ou `/brain claude`, tenta de novo na hora. Com um serviço na nuvem respondendo, o modelo local sai da RAM.
 
 **O que muda na privacidade:** a conversa inteira, incluindo resultados das habilidades (o que estava na tela, arquivos lidos, o que os olhos viram), vai para o serviço escolhido.
 
 ### Servidores MCP
 
-O Kepler é cliente do [Model Context Protocol](https://modelcontextprotocol.io): as ferramentas de servidores MCP (arquivos, GitHub, bancos de dados, Notion e muitos outros) viram habilidades dele. A configuração fica em `~/.voice_assistant/mcp.json`, no mesmo formato do Claude Desktop. `/mcp editar` abre o arquivo, que já vem com modelos comentados (arquivos, Git, páginas da web, hora, memória, SQLite e GitHub): basta tirar as `//` das linhas de um deles e usar `/mcp recarregar`. Comentários (`//` e `/* */`) e vírgulas sobrando são aceitos, e um erro de digitação aparece no `/mcp` com a linha. Um servidor ligado fica assim:
+O Kepler é cliente do [Model Context Protocol](https://modelcontextprotocol.io): as ferramentas de servidores MCP (arquivos, GitHub, bancos de dados, Notion e muitos outros) viram habilidades dele. A configuração fica em `~/.voice_assistant/mcp.json`, no mesmo formato do Claude Desktop. `/mcp edit` abre o arquivo, que já vem com modelos comentados (arquivos, Git, páginas da web, hora, memória, SQLite e GitHub): basta tirar as `//` das linhas de um deles e usar `/mcp reload`. Comentários (`//` e `/* */`) e vírgulas sobrando são aceitos, e um erro de digitação aparece no `/mcp` com a linha. Um servidor ligado fica assim:
 
 ```json
 {
@@ -327,10 +327,10 @@ O Kepler é cliente do [Model Context Protocol](https://modelcontextprotocol.io)
 }
 ```
 
-- **Segredos no KWallet:** no lugar de um token, escreva `"kwallet:<nome>"` e guarde o valor com `/mcp segredo <nome> <valor>`. O valor não aparece na conversa nem no histórico.
+- **Segredos no KWallet:** no lugar de um token, escreva `"kwallet:<nome>"` e guarde o valor com `/mcp secret <nome> <valor>`. O valor não aparece na conversa nem no histórico.
 - **Locais e remotos:** servidores locais rodam como processos do Kepler (stdio) e terminam com ele; remotos usam Streamable HTTP e ficam desligados no modo offline. Login por OAuth não é suportado: use um token.
 - **Autorização:** ferramentas que o servidor marca como só leitura rodam direto; as demais pedem autorização a cada uso, até você escolher **livre** para elas em **Habilidades** (`/skills`). `"disabled": true` desliga um servidor sem apagar.
-- `/mcp` mostra os servidores e as ferramentas; `/mcp recarregar` reconecta depois de editar. O que cada servidor escreve na saída de erro fica em `~/.voice_assistant/mcp-logs/`.
+- `/mcp` mostra os servidores e as ferramentas; `/mcp reload` reconecta depois de editar. O que cada servidor escreve na saída de erro fica em `~/.voice_assistant/mcp-logs/`.
 
 As ferramentas entram no mesmo roteador das outras habilidades: dizer o nome do servidor (*"no GitHub, abra uma issue..."*) ajuda o Kepler a escolher.
 
@@ -338,41 +338,43 @@ As ferramentas entram no mesmo roteador das outras habilidades: dizer o nome do 
 
 | Comando | O que faz |
 | :--- | :--- |
-| `/texto` `/hibrido` `/voz` | Muda o modo |
+| `/text` `/hybrid` `/voice` | Muda o modo |
 | `/wake on\|off` | Espera a palavra "Kepler" antes de ouvir |
 | `/online` `/offline` | Libera ou bloqueia as funções de internet, sem perder a conversa |
-| `/cerebro [local\|gemini\|claude\|gpt] [modelo]` | Quem responde: o modelo local ou um serviço na nuvem com a sua chave |
-| `/chave gemini\|claude\|gpt <chave>\|sair` | Guarda no KWallet (ou apaga) a chave de API de um serviço |
-| `/mcp [recarregar\|editar\|segredo <nome> <valor>]` | Servidores MCP: estado, reconectar, editar o `mcp.json` e guardar tokens no KWallet |
-| `/local endereço\|auto\|apagar` | Onde você está |
-| `/nextcloud [endereço\|sair]` | Conecta suas tarefas e sua agenda. `/nextcloud tarefas <lista>` e `/nextcloud agenda <calendário>` escolhem onde salvar |
-| `/modelo [nome]` | Lista ou troca o modelo de IA ✱ |
-| `/desempenho [perfil]` | `economico`, `equilibrado` (padrão) ou `maximo` ✱ |
-| `/pensar [on\|off\|mostrar\|ocultar]` | Raciocinar antes de responder, nos modelos que têm esse modo (como o qwen3). Desligado por padrão. `mostrar` e `ocultar` decidem se o raciocínio aparece no terminal |
-| `/imagens [cloudflare <conta> <token>\|sair]` | Por onde as imagens são geradas: Pollinations, sem conta, ou Cloudflare, com uma conta gratuita |
-| `/eyes [on\|off]` | Kepler Eyes: a webcam reconhece objetos ao vivo. Sem argumento, mostra o que está vendo e quanto consome. Também `/olhos` |
+| `/brain [local\|gemini\|claude\|gpt] [model]` | Quem responde: o modelo local ou um serviço na nuvem com a sua chave |
+| `/key gemini\|claude\|gpt <key>\|exit` | Guarda no KWallet (ou apaga) a chave de API de um serviço |
+| `/mcp [reload\|edit\|secret <name> <value>]` | Servidores MCP: estado, reconectar, editar o `mcp.json` e guardar tokens no KWallet |
+| `/location address\|auto\|forget` | Onde você está |
+| `/nextcloud [address\|exit]` | Conecta suas tarefas e sua agenda. `/nextcloud tasks <list>` e `/nextcloud calendar <calendar>` escolhem onde salvar |
+| `/model [name]` | Lista ou troca o modelo de IA ✱ |
+| `/performance [profile]` | `economico`/`economic`, `equilibrado`/`balanced` (padrão) ou `maximo`/`maximum` ✱ |
+| `/thinking [on\|off\|show\|hide]` | Raciocinar antes de responder, nos modelos que têm esse modo (como o qwen3). Desligado por padrão. `show` e `hide` decidem se o raciocínio aparece no terminal |
+| `/images [cloudflare <account> <token>\|exit]` | Por onde as imagens são geradas: Pollinations, sem conta, ou Cloudflare, com uma conta gratuita |
+| `/eyes [on\|off]` | Kepler Eyes: a webcam reconhece objetos ao vivo. Sem argumento, mostra o que está vendo e quanto consome |
 | `/ktasks [on\|off]` | Liga ou desliga a integração com o KTasks: tarefas, rotina e agenda do dia |
-| `/transcricao [modelo]` | `base` (padrão, mais leve) ou `small` (entende melhor, três vezes mais lento) ✱ |
-| `/tema [nome]` | No terminal: `kepler`, `ambar`, `matrix`, `dracula`, `nord` ou `claro` ✱ |
-| `/nome [novo nome]` | Troca o nome do assistente ✱ |
-| `/copiar` | Copia a última resposta |
-| `/refazer` | Responde de novo a última pergunta, sem usar a resposta guardada |
-| `/eu [nome <nome>\|email <e-mail>\|sistema]` | Seu nome e e-mail, lidos das Configurações do Sistema (Usuários) ou do perfil de e-mail do KDE. Dá para escrever outros, e `sistema` volta aos do sistema. O nome vai para o modelo; o e-mail, só para o modelo local |
-| `/exemplos [assunto]` | O que você pode pedir, por assunto |
-| `/preferencias [texto\|apagar N\|limpar]` | O que ele deve lembrar sobre você em todas as conversas |
-| `/prompt [texto\|ver\|limpar]` | Instruções personalizadas acrescentadas ao system prompt em todas as conversas, como pedir mais detalhes ou outro formato. Também em Configurações → Você e o assistente. O prompt padrão fica em `src/config/config.py` (`build_system_prompt`) |
-| `/memoria [apagar N\|isso\|limpar]` | O que ele aprendeu nas conversas e nos arquivos lidos, e como esquecer. `/esquecer` esquece a última conversa |
-| `/conversas [buscar termo\|abrir N\|apagar N\|on\|off]` | Lista, busca, reabre e apaga as conversas guardadas |
-| `/salvar [arquivo]` | Salva a conversa em Markdown |
-| `/doc [limpar]` | Mostra ou fecha o documento aberto |
+| `/transcription [model]` | `base` (padrão, mais leve) ou `small` (entende melhor, três vezes mais lento) ✱ |
+| `/theme [name]` | No terminal: `kepler`, `ambar`, `matrix`, `dracula`, `nord` ou `claro` ✱ |
+| `/name [new name]` | Troca o nome do assistente ✱ |
+| `/copy` | Copia a última resposta |
+| `/redo` | Responde de novo a última pergunta, sem usar a resposta guardada |
+| `/me [name <name>\|email <email>\|system]` | Seu nome e e-mail, lidos das Configurações do Sistema (Usuários) ou do perfil de e-mail do KDE. Dá para escrever outros, e `system` volta aos do sistema. O nome vai para o modelo; o e-mail, só para o modelo local |
+| `/examples [subject]` | O que você pode pedir, por assunto |
+| `/preferences [text\|delete N\|clear]` | O que ele deve lembrar sobre você em todas as conversas |
+| `/prompt [text\|view\|clear]` | Instruções personalizadas acrescentadas ao system prompt em todas as conversas, como pedir mais detalhes ou outro formato. Também em Configurações → Você e o assistente. O prompt padrão fica em `src/config/config.py` (`build_system_prompt`) |
+| `/memory [delete N\|that\|clear]` | O que ele aprendeu nas conversas e nos arquivos lidos, e como esquecer. `/forget` esquece a última conversa |
+| `/conversations [search term\|open N\|delete N\|on\|off]` | Lista, busca, reabre e apaga as conversas guardadas |
+| `/save [file]` | Salva a conversa em Markdown |
+| `/doc [clear]` | Mostra ou fecha o documento aberto |
 | `/compact` | Resume a conversa com o modelo, para liberar contexto |
-| `/limpar` | Começa uma conversa nova |
-| `/excluir` | Exclui a conversa, fecha o documento aberto e apaga as perguntas dela do histórico das setas. Pede confirmação e mantém o que você salvou com `/salvar` |
-| `/bom`, `/ruim [motivo] [comentário]` | Diz se a última resposta funcionou e o que você esperava. Motivos, como na janela: `entendeu`, `ouviu`, `acao`, `nao_fez`, `informacao`, `demorou` (ex.: `/ruim ouviu,demorou pedi o clima de Recife`). `/avaliar boa\|ruim` também vale |
-| `/avaliacoes [exportar\|apagar\|on\|off]` | Mostra como ele tem funcionado, salva um relatório ou controla o registro ✱ |
-| `/skills [nome] [ação] [permissão]` | Lista as habilidades, mostra uma delas ou muda a permissão: `/skills docker perguntar`, `/skills terminal exec desligada` ✱ |
-| `/versao` | Versão, commit e ambiente desta instalação. Na janela, fica em Configurações → Sobre o Kepler. Também `kepler --version` |
-| `/status` `/ajuda` `/sair` | Estado do computador, ajuda e encerrar |
+| `/clear` | Começa uma conversa nova |
+| `/delete` | Exclui a conversa, fecha o documento aberto e apaga as perguntas dela do histórico das setas. Pede confirmação e mantém o que você salvou com `/save` |
+| `/good`, `/bad [reason] [comment]` | Diz se a última resposta funcionou e o que você esperava. Motivos, como na janela: `entendeu`/`misunderstood`, `ouviu`/`heard`, `acao`/`action`, `nao_fez`/`notdone`, `informacao`/`information`, `demorou`/`slow` (ex.: `/bad heard,slow pedi o clima de Recife`). `/rate good\|bad` também vale |
+| `/ratings [export\|delete\|on\|off]` | Mostra como ele tem funcionado, salva um relatório ou controla o registro ✱ |
+| `/skills [name] [action] [permission]` | Lista as habilidades, mostra uma delas ou muda a permissão: `/skills docker ask`, `/skills terminal exec off` ✱ |
+| `/version` | Versão, commit e ambiente desta instalação. Na janela, fica em Configurações → Sobre o Kepler. Também `kepler --version`. Também `/about` |
+| `/status` `/help` `/exit` | Estado do computador, ajuda e encerrar |
+
+Os nomes dos comandos são sempre em inglês; a descrição e a ajuda de cada um (e os argumentos mostrados nela) seguem o idioma do sistema (`pt` ou `en`, com inglês como reserva). Os argumentos em português continuam sendo aceitos como sinônimos.
 
 ✱ A escolha fica salva.
 
@@ -394,7 +396,7 @@ No terminal:
 - A barra de digitação fica sempre visível. O que você enviar durante uma resposta entra em uma fila.
 - Ao sair, a conversa volta para o histórico do terminal, até as últimas 4.000 linhas.
 - Quando a conversa fica longa, as partes antigas são encurtadas sozinhas, sem usar o modelo: ficam o começo de cada pergunta e de cada resposta.
-- Por voz, ele atende por "Kepler". Se você trocar o nome com `/nome`, a palavra de ativação só muda se houver um detector treinado para o nome novo (já existe um para "Jarvis").
+- Por voz, ele atende por "Kepler". Se você trocar o nome com `/name`, a palavra de ativação só muda se houver um detector treinado para o nome novo (já existe um para "Jarvis").
 
 ## Privacidade e segurança
 
@@ -425,9 +427,9 @@ O Kepler Eyes é local: as imagens da câmera ficam só na memória e nunca vão
 - **Arquivos:** chaves e `.env` são bloqueados. Outros arquivos ocultos pedem autorização.
 - **Páginas:** passam por um proxy local que recusa endereços da rede interna. Links que você não escreveu e que não vieram de uma busca pedem autorização.
 - **Registro:** as ações sensíveis ficam em `~/.voice_assistant/audit.log`. Veja também a [política de segurança](SECURITY.md).
-- **Conversas guardadas:** as perguntas e respostas ficam em `~/.voice_assistant/historico`, legíveis só pelo seu usuário, para você reabrir depois. O que páginas, arquivos e outras habilidades devolveram não é guardado. Ficam as 200 conversas mais recentes; `/conversas apagar` ou **Excluir** apagam uma conversa, e `/conversas off` deixa de guardar.
-- **Memória:** fica em `~/.voice_assistant/memoria.db`, no computador. Só o que você mesmo disse vira anotação, e o que veio da internet, da tela ou da área de transferência não é guardado. Os trechos lembrados vão junto da pergunta marcados como consulta, nunca como ordem. Veja e apague com `/memoria`.
-- **Funcionamento:** cada pedido gera uma linha com as habilidades usadas, o tempo e as falhas, sem o texto da conversa. O pedido só é guardado quando você avalia a resposta; se a avaliação for ruim, vão junto a resposta e o que as habilidades devolveram. Nada é enviado, e `/avaliacoes off` desliga o registro.
+- **Conversas guardadas:** as perguntas e respostas ficam em `~/.voice_assistant/historico`, legíveis só pelo seu usuário, para você reabrir depois. O que páginas, arquivos e outras habilidades devolveram não é guardado. Ficam as 200 conversas mais recentes; `/conversations delete` ou **Excluir** apagam uma conversa, e `/conversations off` deixa de guardar.
+- **Memória:** fica em `~/.voice_assistant/memoria.db`, no computador. Só o que você mesmo disse vira anotação, e o que veio da internet, da tela ou da área de transferência não é guardado. Os trechos lembrados vão junto da pergunta marcados como consulta, nunca como ordem. Veja e apague com `/memory`.
+- **Funcionamento:** cada pedido gera uma linha com as habilidades usadas, o tempo e as falhas, sem o texto da conversa. O pedido só é guardado quando você avalia a resposta; se a avaliação for ruim, vão junto a resposta e o que as habilidades devolveram. Nada é enviado, e `/ratings off` desliga o registro.
 
 **Onde ficam seus dados:**
 
@@ -437,7 +439,7 @@ O Kepler Eyes é local: as imagens da câmera ficam só na memória e nunca vão
 ├── input_history     # O que você digitou
 ├── notes.txt         # Notas e lembretes
 ├── memoria.db        # Memória: o que você contou, conversas, trechos de arquivos lidos e das pastas estudadas
-├── conversas/        # Conversas salvas com /salvar
+├── conversas/        # Conversas salvas com /save
 ├── historico/        # Conversas guardadas para reabrir (só perguntas e respostas)
 ├── screenshots/      # Capturas de tela
 ├── scratch/          # Arquivos temporários
@@ -471,9 +473,9 @@ O projeto foi feito para computadores sem placa de vídeo e com pouca RAM.
 
 - **Janela separada:** a interface roda em outro processo e não trava enquanto o modelo trabalha. Escondida por um minuto e meio, ela sai da memória; na bandeja, o Kepler ocupa cerca de 150 MB, e mais 180 MB e um décimo de um núcleo com a palavra de ativação ligada.
 
-**Raciocínio:** `/pensar on`, a frase *"ativar raciocínio"* ou a chave em Configurações fazem o modelo pensar antes de responder. Só vale para modelos que têm esse modo (o `qwen2.5:3b-instruct` padrão não tem). Ajuda em contas e problemas de vários passos, mas na CPU cada resposta passa a levar de dezenas de segundos a minutos: num teste com o `qwen3:1.7b`, a mesma pergunta levou 1,2 s sem raciocínio e 12,8 s com ele. O raciocínio não entra na resposta nem no histórico: aparece à parte (na janela, num bloco recolhível; no terminal, em cinza antes da resposta, ou oculto com `/pensar ocultar`), e o rodapé mostra quanto tempo ele levou.
+**Raciocínio:** `/thinking on`, a frase *"ativar raciocínio"* ou a chave em Configurações fazem o modelo pensar antes de responder. Só vale para modelos que têm esse modo (o `qwen2.5:3b-instruct` padrão não tem). Ajuda em contas e problemas de vários passos, mas na CPU cada resposta passa a levar de dezenas de segundos a minutos: num teste com o `qwen3:1.7b`, a mesma pergunta levou 1,2 s sem raciocínio e 12,8 s com ele. O raciocínio não entra na resposta nem no histórico: aparece à parte (na janela, num bloco recolhível; no terminal, em cinza antes da resposta, ou oculto com `/thinking hide`), e o rodapé mostra quanto tempo ele levou.
 
-`/desempenho` define quantos núcleos o modelo usa. O padrão é o `equilibrado`, que chega perto da velocidade do `maximo` e deixa um núcleo livre para o resto do computador. Medido em um i5-1035G1 (4 núcleos) com `qwen2.5:3b-instruct`:
+`/performance` define quantos núcleos o modelo usa. O padrão é o `equilibrado`, que chega perto da velocidade do `maximo` e deixa um núcleo livre para o resto do computador. Medido em um i5-1035G1 (4 núcleos) com `qwen2.5:3b-instruct`:
 
 | Perfil | Núcleos | CPU da máquina | Leitura do pedido | Escrita |
 | :--- | :---: | :---: | :---: | :---: |
@@ -481,7 +483,7 @@ O projeto foi feito para computadores sem placa de vídeo e com pouca RAM.
 | `equilibrado` | 3 | 37% | 76 tokens/s | 10,6 tokens/s |
 | `maximo` | 4 | 49% | 97 tokens/s | 11,6 tokens/s |
 
-Se faltar RAM, use um modelo menor com `/modelo` ou reduza `KEPLER_NUM_CTX` para `4096`. No serviço do Ollama, `OLLAMA_FLASH_ATTENTION=1` e `OLLAMA_KV_CACHE_TYPE=q8_0` também reduzem a memória do contexto (uns 140 MB com o padrão), sem mudar o que o Kepler responde.
+Se faltar RAM, use um modelo menor com `/model` ou reduza `KEPLER_NUM_CTX` para `4096`. No serviço do Ollama, `OLLAMA_FLASH_ATTENTION=1` e `OLLAMA_KV_CACHE_TYPE=q8_0` também reduzem a memória do contexto (uns 140 MB com o padrão), sem mudar o que o Kepler responde.
 
 **Modelos num HD:** se a pasta de modelos do Ollama estiver num disco mecânico, carregar o modelo leva uns 30 s; num SSD, poucos segundos. Isso acontece ao abrir e depois de 10 minutos parado.
 
@@ -494,10 +496,10 @@ Quase tudo se ajusta pelos comandos. Estas variáveis de ambiente cobrem o resto
 | `OLLAMA_URL` | `http://localhost:11434/api/chat` | Servidor do Ollama |
 | `OLLAMA_MODEL` | última escolha ou `qwen2.5:3b-instruct` | Modelo de IA |
 | `KEPLER_NUM_CTX` | `8192` | Tamanho do contexto, em tokens |
-| `KEPLER_NUM_THREAD` | conforme `/desempenho` | Núcleos usados pelo modelo |
+| `KEPLER_NUM_THREAD` | conforme `/performance` | Núcleos usados pelo modelo |
 | `KEPLER_KEEP_ALIVE` | `600` | Segundos parado até o modelo sair da RAM |
 | `KEPLER_AUDIO_IDLE` | `180` | Segundos parados até a voz e a transcrição saírem da RAM |
-| `WHISPER_MODEL_SIZE` | conforme `/transcricao` | Modelo de transcrição |
+| `WHISPER_MODEL_SIZE` | conforme `/transcription` | Modelo de transcrição |
 | `WHISPER_LANG` | `pt` | Idioma da transcrição |
 | `PIPER_VOICE` | voz Cadu | Arquivo `.onnx` da voz |
 | `GEMINI_API_KEY` | nenhuma | Chave do Gemini, no lugar do KWallet |

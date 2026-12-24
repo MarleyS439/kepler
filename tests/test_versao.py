@@ -38,7 +38,7 @@ class VersionTest(unittest.TestCase):
 
         console = Console(file=io.StringIO(), width=80, theme=theme._rich_theme(theme.palette()), highlight=False)
         with patch.object(commands, "console", console):
-            self.assertTrue(commands.handle_command("/versao"))
+            self.assertTrue(commands.handle_command("/version"))
         output = console.file.getvalue()
         self.assertIn(version.short(), output)
         self.assertIn(version.info()["system"], output)
@@ -48,7 +48,7 @@ class VersionTest(unittest.TestCase):
     def test_aliases_and_spoken_phrase(self):
         from ui.commands import COMMANDS, find_command
 
-        for name in ("/versao", "/versão", "/version", "/sobre"):
-            self.assertEqual(find_command(name).names[0], "/versao")
-        command = next(item for item in COMMANDS if item.names[0] == "/versao")
+        for name in ("/version", "/about"):
+            self.assertEqual(find_command(name).names[0], "/version")
+        command = next(item for item in COMMANDS if item.names[0] == "/version")
         self.assertIn("qual e a sua versao", command.phrases)

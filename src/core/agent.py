@@ -299,7 +299,7 @@ class Agent:
             if reply.truncated and reply.thinking_tokens:
                 reply.text = (
                     "O raciocínio usou todo o limite antes de chegar à resposta. Tente uma pergunta mais direta, "
-                    "ou desligue o raciocínio com /pensar off."
+                    "ou desligue o raciocínio com /thinking off."
                 )
             else:
                 reply.text = "Não consegui concluir esse pedido. Pode reformular?"

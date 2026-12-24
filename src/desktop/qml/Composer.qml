@@ -59,9 +59,9 @@ QQC2.Pane {
     // Escolhe um modelo do Ollama; se um serviço na nuvem respondia, volta ao local
     function useLocal(name: string): void {
         if (backend.state.brain_name !== "local")
-            backend.command("/cerebro local");
+            backend.command("/brain local");
         if (name !== backend.state.model)
-            backend.command(`/modelo ${name}`);
+            backend.command(`/model ${name}`);
     }
 
     function tokens(value: int): string {
@@ -452,21 +452,21 @@ QQC2.Pane {
                         icon.name: "input-keyboard"
                         checkable: true
                         checked: backend.state.mode === "texto"
-                        onTriggered: backend.command("/texto")
+                        onTriggered: backend.command("/text")
                     }
                     QQC2.MenuItem {
                         text: "Híbrido: digitar e ouvir"
                         icon.name: "audio-volume-high"
                         checkable: true
                         checked: backend.state.mode === "hibrido"
-                        onTriggered: backend.command("/hibrido")
+                        onTriggered: backend.command("/hybrid")
                     }
                     QQC2.MenuItem {
                         text: "Voz: falar e ouvir"
                         icon.name: "audio-input-microphone"
                         checkable: true
                         checked: backend.state.mode === "voz"
-                        onTriggered: backend.command("/voz")
+                        onTriggered: backend.command("/voice")
                     }
                 }
             }
@@ -597,7 +597,7 @@ QQC2.Pane {
                                 text: modelData
                                 checkable: true
                                 checked: backend.state.brain_name === service.modelData.name && service.modelData.model === modelData
-                                onTriggered: backend.command(`/cerebro ${service.modelData.name} ${modelData}`)
+                                onTriggered: backend.command(`/brain ${service.modelData.name} ${modelData}`)
                             }
                             onObjectAdded: (index, object) => service.insertItem(index, object)
                             onObjectRemoved: (index, object) => service.removeItem(object)
@@ -633,7 +633,7 @@ QQC2.Pane {
                 font: Kirigami.Theme.smallFont
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.text: "Documento aberto. Clique para fechar"
-                onClicked: backend.command("/doc limpar")
+                onClicked: backend.command("/doc clear")
             }
             // Uso de memória da máquina, ao lado do contexto: anel + porcentagem, cor muda quando a memória aperta
             // (leitura leve de /proc). Clicar abre os detalhes (memória, CPU e swap), igual ao botão de contexto.

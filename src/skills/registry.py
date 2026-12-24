@@ -149,7 +149,7 @@ class SkillRegistry:
         label = f"{name}:{action}" if action else name
         if level == policy.OFF:
             audit_log(name, action, "", "BLOCKED_BY_POLICY")
-            return f"Aviso: você desligou isto em {title}. Para religar, use /skills {name} livre."
+            return f"Aviso: você desligou isto em {title}. Para religar, use /skills {name} free."
         detail = " · ".join(f"{key}: {value}" for key, value in args.items() if key != "action" and value not in (None, ""))
         if confirm_user_action(f"{title} ({label})", detail if len(detail) <= 2000 else detail[:2000] + "… [cortado]"):
             return ""

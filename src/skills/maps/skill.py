@@ -221,7 +221,7 @@ class MapsSkill(Skill):
         if not place.precise:
             raise LocationError(
                 f"Só consegui uma localização aproximada, com margem de {format_distance(place.accuracy / 1000)}. "
-                "Informe onde você está com /local <endereço>."
+                "Informe onde você está com /location <endereço>."
             )
         return place
 
@@ -229,7 +229,7 @@ class MapsSkill(Skill):
     def _where() -> str:
         saved = location.saved_place()
         if saved:
-            return f"Seu local salvo é {saved.name}. Para detectar de novo, use /local auto."
+            return f"Seu local salvo é {saved.name}. Para detectar de novo, use /location auto."
         place = location.current_place()
         item = _nominatim("reverse", lat=place.lat, lon=place.lon, zoom=17 if place.precise else 10)
         margin = format_distance(place.accuracy / 1000)
@@ -237,7 +237,7 @@ class MapsSkill(Skill):
             return f"Você está perto de {format_address(item)} (margem de {margin}, pelas redes Wi-Fi)."
         return (
             f"Só consegui a região: {format_address(item)}, com margem de {margin}. Pode estar errada. "
-            "Informe o endereço com /local <endereço>."
+            "Informe o endereço com /location <endereço>."
         )
 
     def _nearby(self, query: str, near: str) -> str:

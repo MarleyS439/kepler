@@ -29,7 +29,7 @@ def _document(arg: str) -> None:
         rt.active_context.clear()
         rt.notice(f"'{document['name']}' deixou de ser o documento ativo.")
     else:
-        rt.notice(f"{document['name']} ({document['type']}), {len(document.get('full_text', ''))} caracteres. Feche com /doc limpar.")
+        rt.notice(f"{document['name']} ({document['type']}), {len(document.get('full_text', ''))} caracteres. Feche com /doc clear.")
 
 
 def _last_answer() -> str:
@@ -73,17 +73,17 @@ def _conversations(arg: str) -> None:
         conversations.set_enabled(action == "on")
         rt.notice("As conversas serão guardadas." if action == "on" else "As conversas não serão mais guardadas. As que já estão continuam até você apagar.")
         return
-    if action in ("abrir", "apagar"):
+    if action in ("abrir", "open", "apagar", "delete", "remove", "excluir"):
         found = _find_conversation(rest)
         if not found:
-            rt.notice(f"Não achei a conversa \"{rest}\". Use /conversas para ver a lista.", "warn", "·")
-        elif action == "apagar":
+            rt.notice(f"Não achei a conversa \"{rest}\". Use /conversations para ver a lista.", "warn", "·")
+        elif action in ("apagar", "delete", "remove", "excluir"):
             conversations.delete(found)
             rt.notice("Conversa apagada.")
         else:
             _open_conversation(found)
         return
-    query = rest if action == "buscar" else arg.strip()
+    query = rest if action in ("buscar", "search", "procurar") else arg.strip()
     items = conversations.listing(query, limit=15)
     if not items:
         rt.notice("Nenhuma conversa encontrada." if query else "Ainda não há conversas guardadas.", "dim2", "·")
@@ -93,7 +93,7 @@ def _conversations(arg: str) -> None:
         when = item["updated"].replace("T", " ")[:16]
         table.add_row(str(number), when, item["title"], ("1 pergunta" if item["questions"] == 1 else f"{item['questions']} perguntas") + (" · atual" if item["current"] else ""))
     rt.console.print(table)
-    rt.console.print(Text("  /conversas abrir N continua uma delas; /conversas apagar N apaga.", "dim2"))
+    rt.console.print(Text("  /conversations open N continua uma delas; /conversations delete N apaga.", "dim2"))
 
 
 def _find_conversation(reference: str) -> Optional[str]:
@@ -130,14 +130,14 @@ def _preferences(arg: str) -> None:
     """Lista, guarda e apaga as preferências que entram em todas as conversas."""
     action, _, rest = arg.strip().partition(" ")
     folded = normalize_input(action)
-    if folded in ("apagar", "esquecer") and rest.strip().isdigit():
+    if folded in ("apagar", "esquecer", "delete", "remove", "forget") and rest.strip().isdigit():
         removed = preferences.remove(int(rest))
         rt.notice("Preferência apagada." if removed else "Não há preferência com esse número.", "ok" if removed else "warn", "✓" if removed else "·")
-    elif folded in ("limpar", "esquecer") and not rest.strip():
+    elif folded in ("limpar", "esquecer", "clear", "forget") and not rest.strip():
         preferences.clear()
         rt.notice("Esqueci todas as preferências.")
-    elif arg.strip() and folded not in ("lista", "listar", "ver"):
-        rt.notice(preferences.add(rest if folded in ("adicionar", "guardar") else arg))
+    elif arg.strip() and folded not in ("lista", "listar", "ver", "list", "show", "view"):
+        rt.notice(preferences.add(rest if folded in ("adicionar", "guardar", "add", "store", "save") else arg))
     else:
         items = preferences.load()
         if not items:
@@ -145,7 +145,7 @@ def _preferences(arg: str) -> None:
             return
         for number, item in enumerate(items, 1):
             rt.console.print(Text(f"  {number}  {item}"))
-        rt.console.print(Text("  /preferencias apagar N esquece uma; /preferencias limpar esquece todas.", "dim2"))
+        rt.console.print(Text("  /preferences delete N esquece uma; /preferences clear esquece todas.", "dim2"))
         return
     from memory.memory import refresh_system_prompt
 
@@ -161,7 +161,7 @@ def _prompt(arg: str) -> None:
     word = parts[0] if parts else ""
     rest = parts[1] if len(parts) > 1 else ""
     folded = normalize_input(word)
-    if not text or (folded in ("ver", "mostrar", "lista", "listar") and not rest.strip()):
+    if not text or (folded in ("ver", "mostrar", "lista", "listar", "view", "show", "list") and not rest.strip()):
         current = instructions.load()
         if not current:
             rt.notice(
@@ -172,9 +172,9 @@ def _prompt(arg: str) -> None:
             return
         rt.console.print(Text("Instruções personalizadas (system prompt):", "heading"))
         rt.console.print(Text(current))
-        rt.console.print(Text("  /prompt <texto> substitui; /prompt limpar apaga.", "dim2"))
+        rt.console.print(Text("  /prompt <texto> substitui; /prompt clear apaga.", "dim2"))
         return
-    if folded in ("limpar", "apagar", "esquecer", "resetar", "reset") and not rest.strip():
+    if folded in ("limpar", "apagar", "esquecer", "resetar", "reset", "clear", "delete", "forget", "remove") and not rest.strip():
         instructions.clear()
         refresh_system_prompt()
         rt.notice("Instruções personalizadas removidas. Voltei ao prompt padrão.")
@@ -194,14 +194,14 @@ def _me(arg: str) -> None:
 
     action, _, rest = arg.strip().partition(" ")
     folded = normalize_input(action)
-    if folded == "nome" and rest.strip():
+    if folded in ("nome", "name") and rest.strip():
         error = profile.save(name=rest)
     elif folded in ("email", "e-mail") and rest.strip():
         error = profile.save(email=rest)
-    elif folded in ("sistema", "desktop", "padrao"):
+    elif folded in ("sistema", "desktop", "padrao", "system", "default"):
         error = profile.save(name="", email="")
     elif arg.strip():
-        rt.notice("Use /eu nome <seu nome>, /eu email <seu e-mail> ou /eu sistema (volta ao das Configurações do Sistema).", "dim2", "·")
+        rt.notice("Use /me name <seu nome>, /me email <seu e-mail> ou /me system (volta ao das Configurações do Sistema).", "dim2", "·")
         return
     else:
         current = profile.load()
@@ -213,7 +213,7 @@ def _me(arg: str) -> None:
         table.add_row("Vem de", current.get("source", ""))
         rt.console.print()
         rt.console.print(table)
-        rt.console.print(Text("  /eu nome <nome> ou /eu email <e-mail> escreve outro; /eu sistema volta ao do sistema. "
+        rt.console.print(Text("  /me name <nome> ou /me email <e-mail> escreve outro; /me system volta ao do sistema. "
                            "O e-mail só vai para o modelo local, nunca para a nuvem.", "dim2"))
         return
     if error:
@@ -236,13 +236,13 @@ def _examples(arg: str) -> None:
         if not wanted or wanted in normalize_input(example.group) or wanted in normalize_input(example.text):
             groups.setdefault(example.group, []).append(example.text.strip() + ("…" if not example.complete else ""))
     if not groups:
-        rt.notice("Nenhum exemplo com essa palavra. /exemplos sem nada mostra todos.", "dim2", "·")
+        rt.notice("Nenhum exemplo com essa palavra. /examples sem nada mostra todos.", "dim2", "·")
         return
     for group, items in groups.items():
         rt.console.print(Text(f"\n  {group}", "heading"))
         for item in items:
             rt.console.print(Text(f"    • {item}"))
-    rt.console.print(Text("\n  Escreva do seu jeito: não precisa ser igual. /exemplos <assunto> filtra, como /exemplos lugares.", "dim2"))
+    rt.console.print(Text("\n  Escreva do seu jeito: não precisa ser igual. /examples <assunto> filtra, como /examples lugares.", "dim2"))
 
 
 def _memory(arg: str) -> None:
@@ -252,24 +252,24 @@ def _memory(arg: str) -> None:
     action, _, rest = arg.strip().partition(" ")
     folded = normalize_input(action)
     facts = recall.facts()
-    if folded in ("apagar", "esquecer") and rest.strip().isdigit():
+    if folded in ("apagar", "esquecer", "delete", "forget", "remove") and rest.strip().isdigit():
         number = int(rest)
         removed = 1 <= number <= len(facts) and recall.forget(facts[number - 1][0])
         rt.notice("Esqueci essa." if removed else "Não há anotação com esse número.", "ok" if removed else "warn", "✓" if removed else "·")
-    elif folded in ("isso", "ultima", "esquecer") and not rest.strip():
+    elif folded in ("isso", "ultima", "esquecer", "that", "last", "forget") and not rest.strip():
         if recall.forget_last():
             rt.notice("Esqueci a última conversa e o que anotei dela.")
         else:
             rt.notice("Não guardei nada da última resposta.", "dim2", "·")
-    elif folded == "limpar" and not rest.strip():
+    elif folded in ("limpar", "clear", "reset") and not rest.strip():
         recall.clear((TURN, FACT, DOC))
-        rt.notice("Esqueci as conversas, as anotações e os documentos lidos. As pastas estudadas continuam (/memoria estudo limpar).")
-    elif folded == "estudo" and normalize_input(rest) == "limpar":
+        rt.notice("Esqueci as conversas, as anotações e os documentos lidos. As pastas estudadas continuam (/memory study clear).")
+    elif folded in ("estudo", "study") and normalize_input(rest) in ("limpar", "clear", "forget", "esquecer"):
         recall.clear((STUDY,))
         rt.notice("Esqueci as pastas estudadas.")
     else:
         if not conversations.enabled():
-            rt.notice("O aprendizado está desligado junto com o guardar conversas (/conversas on liga).", "warn", "·")
+            rt.notice("O aprendizado está desligado junto com o guardar conversas (/conversations on liga).", "warn", "·")
         if facts:
             rt.console.print(Text("  O que anotei sobre você:", "dim2"))
             for number, (_, text) in enumerate(facts, 1):
@@ -281,8 +281,8 @@ def _memory(arg: str) -> None:
             f"e {recall.count(STUDY)} de pastas estudadas.", "dim2"))
         folders = recall.studied()
         if folders:
-            rt.console.print(Text("  Pastas estudadas: " + ", ".join(folders) + " (/memoria estudo limpar esquece).", "dim2"))
-        rt.console.print(Text("  /memoria apagar N esquece uma anotação; /memoria isso, a última conversa; /memoria limpar, tudo.", "dim2"))
+            rt.console.print(Text("  Pastas estudadas: " + ", ".join(folders) + " (/memory study clear esquece).", "dim2"))
+        rt.console.print(Text("  /memory delete N esquece uma anotação; /memory that, a última conversa; /memory clear, tudo.", "dim2"))
 
 
 def _export(arg: str) -> None:
@@ -336,7 +336,7 @@ def _delete(arg: str) -> None:
     """Exclui a conversa. A janela já confirmou no próprio diálogo quando envia 'sim'."""
     from ui import prompt
 
-    if normalize_input(arg) != "sim" and not rt.guardrails.confirm_user_action(
+    if normalize_input(arg) not in ("sim", "yes") and not rt.guardrails.confirm_user_action(
         "Excluir a conversa", "As mensagens, o documento aberto e as perguntas no histórico serão apagados. Não dá para desfazer."
     ):
         rt.notice("A conversa foi mantida.", "dim2", "·")

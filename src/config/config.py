@@ -139,7 +139,7 @@ RICH_REPLIES: bool = False
 # Raciocínio antes de responder ("thinking"), nos modelos que têm esse modo. Desligado por padrão: na CPU,
 # pensar costuma custar de dezenas de segundos a minutos por resposta.
 THINKING: bool = settings.load().get("thinking") is True
-# No terminal, o raciocínio aparece em cinza antes da resposta (/pensar mostrar | ocultar); a janela tem o próprio botão
+# No terminal, o raciocínio aparece em cinza antes da resposta (/thinking mostrar | hide); a janela tem o próprio botão
 SHOW_REASONING: bool = settings.load().get("show_reasoning") is not False
 # Preview de links na janela: ao passar o mouse sobre um link da conversa, mostra título e descrição do site.
 # Desligado por padrão porque cada preview faz uma busca na web (sempre pela mesma verificação de destino das demais).
