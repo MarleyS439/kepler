@@ -1,0 +1,311 @@
+"""Integrações externas: nuvem, chaves, MCP, imagens, olhos, KTasks e Nextcloud."""
+
+import subprocess
+
+from rich.text import Text
+
+from actions.intent_router import normalize_input
+from memory.fast_cache import fast_cache
+from skills.nextcloud import client as nextcloud
+from skills.nextcloud.skill import choose as choose_list
+from ui.render import activity
+
+from . import _runtime as rt
+
+
+def _brain(arg: str) -> None:
+    """Escolhe quem responde: o modelo local ou um serviço na nuvem com a sua chave."""
+    from core import cloud
+
+    words = arg.split()
+    if not words:
+        for name in ("local", *cloud.PROVIDERS):
+            info = cloud.PROVIDERS.get(name)
+            active = name == (cloud.active() or "local")
+            title = f"Local ({rt.config.OLLAMA_MODEL})" if name == "local" else f"{info.label} ({cloud.model(name)})"
+            source = {"env": f"chave em {info.env}", "wallet": "chave no KWallet"}.get(cloud.key_source(name), "") if info else ""
+            detail = ("no computador, de graça e privado" if name == "local" else
+                      ("sem chave: /chave " + name + " <chave>") if not cloud.key(name) else
+                      f"{source} ({cloud.key_hint(name)}), " + ("cota gratuita do Google" if info.free else "pago, na sua conta da " + info.company))
+            if info and cloud.paused(name):
+                detail += f" · falhou há pouco: {cloud.paused(name)}"
+            rt.console.print(Text(f"  {'●' if active else '○'} {title:<34}", "accent" if active else "") + Text(detail, "dim2"))
+        return
+    if normalize_input(words[0]) in ("local", "ollama"):
+        rt.config.set_brain("local")
+        rt.llm.warmup_async()
+        rt.notice(f"Respondendo com o modelo local ({rt.config.OLLAMA_MODEL}).")
+        return
+    info = cloud.provider(words[0])
+    if not info:
+        rt.notice("Use /cerebro local, gemini, claude ou gpt (e, se quiser, o modelo).", "warn", "·")
+        return
+    if not cloud.key(info.name):
+        rt.notice(f"Falta a chave do {info.label}: /chave {info.name} <chave>, ou em Configurações → Quem responde. Crie em {info.keys_url}.", "warn", "·")
+        return
+    rt.config.set_brain(info.name, words[1] if len(words) > 1 else "")
+    # Escolher de novo é pedir para tentar já, sem esperar a pausa depois de uma falha
+    cloud.resume(info.name)
+    rt.llm.warmup_async()
+    cost = "dentro da cota gratuita do Google" if info.free else f"cada mensagem é cobrada na sua conta da {info.company}"
+    rt.notice(f"Respondendo com {cloud.label(info.name)} ({cost}). O modelo local fica de reserva. "
+           f"{'' if not rt.config.OFFLINE_MODE else 'Com o modo offline ligado, continua o local. '}"
+           "As conversas passam a ir para o serviço; para voltar: /cerebro local.")
+
+
+def _key(arg: str) -> None:
+    """Guarda (no KWallet) ou apaga a chave de API de um serviço na nuvem."""
+    from core import cloud
+    from core.wallet import WalletError
+    from ui import prompt
+
+    words = arg.split()
+    info = cloud.provider(words[0]) if words else None
+    if not info or len(words) != 2:
+        rt.notice("Use /chave gemini|claude|gpt <chave>, ou /chave <serviço> sair.", "warn", "·")
+        return
+    if normalize_input(words[1]) in ("sair", "apagar", "remover", "off"):
+        rt.notice(f"Apaguei a chave do {info.label} do KWallet." if cloud.disconnect(info.name) else f"Não havia chave do {info.label} no KWallet.")
+        return
+    # A chave não fica no histórico das setas nem no arquivo dele
+    prompt.forget_secret(words[1])
+    try:
+        chosen = cloud.connect(info.name, words[1])
+    except (cloud.CloudError, WalletError) as exc:
+        rt.notice(f"Não salvei: {exc}.", "error", "✗")
+        return
+    rt.notice(f"Chave do {info.label} conferida e guardada no KWallet ({cloud.key_hint(info.name)}). Modelo: {chosen}. "
+           f"Para usar: /cerebro {info.name}.")
+
+
+def _mcp(arg: str) -> None:
+    """Servidores MCP: estado, recarregar, editar o mcp.json e guardar segredos no KWallet."""
+    from core.wallet import WalletError, write as wallet_write
+    from skills.mcp import client, skill as mcp
+    from ui import prompt
+
+    words = arg.split()
+    first = normalize_input(words[0]) if words else ""
+    if first == "segredo":
+        if len(words) != 3:
+            rt.notice("Use /mcp segredo <nome> <valor>; no mcp.json, escreva \"kwallet:<nome>\" no lugar do valor.", "warn", "·")
+            return
+        prompt.forget_secret(words[2])
+        try:
+            wallet_write(client.secret_entry(words[1]), words[2])
+        except WalletError as exc:
+            rt.notice(f"Não salvei: {exc}.", "error", "✗")
+            return
+        rt.notice(f"Segredo '{words[1]}' guardado no KWallet. Use \"kwallet:{words[1]}\" no mcp.json e depois /mcp recarregar.")
+        return
+    if first == "editar":
+        path = client.ensure_config()
+        subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        rt.notice(f"Abri {path}. Depois de salvar, use /mcp recarregar.")
+        return
+    if first in ("recarregar", "reload", "reiniciar"):
+        activity.start("Conectando aos servidores MCP")
+        try:
+            mcp.reload()
+        finally:
+            activity.stop()
+    elif first:
+        rt.notice("Use /mcp, /mcp recarregar, /mcp editar ou /mcp segredo <nome> <valor>.", "warn", "·")
+        return
+    if mcp.config_error:
+        rt.notice(f"Não li os servidores: {mcp.config_error}.", "error", "✗")
+    servers = mcp.servers()
+    if not servers:
+        rt.notice(f"Nenhum servidor MCP configurado. Use /mcp editar para abrir {client.CONFIG_FILE} (mesmo formato do Claude Desktop).", "warn", "·")
+        return
+    for server in servers:
+        if server.connection:
+            tools = ", ".join(tool["name"] for tool in server.tools[:8]) + ("…" if len(server.tools) > 8 else "")
+            rt.console.print(Text(f"  ● {server.label:<20}", "accent") + Text(f"{len(server.tools)} ferramentas: {tools}", "dim2"))
+        else:
+            rt.console.print(Text(f"  ○ {server.label:<20}", "warn") + Text(server.error or "conectando…", "dim2"))
+
+
+def _images(arg: str) -> None:
+    """Mostra por onde as imagens são geradas, configura a Cloudflare ou volta ao Pollinations."""
+    from skills.image import providers
+
+    words = arg.split()
+    if words and normalize_input(words[0]) == "cloudflare":
+        if len(words) != 3:
+            rt.notice("Use /imagens cloudflare <ID da conta> <token>. O passo a passo está no README, em Gerar imagens.", "warn", "·")
+            return
+        account, token = words[1].lower(), words[2]
+        from ui import prompt
+
+        # O token não fica no histórico das setas nem no arquivo dele
+        prompt.forget_secret(token)
+        problem = providers.verify(account, token)
+        if problem:
+            rt.notice(f"Não salvei: {problem}.", "error", "✗")
+            return
+        from core.wallet import WalletError
+
+        try:
+            providers.save_credentials(account, token)
+        except WalletError as exc:
+            rt.notice(f"Não salvei: {exc}. Sem o KWallet, use as variáveis CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN.", "error", "✗")
+            return
+        rt.notice("Cloudflare configurada no KWallet. As imagens passam a sair do FLUX.1, de graça até a cota do dia.")
+    elif words and normalize_input(words[0]) in ("sair", "off", "remover", "apagar"):
+        rt.notice("Apaguei a conta da Cloudflare. As imagens voltam a sair do Pollinations." if providers.forget_credentials()
+               else "Não havia conta da Cloudflare configurada.")
+    elif not words:
+        keys = providers.credentials()
+        if keys:
+            quota = providers.quota()
+            rt.notice(f"Gerando pela Cloudflare (FLUX.1, conta …{keys[0][-4:]}); o Pollinations fica de reserva. Para remover: /imagens sair.")
+            if quota:
+                rt.notice(providers.describe(quota), "warn" if quota.percent >= 80 else "ok", "·")
+        else:
+            rt.notice("Gerando pelo Pollinations, sem conta (uma imagem a cada 45 s, até 768×768, com a marca dele). Para mais qualidade, de graça: "
+                   "/imagens cloudflare <ID da conta> <token>.", "warn", "·")
+    else:
+        rt.notice("Use /imagens, /imagens cloudflare <ID da conta> <token> ou /imagens sair.", "warn", "·")
+
+
+def _eyes(arg: str) -> None:
+    """Liga, desliga ou mostra os olhos (webcam)."""
+    from eyes.manager import EyesError, eyes
+    from skills.eyes import skill as eyes_skill
+
+    word = normalize_input(arg)
+    if eyes.stopped_listener is None:
+        eyes.stopped_listener = lambda reason: rt.notice(reason, "warn", "·")
+    try:
+        if word.startswith(("desativ", "deslig", "fech")) or word in ("off", "nao", "0"):
+            rt.notice(eyes_skill.stop())
+        elif word.startswith(("ativ", "lig", "abr")) or word in ("on", "sim", "1"):
+            activity.start("Abrindo os olhos")
+            try:
+                answer = eyes_skill.start()
+            finally:
+                activity.stop()
+            rt.notice(answer)
+        elif not word or word == "status":
+            state = eyes.summary()
+            if not state["on"]:
+                rt.notice(state.get("error") or "Olhos desligados. Ligue com /eyes on.", "warn" if state.get("error") else "ok", "·")
+            else:
+                stats = state.get("stats") or {}
+                usage = f" Usando {stats['cpu_percent']:g}% de um núcleo e {stats['memory_mb']} MB." if stats else ""
+                rt.notice(f"Olhos ligados. {eyes_skill.look()}{usage}")
+        else:
+            rt.notice("Use /eyes on, /eyes off ou /eyes.", "warn", "·")
+    except EyesError as exc:
+        rt.notice(str(exc), "error", "✗")
+
+
+def _ktasks(arg: str) -> None:
+    """Liga ou desliga a integração com o KTasks; sem argumento, diz como está."""
+    from skills.ktasks import store
+
+    word = normalize_input(arg)
+    if word.startswith(("desativ", "deslig")) or word in ("off", "nao", "0"):
+        rt.config.set_ktasks(False)
+        fast_cache.clear()
+        rt.notice("Integração com o KTasks desligada. Tarefas voltam a ir para o Nextcloud, se conectado, ou para as notas.")
+        return
+    if word.startswith(("ativ", "lig")) or word in ("on", "sim", "1"):
+        if not store.installed():
+            rt.notice(f"Não achei os dados do KTasks em {store.database_path()}. Abra o KTasks uma vez e tente de novo.", "warn", "·")
+            return
+        rt.config.set_ktasks(True)
+        fast_cache.clear()
+    elif word:
+        rt.notice("Use /ktasks on ou /ktasks off.", "warn", "·")
+        return
+    if not rt.config.KTASKS:
+        found = "" if store.installed() else " (e o KTasks não foi encontrado neste computador)"
+        rt.notice(f"Integração com o KTasks desligada{found}. Ligue com /ktasks on.")
+        return
+    rt.notice("Integração com o KTasks ligada: pergunte \"como está meu dia?\", \"minha rotina de hoje\", \"minhas tarefas\" "
+           "ou peça \"crie a tarefa pagar boleto amanhã às 9h\". O diário fica de fora.")
+
+
+def _nextcloud(arg: str) -> None:
+    account = nextcloud.load_account()
+    word, _, value = arg.partition(" ")
+    choice = normalize_input(word)
+    if choice in ("sair", "desconectar", "apagar"):
+        if not account:
+            rt.notice("Nenhum Nextcloud conectado.", "dim2", "·")
+        elif nextcloud.disconnect(account):
+            rt.notice("Nextcloud desconectado, e a senha do assistente foi revogada.")
+        else:
+            rt.notice("Apaguei a conta daqui, mas não consegui revogar a senha. Revogue em Configurações → Segurança, no Nextcloud.", "warn", "·")
+        return
+    if rt.config.OFFLINE_MODE:
+        rt.notice("Preciso da internet para isso. Use /online.", "warn", "·")
+        return
+    try:
+        if not account or (arg and choice not in ("tarefas", "agenda")):
+            account = _connect_nextcloud(arg)
+        activity.start("Consultando o Nextcloud")
+        collections = nextcloud.Client(account).collections()
+        if choice in ("tarefas", "agenda") and value.strip():
+            chosen = choose_list(collections, choice == "tarefas", value.strip(), "")
+            setattr(account, choice, chosen.path)
+            nextcloud.save_account(account)
+    except nextcloud.NextcloudError as exc:
+        activity.stop()
+        rt.notice(str(exc), "error", "✗")
+        return
+    finally:
+        activity.stop()
+    rt.notice(f"Conectado a {account.server}")
+    for tasks, title, default in ((True, "Tarefas", account.tasks), (False, "Agenda", account.agenda)):
+        usable = [c for c in collections if (c.tasks if tasks else c.events) and c.writable]
+        active = choose_list(collections, tasks, "", default) if usable else None
+        for index, item in enumerate(usable):
+            rt.console.print(Text(f"  {title if not index else '':<9}", "dim2") + Text(f"{'●' if item is active else '○'} {item.name}", "accent" if item is active else ""))
+    rt.console.print(Text("  Troque com /nextcloud tarefas <lista> ou /nextcloud agenda <calendário>.", "dim2"))
+
+
+def _connect_nextcloud(address: str) -> "nextcloud.Account":
+    """Conecta a conta: o usuário autoriza no navegador, e a senha dele não passa por aqui."""
+    address = address or nextcloud.desktop_server()
+    if not address:
+        raise nextcloud.NextcloudError("Informe o endereço: /nextcloud https://nuvem.exemplo.com")
+    server = nextcloud.clean_server(address)
+    activity.start(f"Falando com {server}")
+    try:
+        page, endpoint, token = nextcloud.start_login(server)
+    finally:
+        activity.stop()
+    rt.notice(f"Autorize o acesso no navegador, em {server}. Se ele não abrir, use este endereço:", "accent", "→")
+    rt.console.print(Text(f"  {page}", "dim2"), soft_wrap=True)
+    try:
+        subprocess.Popen(["xdg-open", page], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+    activity.start("Esperando sua autorização")
+    try:
+        account = nextcloud.wait_login(server, endpoint, token)
+    except KeyboardInterrupt:
+        raise nextcloud.NextcloudError("Conexão cancelada.") from None
+    finally:
+        activity.stop()
+    nextcloud.save_account(account)
+    return account
+
+
+def _gemini(arg: str) -> None:
+    mode = {"on": "auto", "ligar": "auto", "desligar": "off", "ask": "perguntar"}.get(normalize_input(arg), normalize_input(arg))
+    if mode in rt.config.GEMINI_MODES:
+        rt.notice(rt.config.set_gemini_mode(mode))
+        from skills.gemini.skill import GeminiSkill
+
+        if mode != "off" and not GeminiSkill().has_key():
+            rt.notice("Sem uma chave do Gemini, nada é encaminhado. Guarde uma com /chave gemini <chave>.", "warn", "·")
+    elif arg:
+        rt.notice("Use /gemini auto, perguntar ou off. Para uma pergunta: \"pergunte ao Gemini ...\".", "warn", "·")
+    else:
+        for name, text in rt.config.GEMINI_MODES.items():
+            active = name == rt.config.GEMINI_MODE
+            rt.console.print(Text(f"  {'●' if active else '○'} {name:<10}", "accent" if active else "") + Text(text, "dim2"))
