@@ -1,0 +1,143 @@
+"""
+Regras puras de linguagem do agente: intenções de busca, gráfico, brevidade e incerteza.
+
+Sem estado e sem I/O. O agente importa estes nomes e os reexporta para manter o ponto de entrada em core.agent.
+"""
+
+import re
+from typing import Any, Dict, List, Optional, Set
+
+from actions.intent_router import normalize_input
+
+
+# Pedidos que pedem uma resposta longa: ficam só com o limite de tokens
+_DETAIL_RE = re.compile(
+    r"\b(?:expli\w*|detalh\w*|passo a passo|tutorial|list\w*|enumer\w*|compar\w*|tabela|diferenc\w*|codigo|script|"
+    r"programa|funcao|exemplos?|resum\w*|escrev\w*|redij\w*|redacao|text(?:o|inho)|crie|criar|gere|gerar|complet\w*|"
+    r"todos|todas|como (?:faco|fazer|funciona|instal\w*|configur\w*|usar|uso)|por ?que|continu\w*)\b"
+)
+# Ponto em que uma resposta pode parar: fim de frase ou de linha, mas não depois de dois-pontos
+_BOUNDARY_RE = re.compile(r"(?<!:)(?:[.!?…][\"')\]]?(?=\s)|\n)")
+
+
+def wants_detail(query: str) -> bool:
+    """Indica se o pedido pede uma resposta longa, que não deve ser encurtada."""
+    return bool(_DETAIL_RE.search(normalize_input(query)))
+
+
+def _cut_point(text: str) -> int:
+    """Posição logo depois do primeiro ponto de parada do trecho, ou -1."""
+    match = _BOUNDARY_RE.search(text)
+    return match.end() if match else -1
+
+
+_COMPOUND_RE = re.compile(
+    r"\b(?:depois|tambem|alem disso|em seguida)\b|"
+    r"\be (?:me |ja |entao )?(?:abr|fech|dig|diz|fal|mostr|cri|salv|envi|mand|copi|analis|resum|expli|list|verifi|coloc|toqu|avis|anot|leia|le)\w*"
+)
+
+# Pedidos que já são, em si, uma pesquisa: dispensam perguntar ao modelo qual ferramenta usar
+_SEARCH_RES = (
+    re.compile(
+        r"(?:pesquis\w+|busqu\w+|busca(?:r)?|procur\w+)\s+(?:(?:na|pela) (?:internet|web)|no google|online)?\s*"
+        r"(?:sobre|por|a respeito de)?\s*(?P<query>.{3,150})", re.IGNORECASE
+    ),
+    re.compile(r"(?P<query>quem (?:foi|é|e|era|ganhou|venceu) (?!voc).{3,100})", re.IGNORECASE),
+    re.compile(r"(?:qual (?:é |e )?(?:a |o )?)?(?P<query>(?:cotação|cotacao|preço|preco) d[aeo] .{2,80})", re.IGNORECASE),
+)
+_LOCAL_RE = re.compile(r"\b(?:arquivo|pasta|diret[oó]rio|documento|pdf|planilha|nota|e depois|e salv\w+|e cri\w+)\w*\b|[~*]|/\w", re.IGNORECASE)
+
+
+def planned_search(query: str, offered: Set[str]) -> Optional[str]:
+    """Extrai o termo de uma pesquisa explícita na internet, ou None se a intenção não for evidente."""
+    if "browser" not in offered or _LOCAL_RE.search(query):
+        return None
+    text = query.strip().rstrip("?!. ")
+    match = next((m for m in (pattern.fullmatch(text) for pattern in _SEARCH_RES) if m), None)
+    return match["query"].strip() if match else None
+
+# Depois de ler o documento, o pedido ainda inclui outra ação
+_THEN_ACT_RE = re.compile(r"\b(?:e|depois) (?:me |entao |ja )?(?:abr|cri|salv|grav|escrev|envi|mand|copi|anot|ger|edit|alter|adicion|avis|pesquis)\w*")
+
+_GEMINI_RE = re.compile(
+    r"(?:pergunt|consult|question)\w* (?:isso |isto )?(?:ao|no|pro|para o|o|com o) gemini\b[\s,:]*(?:sobre |se )?(?P<query>.*)",
+    re.IGNORECASE | re.DOTALL,
+)
+# O modelo local admite que não tem a resposta
+_UNSURE_RE = re.compile(
+    r"\bnao (?:sei|tenho (?:certeza|conhecimento|(?:acesso a )?(?:informac|dados))|possuo informac|encontrei|"
+    r"(?:consigo|posso) (?:responder|confirmar|determinar|fornecer|afirmar|verificar)|consegui (?:concluir|encontrar|determinar))|"
+    r"\bdesconheco\b"
+)
+
+
+def is_unsure(answer: str) -> bool:
+    """Indica se a resposta é, na prática, um "não sei"."""
+    return bool(_UNSURE_RE.search(normalize_input(answer[:250])))
+
+# "Executando 'identify'...", "Executado 'generate':", "Executando consulta ao status do computador..."
+_PRETEND_RE = re.compile(
+    r"(?:^|\n|[.!?] )\s*(?:\*\*)?(?:executando|executado|executei|chamando a ferramenta|usando a ferramenta|acionando)"
+    r"(?:\*\*)?\s*(?:['\"`(\[]|[ao]? ?(?:consulta|ferramenta|fun[cç][aã]o|a[cç][aã]o|comando|plot|gr[aá]fico|desenho)\b)",
+    re.IGNORECASE,
+)
+# "Este é o gráfico interativo que você solicitou", "Aqui está o gráfico 3D": sem a ferramenta, não há gráfico
+_PRETEND_CHART_RE = re.compile(
+    r"\b(?:este|esse|aqui) (?:[eé] |est[aá] )?(?:o |seu )?(?:gr[aá]fico|plot|desenho)\b|\bgerei o gr[aá]fico\b|\bdesenhei o gr[aá]fico\b",
+    re.IGNORECASE,
+)
+
+
+def pretends_tool_use(text: str) -> bool:
+    """Se o texto narra a execução de uma ferramenta (o modelo pequeno às vezes finge em vez de chamar)."""
+    return bool(_PRETEND_RE.search(text or "") or _PRETEND_CHART_RE.search(text or ""))
+
+
+# Pedido para ver um gráfico: "faça um plot de uma função hiperbólica", "quero visualizar a curva dela"
+_CHART_REQUEST_RE = re.compile(
+    r"\b(?:graficos?|plot\w*|curvas?|esboc\w*)\b|"
+    r"\b(?:desenh|visualiz|mostr|ger|cri|renderiz)\w* (?:\w+ ){0,2}(?:funcao|funcoes|parabola|hiperbole|superficie|solido|poliedro)\b"
+)
+# Pergunta sobre o assunto, sem pedir o desenho: "o que é um gráfico de barras?" fica com a resposta em texto
+_CHART_QUESTION_RE = re.compile(r"(?:kepler,? )?(?:o que (?:e|sao|significa)|como funciona|qual|quais|por ?que|quando)\b")
+_CHART_VERB_RE = re.compile(r"\b(?:plot\w*|desenh\w*|mostr\w*|ger[ae]\w*|fa[zc]\w*|visualiz\w*|renderiz\w*|cri[ae]\w*|quero ver)\b")
+# Resposta curta a uma oferta ou a um gráfico que não apareceu: "faz", "pode sim", "não plotou nada aqui", "cadê?"
+_CHART_FOLLOWUP_RE = re.compile(
+    r"(?:sim|pode|faz|faca|manda|bora|quero|claro|ok|isso|vai|gera|desenha|mostra|plota)(?: (?:sim|ai|isso|ele|ela|la|entao|por favor|pf))*"
+    r"|.*\bnao (?:\w+ )?(?:plot|desenh|ger|renderiz|apareceu|aparece|mostr|vi)\w*.*|.*\bcade\b.*"
+)
+_CHART_TOPIC_RE = re.compile(r"\b(?:graficos?|plot\w*|curvas?|funcao|matplotlib|desenh\w*)\b")
+
+# Vai logo antes da pergunta, só nesta chamada: o modelo pequeno precisa ouvir, no pedido, que o gráfico é renderizado
+CHART_HINT = (
+    "ESTE PEDIDO É PARA RENDERIZAR UM GRÁFICO NA CONVERSA. O Kepler só desenha quando você chama a ferramenta plot: "
+    "texto ou código (matplotlib, Python, plotly) nunca aparece como gráfico.\n"
+    "- Responda SOMENTE com o <tool_call> da ferramenta plot.\n"
+    "- Se a pessoa disse só o tipo de função ou de objeto, sem a fórmula, escolha você a fórmula que representa esse "
+    "tipo e um intervalo em que a forma da curva fique clara.\n"
+    "- Se ela se refere ao que foi dito antes (\"faz\", \"isso\", \"não plotou\"), desenhe a função ou o objeto da "
+    "conversa; uma constante sem valor recebe um valor de exemplo.\n"
+    "- Nunca diga que desenhou sem chamar a ferramenta."
+)
+CHART_RETRY = (
+    "Sua resposta não chamou a ferramenta plot, então nada foi desenhado{reason}. Copiar o texto de um gráfico "
+    "anterior também não desenha nada. Chame agora a ferramenta plot, SOMENTE com o <tool_call>, com a fórmula do pedido."
+)
+
+
+def chart_request(query: str, history: List[Dict[str, Any]]) -> bool:
+    """Se o pedido é para ver um gráfico renderizado, inclusive um "faz" depois de uma conversa sobre gráfico."""
+    text = normalize_input(query).strip(" .!?")
+    if _CHART_REQUEST_RE.search(text):
+        return not (_CHART_QUESTION_RE.match(text) and not _CHART_VERB_RE.search(text))
+    if not _CHART_FOLLOWUP_RE.fullmatch(text):
+        return False
+    users = [i for i, m in enumerate(history) if m["role"] == "user"]
+    current = users[-1] if users else len(history)
+    previous = next((m.get("content") or "" for m in reversed(history[:current]) if m["role"] == "assistant"), "")
+    return bool(_CHART_TOPIC_RE.search(normalize_input(previous)))
+
+
+def has_plot_code(text: str) -> bool:
+    """Se a resposta traz código para desenhar um gráfico em vez de chamar a ferramenta."""
+    return bool(re.search(r"\b(?:import matplotlib|matplotlib\.|pyplot|plt\.\w+\(|plotly|seaborn|\.plot\()", text or ""))
