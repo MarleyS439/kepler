@@ -19,7 +19,7 @@ FormCard.FormCardPage {
             icon.name: "document-export"
             tooltip: "Salva em Markdown os números e os casos avaliados como ruins"
             enabled: page.info.total + page.info.good + page.info.bad > 0
-            onTriggered: backend.command("/avaliacoes exportar")
+            onTriggered: backend.command("/ratings export")
         }
     ]
 
@@ -154,7 +154,7 @@ FormCard.FormCardPage {
             text: "Registrar como cada pedido terminou"
             description: "Habilidades usadas, tempo e falhas, sem o texto da conversa. Fica só neste computador"
             checked: page.info.enabled
-            onToggled: backend.command(`/avaliacoes ${checked ? "on" : "off"}`)
+            onToggled: backend.command(`/ratings ${checked ? "on" : "off"}`)
         }
         FormCard.FormButtonDelegate {
             text: "Apagar o registro e as avaliações"
@@ -178,7 +178,7 @@ FormCard.FormCardPage {
                 icon.name: "edit-delete"
                 onTriggered: {
                     removal.close();
-                    backend.command("/avaliacoes apagar sim");
+                    backend.command("/ratings delete yes");
                 }
             },
             Kirigami.Action {

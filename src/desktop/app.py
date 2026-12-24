@@ -520,7 +520,7 @@ class Backend(QObject):
         """Apaga a chave do KWallet."""
         self._brain_keys = {name: value for name, value in self._brain_keys.items() if name != provider}
         self.brainKeysChanged.emit()
-        self.command(f"/chave {provider} sair")
+        self.command(f"/key {provider} exit")
 
     @Slot(str, str)
     def setBrainModel(self, provider: str, model: str) -> None:
@@ -755,14 +755,14 @@ class Backend(QObject):
     def newConversation(self) -> None:
         self.clearQueue()
         self.cancel()
-        self.command("/limpar")
+        self.command("/clear")
 
     @Slot()
     def deleteConversation(self) -> None:
         """Exclui a conversa; quem chama já pediu a confirmação."""
         self.clearQueue()
         self.cancel()
-        self.command("/excluir sim")
+        self.command("/delete yes")
 
     @Slot()
     def listen(self) -> None:

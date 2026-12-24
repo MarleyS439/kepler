@@ -22,7 +22,7 @@ FormCard.FormCardPage {
             textRole: "text"
             valueRole: "name"
             currentIndex: items.findIndex(item => item.name === backend.state.model)
-            onActivated: index => backend.command(`/modelo ${items[index].name}`)
+            onActivated: index => backend.command(`/model ${items[index].name}`)
         }
         FormCard.FormDelegateSeparator {}
         FormCard.FormSwitchDelegate {
@@ -31,7 +31,7 @@ FormCard.FormCardPage {
                 ? "Acerta mais em problemas difíceis, mas cada resposta pode levar de dezenas de segundos a minutos"
                 : "O modelo atual não oferece o modo de raciocínio; alguns modelos maiores têm esse recurso"
             checked: page.details.thinking ?? false
-            onToggled: backend.command(`/pensar ${checked ? "on" : "off"}`)
+            onToggled: backend.command(`/thinking ${checked ? "on" : "off"}`)
         }
     }
 
@@ -47,7 +47,7 @@ FormCard.FormCardPage {
             textRole: "text"
             valueRole: "name"
             currentIndex: items.findIndex(item => item.name === page.details.cpu)
-            onActivated: index => backend.command(`/desempenho ${items[index].name}`)
+            onActivated: index => backend.command(`/performance ${items[index].name}`)
         }
     }
 }

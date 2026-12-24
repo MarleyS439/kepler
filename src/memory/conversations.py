@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 from config.paths import BASE_DIR
 from core import settings
 
-# "conversas/" guarda as exportações do /salvar; o histórico automático fica à parte
+# "conversas/" guarda as exportações do /save; o histórico automático fica à parte
 FOLDER = BASE_DIR / "historico"
 # As mais antigas saem quando passa disto
 MAX_CONVERSATIONS = 200

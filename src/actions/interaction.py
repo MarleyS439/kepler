@@ -63,7 +63,7 @@ class TerminalOutput(AgentOutput):
             if not events.active() and config.SHOW_REASONING:
                 activity.stop()
                 self._close_text()
-                console.print(Text("\n  ▾ Raciocínio  (/pensar ocultar esconde)", "dim2"))
+                console.print(Text("\n  ▾ Raciocínio  (/thinking hide esconde)", "dim2"))
                 self._reasoner = StreamRenderer(base_style="dim2")
         if events.emit("reasoning", delta=delta):
             return

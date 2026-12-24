@@ -28,7 +28,7 @@ FormCard.FormCardPage {
             textRole: "text"
             valueRole: "name"
             currentIndex: Math.max(0, items.findIndex(item => item.name === (page.details.brain ?? "local")))
-            onActivated: index => backend.command(`/cerebro ${items[index].name}`)
+            onActivated: index => backend.command(`/brain ${items[index].name}`)
         }
         FormCard.FormTextDelegate {
             readonly property var failing: page.brains.find(item => item.name === page.details.brain && item.paused)

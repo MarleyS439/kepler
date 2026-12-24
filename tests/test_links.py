@@ -88,8 +88,8 @@ class TerminalTest(unittest.TestCase):
         from ui.theme import console
 
         with console.capture() as capture, patch.object(render.events, "emit", return_value=False):
-            render.notice("O Gemini voltou.", action="/cerebro gemini", action_label="Voltar ao Gemini agora")
-        self.assertIn("Voltar ao Gemini agora: /cerebro gemini", capture.get())
+            render.notice("O Gemini voltou.", action="/brain gemini", action_label="Voltar ao Gemini agora")
+        self.assertIn("Voltar ao Gemini agora: /brain gemini", capture.get())
 
     def test_rating_reasons(self):
         from core import feedback
@@ -97,7 +97,7 @@ class TerminalTest(unittest.TestCase):
 
         with patch.object(feedback, "last_id", return_value="r1"), patch.object(feedback, "rate", return_value=True) as rate, \
                 patch.object(commands, "notice"):
-            commands.handle_command("/ruim ouviu,demorou pedi o clima de Recife")
+            commands.handle_command("/bad ouviu,demorou pedi o clima de Recife")
         rate.assert_called_once_with("r1", feedback.BAD, ["ouviu", "demorou"], "pedi o clima de Recife")
 
 

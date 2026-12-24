@@ -101,7 +101,7 @@ FormCard.FormCardPage {
             visible: (backend.details.nextcloud ?? "").length > 0
             text: "Desconectar"
             icon.name: "network-disconnect"
-            onClicked: backend.command("/nextcloud sair")
+            onClicked: backend.command("/nextcloud exit")
         }
         FormCard.FormTextFieldDelegate {
             id: server
@@ -137,23 +137,23 @@ FormCard.FormCardPage {
             label: "Seu endereço"
             placeholderText: "Rua, número, cidade"
             text: backend.details.place ?? ""
-            onAccepted: backend.command(`/local ${text.trim()}`)
+            onAccepted: backend.command(`/location ${text.trim()}`)
         }
         FormCard.FormButtonDelegate {
             text: "Salvar o endereço"
             icon.name: "document-save"
             enabled: place.text.trim().length > 0 && place.text !== backend.details.place
-            onClicked: backend.command(`/local ${place.text.trim()}`)
+            onClicked: backend.command(`/location ${place.text.trim()}`)
         }
         FormCard.FormButtonDelegate {
             text: "Detectar pelas redes Wi-Fi"
             icon.name: "mark-location"
-            onClicked: backend.command("/local auto")
+            onClicked: backend.command("/location auto")
         }
         FormCard.FormButtonDelegate {
             text: "Esquecer o local e a permissão"
             icon.name: "edit-clear"
-            onClicked: backend.command("/local apagar")
+            onClicked: backend.command("/location forget")
         }
     }
 }

@@ -27,7 +27,7 @@ PROJECT_DIR = Path(__file__).resolve().parents[3]
 
 NO_KEY = (
     "Para perguntar ao Gemini, preciso de uma chave gratuita do Google AI Studio "
-    "(aistudio.google.com/apikey): guarde com /chave gemini <chave> ou em Configurações → Quem responde. "
+    "(aistudio.google.com/apikey): guarde com /key gemini <chave> ou em Configurações → Quem responde. "
     "Sem chave, posso abrir o Gemini na tela com a pergunta copiada: peça \"abra o Gemini\"."
 )
 
