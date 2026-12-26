@@ -13,14 +13,14 @@ QQC2.ToolButton {
     QQC2.ToolTip.visible: hovered
     QQC2.ToolTip.text: checked ? "Desfazer a avaliação" : text
 
-    // Tamanho declarado no próprio botão: quem o coloca numa linha não pode encolhê-lo
-    // até o ícone cair em cima do texto vizinho.
-    implicitWidth: glyph.implicitWidth + Kirigami.Units.smallSpacing * 2
-    implicitHeight: glyph.implicitHeight + Kirigami.Units.smallSpacing
+    // Tamanho mínimo declarado aqui para o botão não encolher até o ícone
+    // ficar sobre o texto de métricas no rodapé da resposta.
+    implicitWidth: glyph.width + Kirigami.Units.smallSpacing * 2
+    implicitHeight: glyph.height + Kirigami.Units.smallSpacing
 
     contentItem: Item {
-        implicitWidth: glyph.implicitWidth
-        implicitHeight: glyph.implicitHeight
+        implicitWidth: glyph.width
+        implicitHeight: glyph.height
 
         Kirigami.Icon {
             id: glyph
@@ -28,9 +28,19 @@ QQC2.ToolButton {
             anchors.centerIn: parent
             width: Kirigami.Units.iconSizes.smallMedium
             height: width
-            source: Qt.resolvedUrl(`../../../assets/icons/thumb-${button.good ? "up" : "down"}.svg`)
-            isMask: true
-            color: !button.checked ? Kirigami.Theme.textColor : button.good ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor
+
+            // Tenta primeiro um ícone do tema do sistema (portável); se não existir
+            // cai para o SVG local. 'isMask' fica desligado porque os SVGs usam
+            // stroke e ficam invisíveis como máscara — a cor é aplicada diretamente.
+            source: button.good ? "thumb-up" : "thumb-down"
+            fallback: Qt.resolvedUrl(
+                `../../../assets/icons/thumb-${button.good ? "up" : "down"}.svg`
+            )
+
+            color: !button.checked
+                ? Kirigami.Theme.textColor
+                : button.good ? Kirigami.Theme.positiveTextColor
+                              : Kirigami.Theme.negativeTextColor
         }
     }
 }
