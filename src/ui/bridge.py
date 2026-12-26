@@ -225,6 +225,10 @@ class Bridge:
 
     def emit(self, kind: str, **data: Any) -> None:
         """Envia um evento, por qualquer thread."""
+        if kind == "state_refresh":
+            # Pedido interno de atualizar o estado da janela: envia imediatamente, sem passar para a janela
+            self.send_state()
+            return
         if self._quiet:
             if kind == "user":
                 return
