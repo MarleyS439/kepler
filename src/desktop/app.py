@@ -33,6 +33,13 @@ try:
 except ImportError as error:
     sys.exit(f"Falta o PySide6 no Python do sistema ({error}). Execute o install.sh de novo para instalar a versão de janela.")
 
+try:
+    from PySide6.QtWebEngineQuick import QtWebEngineQuick
+    WEB_PREVIEW = True
+except ImportError:
+    QtWebEngineQuick = None  # type: ignore[assignment]
+    WEB_PREVIEW = False
+
 import krunner
 from markdown import excerpt, highlight_code, safe_document, safe_markdown, split_tail
 from richtext import markdown_html
@@ -515,6 +522,66 @@ class Backend(QObject):
         self._brain_keys = {**self._brain_keys, provider: {"pending": True, "ok": False, "text": ""}}
         self.brainKeysChanged.emit()
         self.engine.send("brain_key", provider=provider, key=key)
+
+    @Property(bool, constant=True)
+    def webPreviewAvailable(self) -> bool:
+        """Indica se o QtWebEngine está disponível para renderizar HTML/CSS/JS na janela."""
+        return WEB_PREVIEW
+
+    @Slot(int, result=str)
+    def previewHtml(self, row_index: int) -> str:
+        """Monta um HTML autocontido para pré-visualizar o bloco, combinando CSS e JS da mesma resposta."""
+        rows = self._conversation._rows
+        if row_index < 0 or row_index >= len(rows):
+            return ""
+        target = rows[row_index]
+        if target.get("kind") != "code":
+            return ""
+        lang = (target.get("detail") or "").strip().lower()
+        body = target.get("text") or ""
+
+        start = row_index
+        while start > 0 and rows[start - 1].get("kind") not in ("user", "header", "day"):
+            start -= 1
+        end = row_index + 1
+        while end < len(rows) and rows[end].get("kind") not in ("user", "header", "day", "footer"):
+            end += 1
+
+        css_parts = []
+        js_parts = []
+        for idx in range(start, end):
+            row = rows[idx]
+            if row.get("kind") != "code":
+                continue
+            rlang = (row.get("detail") or "").strip().lower()
+            rtext = row.get("text") or ""
+            if rlang == "css" and rtext not in body:
+                css_parts.append(rtext)
+            elif rlang in ("js", "javascript") and rtext not in body:
+                js_parts.append(rtext)
+
+        css_block = f"<style>\n{chr(10).join(css_parts)}\n</style>" if css_parts else ""
+        js_block = f"<script>\n{chr(10).join(js_parts)}\n</script>" if js_parts else ""
+
+        if lang == "svg":
+            return (
+                "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+                "<style>body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:transparent;}</style>"
+                f"</head><body>{body}</body></html>"
+            )
+        lower = body.lower()
+        if "<html" in lower or "<!doctype" in lower:
+            result = body
+            if css_block:
+                result = result.replace("</head>", f"{css_block}\n</head>", 1) if "</head>" in lower else f"{css_block}\n{result}"
+            if js_block:
+                result = result.replace("</body>", f"{js_block}\n</body>", 1) if "</body>" in lower else f"{result}\n{js_block}"
+            return result
+        return (
+            "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+            f"{css_block}\n</head>\n<body>\n{body}\n{js_block}\n</body>\n</html>"
+        )
 
     @Slot(str, str, bool, bool, result=str)
     def highlight(self, code: str, language: str, dark: bool, wrap: bool) -> str:
@@ -1661,6 +1728,8 @@ def main() -> None:
         return
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle("org.kde.desktop")
+    if QtWebEngineQuick is not None:
+        QtWebEngineQuick.initialize()
     app = QApplication(sys.argv[:1])
     app.setApplicationName(APP_ID)
     app.setApplicationDisplayName("Kepler")

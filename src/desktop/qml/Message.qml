@@ -364,13 +364,41 @@ Item {
             id: box
 
             readonly property int lines: message.body.split("\n").length
+            readonly property string lang: (message.detail || "").trim().toLowerCase()
+            readonly property bool previewable: (typeof backend !== "undefined" && backend && backend.webPreviewAvailable)
+                && ["html", "htm", "xhtml", "svg"].indexOf(lang) >= 0
             // Blocos longos aparecem recolhidos, com um botão para ver tudo
             readonly property int shownLines: 20
             readonly property bool long: lines > 25
             property bool expanded: false
+            property bool preview: false
+            property var separateWindow: null
             readonly property bool numbered: backend.codeNumbers && !backend.codeWrap
 
-            implicitHeight: bar.height + view.height + (more.visible ? more.height : Kirigami.Units.largeSpacing)
+            function openSeparateWindow() {
+                if (box.separateWindow) {
+                    box.separateWindow.raise();
+                    box.separateWindow.requestActivate();
+                    return;
+                }
+                const component = Qt.createComponent(Qt.resolvedUrl("HtmlWindow.qml"));
+                if (component.status !== Component.Ready)
+                    return;
+                const html = backend.previewHtml(message.index) || message.body;
+                box.separateWindow = component.createObject(null, {
+                    htmlContent: html,
+                    rawCode: message.body,
+                    language: box.lang || "html",
+                });
+                if (!box.separateWindow)
+                    return;
+                box.separateWindow.closing.connect(() => box.separateWindow = null);
+                box.separateWindow.show();
+            }
+
+            implicitHeight: bar.height + (box.preview && box.previewable
+                ? previewLoader.height + Kirigami.Units.smallSpacing
+                : view.height + (more.visible ? more.height : Kirigami.Units.largeSpacing))
             radius: Kirigami.Units.cornerRadius
             color: Kirigami.Theme.alternateBackgroundColor
             border.width: 1
@@ -395,6 +423,27 @@ Item {
                     color: Kirigami.Theme.disabledTextColor
                 }
                 QQC2.ToolButton {
+                    visible: box.previewable
+                    icon.name: box.preview ? "code-context" : "view-preview"
+                    text: box.preview ? "Código" : "Visualizar"
+                    display: QQC2.AbstractButton.TextBesideIcon
+                    checkable: true
+                    checked: box.preview
+                    onToggled: box.preview = checked
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: box.preview ? "Mostrar código-fonte" : "Renderizar HTML/CSS/JS"
+                }
+                QQC2.ToolButton {
+                    visible: box.previewable
+                    icon.name: "window-new"
+                    text: "Abrir em janela separada"
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: text
+                    onClicked: box.openSeparateWindow()
+                }
+                QQC2.ToolButton {
+                    visible: !box.preview
                     icon.name: "format-list-ordered"
                     text: "Numerar as linhas"
                     display: QQC2.AbstractButton.IconOnly
@@ -406,6 +455,7 @@ Item {
                     QQC2.ToolTip.text: enabled ? text : "Com as linhas quebradas, a numeração fica desligada"
                 }
                 QQC2.ToolButton {
+                    visible: !box.preview
                     icon.name: "text-wrap"
                     text: "Quebrar as linhas longas"
                     display: QQC2.AbstractButton.IconOnly
@@ -419,8 +469,20 @@ Item {
                     payload: message.body
                 }
             }
+            Loader {
+                id: previewLoader
+
+                anchors { left: parent.left; right: parent.right; top: bar.bottom; leftMargin: Kirigami.Units.smallSpacing; rightMargin: Kirigami.Units.smallSpacing }
+                height: 360
+                active: box.preview && box.previewable
+                visible: box.preview && box.previewable
+                source: Qt.resolvedUrl("HtmlPreview.qml")
+                onLoaded: item.htmlContent = Qt.binding(() => backend.previewHtml(message.index) || message.body)
+            }
             Flickable {
                 id: view
+
+                visible: !box.preview || !box.previewable
 
                 anchors { left: parent.left; right: parent.right; top: bar.bottom; leftMargin: Kirigami.Units.largeSpacing; rightMargin: Kirigami.Units.largeSpacing }
                 height: box.long && !box.expanded ? Math.min(code.height, metrics.lineSpacing * box.shownLines) : code.height
@@ -475,7 +537,7 @@ Item {
                 id: more
 
                 anchors { left: parent.left; bottom: parent.bottom; leftMargin: Kirigami.Units.smallSpacing }
-                visible: box.long
+                visible: box.long && (!box.preview || !box.previewable)
                 icon.name: box.expanded ? "go-up" : "go-down"
                 text: box.expanded ? "Recolher" : `Mostrar tudo (${box.lines} linhas)`
                 font: Kirigami.Theme.smallFont
