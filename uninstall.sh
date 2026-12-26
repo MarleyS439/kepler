@@ -12,6 +12,12 @@ EXTRA_FILES=(
     "$DATA_HOME/dbus-1/services/io.github.marleys439.Kepler.service"
     "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/kepler.desktop"
     "$DATA_HOME"/icons/hicolor/scalable/apps/kepler{,-tray,-tray-off,-tray-active}.svg
+    "$DATA_HOME"/icons/oxygen/{16x16,22x22,32x32,48x48,64x64,128x128,256x256}/apps/kepler.png
+    "$DATA_HOME"/icons/oxygen/{22x22,32x32,48x48}/status/kepler-tray{,-off,-active}.png
+    "$DATA_HOME"/icons/air/apps/48/kepler.png
+    "$DATA_HOME"/icons/air/22x22/status/kepler-tray{,-off,-active}.png
+    "$DATA_HOME"/icons/{breeze,breeze-dark}/apps/{16,22,32,48}/kepler.png
+    "$DATA_HOME"/icons/{breeze,breeze-dark}/status/22/kepler-tray{,-off,-active}.svg
 )
 
 ask() {

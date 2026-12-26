@@ -287,10 +287,12 @@ Kirigami.ScrollablePage {
                 Accessible.name: status.text
 
                 // Com a resposta já começada (depois de uma ferramenta), não repete o nome
-                Image {
+                Kirigami.Icon {
                     visible: !backend.answered
-                    source: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
-                    sourceSize: Qt.size(Kirigami.Units.iconSizes.smallMedium, Kirigami.Units.iconSizes.smallMedium)
+                    source: "kepler"
+                    fallback: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
+                    implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                    implicitHeight: implicitWidth
                 }
                 QQC2.Label {
                     visible: !backend.answered
@@ -402,10 +404,12 @@ Kirigami.ScrollablePage {
                 }
             }
 
-            Image {
+            Kirigami.Icon {
                 Layout.alignment: Qt.AlignHCenter
-                source: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
-                sourceSize: Qt.size(Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 4)
+                source: "kepler"
+                fallback: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
+                implicitWidth: Kirigami.Units.gridUnit * 4
+                implicitHeight: implicitWidth
             }
             Kirigami.Heading {
                 Layout.fillWidth: true
