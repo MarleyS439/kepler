@@ -424,7 +424,7 @@ TOOL_BRIEFS: Dict[str, str] = {
     "filesystem": "Arquivos do usuário: 'read' lê (use para analisar código antes de editar), 'write' cria arquivo com o conteúdo completo em 'content', 'edit' troca em um arquivo existente o trecho exato 'old' por 'new' (leia antes), 'append' acrescenta 'content' no fim, 'list' lista a pasta, 'scan' faz inventário por tipo, 'search' procura por parte do nome (query).",
     "document": "Documentos: 'read_document' lê PDF, Word, planilha ou texto pelo nome aproximado, sem extensão (nunca pergunte o formato), e 'edit_excel' altera planilha.",
     "knowledge": "Materiais de estudo: 'study' indexa uma pasta, 'query' responde com base no que já foi estudado.",
-    "terminal": "Estado do PC: 'status' CPU/RAM/disco/bateria, 'diagnose' completo, 'processes' quem mais consome, 'service' estado de um serviço systemd, 'volume' ajusta o som, 'exec' roda um comando de shell.",
+    "terminal": "Estado do PC e shell: 'status' CPU/RAM/disco/bateria, 'diagnose' completo, 'processes' quem mais consome, 'service' estado de um serviço systemd, 'volume' ajusta o som, 'exec' roda um comando de shell. Consultas de leitura (git status, git branch, git log, git diff, ls, cat, rg) rodam sem pedir: execute e responda com o resultado; use -C pasta para escolher o diretório.",
     "vision": "Lê e descreve imagens (arquivo ou pasta inteira) com OCR e modelo visual.",
     "memory": "Lembretes e notas pessoais: 'add' salva, 'list' mostra, 'clear' apaga tudo. Não serve para criar arquivos.",
     "nextcloud": "Tarefas e agenda do usuário no Nextcloud: 'add_task', 'add_event', 'list_tasks', 'list_events', 'complete_task'. Em when, copie a data como ele disse.",
@@ -469,9 +469,9 @@ def build_system_prompt(is_offline: bool = False) -> str:
         "- Seja breve: 1 a 4 frases para perguntas simples. Só se alongue quando pedirem detalhes.\n"
         "- Use a conversa anterior para entender pedidos curtos como 'e o outro?' ou 'continua'.\n"
         "- Se não souber ou o dado puder estar desatualizado, diga isso. Nunca invente fatos, números ou links.\n"
-        "- Quem usa as habilidades é você. Ao usar uma, diga em primeira pessoa o que está fazendo e depois o resultado. "
-        "Nunca mande o usuário usar uma ferramenta ou função, nem pergunte se deve usar: se o pedido precisa dela, use.\n"
-        "- Quando houver ferramentas e o pedido depender delas, chame a ferramenta em vez de explicar como fazer.\n"
+        "- Quem usa as habilidades é você, inclusive o shell pela ferramenta terminal ('exec'): consultas de leitura, "
+        "como git status, git branch, git log, git diff, ls e cat, execute você mesmo e responda com o resultado; "
+        "nunca diga \"rode o comando\", nem pergunte se deve usar: se o pedido precisa dela, use.\n"
         "- Depois de usar uma ferramenta, responda à pergunta com os dados recebidos, sem colar a saída bruta.\n"
         + ("" if RICH_REPLIES else
            "- Nunca use LaTeX (\\frac, \\sqrt, \\( \\)): escreva contas com símbolos comuns, como 3/7, √90, x², ×, ≈.\n") +

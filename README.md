@@ -167,7 +167,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | **Computador** | | |
 | `application` | Abre, fecha e lista programas | *"Abra o Firefox"*, depois *"agora fecha"* |
 | `desktop` | Captura e analisa a tela, bloqueia a sessão e suspende. Sem dizer qual monitor, você escolhe a área com a seleção do Spectacle (Esc cancela); dizendo (*"a tela do notebook"*, *"o monitor da direita"*, *"o externo"*, *"todas"*), uma moldura aparece por um instante nele antes da captura. A janela mostra a captura no cartão da habilidade | *"O que tem na minha tela?"*, *"Quais monitores estão conectados?"* |
-| `terminal` | CPU, RAM, disco, bateria, processos, serviços, volume e comandos | *"Aumente o volume para 80%"* |
+| `terminal` | CPU, RAM, disco, bateria, processos, serviços, volume e comandos. Consultas de leitura, como `git status`, `git branch`, `git log`, `git diff`, `ls` e `cat`, rodam sem pedir autorização; escrever, apagar, instalar ou mexer em branches continua pedindo | *"Aumente o volume para 80%"*, *"Quais são as branches do repositório?"* |
 | `network` | IP, latência, Wi-Fi e Bluetooth | *"Qual é o meu IP?"* |
 | `ports` | Portas abertas e qual programa usa cada uma | *"Quem está usando a porta 11434?"* |
 | `docker` | Lista, monitora, inicia e para containers | *"Quais containers estão rodando?"* |

@@ -62,10 +62,15 @@ SKILL_RULES: Dict[str, Dict[str, Any]] = {
             "top", "htop", "disco", "armazenamento", "bateria", "volume", "som",
             "audio", "mudo", "mute", "diagnostico", "saude", "status", "uptime",
             "sistema", "servico", "systemctl", "systemd", "mariadb", "maquina", "pc", "computador",
-            "ollama"
+            "ollama", "git", "repositorio", "repo", "branch", "branches", "commit",
+            "commits", "merge", "stash", "revisao", "revisoes", "tag", "tags", "shell",
+            "comando", "comandos", "linha", "pip", "pacman"
         },
         "patterns": [
             re.compile(r"\b(?:rod|execut)(?:e|a|ar)\b.*\b(?:comando|shell|terminal)\b|^(?:rod|execut)(?:e|a|ar) (?:o )?(?:ls|df|du|ps|cat|git|grep|pip|python|npm|docker|systemctl|pacman|mkdir|touch|mv|cp)\b"),
+            re.compile(r"\b(quais|mostre|liste|ver)\b.*\b(branches?|tags?|commits?|revisoes|stash)\b"),
+            re.compile(r"\bgit\s+(status|branch|log|diff|show|stash|tag|remote)\b"),
+            re.compile(r"\b(no|do|d[oa])\s+(repositorio|repo)\b"),
             re.compile(r"\b(qual\s+o\s+uso|consumo\s+de|quanto\s+de\s+(ram|cpu|memoria))\b"),
             re.compile(r"\b(como\s+(ta|esta)|status\s+da?|saude\s+da?)\s+(a\s+)?(maquina|pc|computador)\b"),
             re.compile(r"\b(aument(e|ar)|abaix(e|ar)|mut(e|ar)|ajust(e|ar))\s+(o\s+)?volume\b"),
@@ -333,7 +338,7 @@ SKILL_PROFILES: Dict[str, str] = {
     "maps": "mapa maps endereco rota trajeto distancia perto proximo localizacao lugar chegar rua avenida bairro",
     "news": "noticia noticias manchete jornal acontecendo acontecimentos imprensa materia reportagem",
     "weather": "clima tempo previsao temperatura chuva sol calor frio umidade vento cidade",
-    "terminal": "ram memoria swap cpu processador disco ssd espaco livre bateria volume som audio sistema servico systemd horas data uptime",
+    "terminal": "ram memoria swap cpu processador disco ssd espaco livre bateria volume som audio sistema servico systemd horas data uptime git repositorio repo branch branches commit commits merge stash tag tags revisao shell comando linha pacman pip",
     "application": "abrir fechar iniciar encerrar matar aplicativo programa software navegador editor terminal",
     "filesystem": "arquivo pasta diretorio criar salvar escrever gerar ler listar escanear script codigo python java bash downloads documentos desktop editar alterar corrigir refatorar funcao metodo classe linha bug",
     "document": "pdf planilha excel xlsx csv tabela celula contrato termo relatorio ler resumir editar",
