@@ -204,7 +204,19 @@ class Agent:
                 # consultar este computador e misturar as respostas
                 tools = []
 
+        from core import cloud
+
+        cloud_active = bool(cloud.answering())
+        native_search = cloud.has_native_search()
+
         turn_start = len(HISTORY) - 1
+        # Em API na nuvem, libera todas as skills locais disponíveis (sem poda agressiva de 3B),
+        # exceto browser quando o provedor já pesquisa na internet nativamente.
+        if cloud_active and tools:
+            tools = registry.to_ollama_tools()
+        if native_search and tools:
+            tools = [t for t in tools if t["function"]["name"] != "browser"]
+
         # Pedido de gráfico: a ferramenta plot vai junto mesmo num "faz" ou "não plotou nada", e o modelo recebe
         # a instrução de que o gráfico é renderizado por ela
         chart = not document and chart_request(query, HISTORY)
@@ -234,7 +246,7 @@ class Agent:
                 HISTORY.append({"role": "assistant", "content": reply.text})
                 return
 
-        search = None if document else planned_search(query, offered)
+        search = None if (document or native_search) else planned_search(query, offered)
         if search:
             args = {"action": "search", "query": search}
             executed.add(("browser", json.dumps(args, sort_keys=True, ensure_ascii=False)))
@@ -293,7 +305,7 @@ class Agent:
                 out.text(separator + answer)
                 break
 
-        if not reply.tools and reply.text and is_unsure(reply.text) and self._can_search():
+        if not reply.tools and reply.text and is_unsure(reply.text) and not native_search and self._can_search():
             # O modelo admitiu que não sabe: a resposta vem de uma pesquisa, na sequência do que ele disse
             self._search_fallback(query, question, out, reply, started, brief)
 
