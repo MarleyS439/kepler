@@ -231,6 +231,12 @@ class WindowTest(unittest.TestCase):
         self.assertIn("console.log('ok');", combined)
         self.assertNotIn(".antigo", combined)
 
+        self.backend.openSidePreview(html_index)
+        self.assertTrue(self.backend.sidePreview["open"])
+        self.assertIn('<button id="b">Oi</button>', self.backend.sidePreview["html"])
+        self.backend.closeSidePreview()
+        self.assertFalse(self.backend.sidePreview["open"])
+
 
 if __name__ == "__main__":
     unittest.main()
