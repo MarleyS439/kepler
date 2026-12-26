@@ -26,7 +26,7 @@ def _document(arg: str) -> None:
     if not document:
         rt.notice("Nenhum documento ativo. Peça para ler um PDF, planilha ou arquivo.", "dim2", "·")
     elif normalize_input(arg) in ("limpar", "fechar", "clear"):
-        rt.active_context.clear()
+        rt.active_context.clear()  # já emite state_refresh internamente
         rt.notice(f"'{document['name']}' deixou de ser o documento ativo.")
     else:
         rt.notice(f"{document['name']} ({document['type']}), {len(document.get('full_text', ''))} caracteres. Feche com /doc clear.")

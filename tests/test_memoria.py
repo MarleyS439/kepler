@@ -328,6 +328,35 @@ class ActiveDocumentTest(unittest.TestCase):
             ActiveDocumentManager._remember("/tmp/tela.png", "ocr", "texto da tela")
         memory.index_document.assert_called_once_with("/home/u/a.pdf", "texto do arquivo")
 
+    def test_cache_ttl_ignores_document_older_than_five_minutes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_file = Path(tmp) / "doc.json"
+            cache_file.write_text(json.dumps({"name": "antigo.pdf", "timestamp": 1000.0}), encoding="utf-8")
+            with patch("memory.active_context.CACHE_FILE", cache_file), patch("memory.active_context.time.time", return_value=1400.0):
+                expired = ActiveDocumentManager()
+                self.assertIsNone(expired.get_active_document())
+            with patch("memory.active_context.CACHE_FILE", cache_file), patch("memory.active_context.time.time", return_value=1200.0):
+                fresh = ActiveDocumentManager()
+                self.assertEqual(fresh.get_active_document()["name"], "antigo.pdf")
+
+    def test_clear_emits_state_refresh(self):
+        self.manager._current_doc = {"name": "a.pdf"}
+        with patch("memory.active_context.CACHE_FILE") as cache, patch("memory.active_context.CACHE_TEXT_FILE") as text_cache, patch("ui.events.emit") as emit:
+            cache.exists.return_value = False
+            text_cache.exists.return_value = False
+            self.manager.clear()
+        self.assertIsNone(self.manager.get_active_document())
+        emit.assert_called_once_with("state_refresh")
+
+    def test_bridge_state_refresh_triggers_send_state_without_forwarding_event(self):
+        from ui.bridge import Bridge
+
+        bridge = Bridge.__new__(Bridge)
+        bridge._quiet = False
+        with patch.object(bridge, "send_state") as send_state:
+            bridge.emit("state_refresh")
+        send_state.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()
