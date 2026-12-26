@@ -285,9 +285,11 @@ Item {
         RowLayout {
             spacing: Kirigami.Units.smallSpacing
 
-            Image {
-                source: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
-                sourceSize: Qt.size(Kirigami.Units.iconSizes.smallMedium, Kirigami.Units.iconSizes.smallMedium)
+            Kirigami.Icon {
+                source: "kepler"
+                fallback: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: implicitWidth
             }
             QQC2.Label {
                 text: backend.state.name
