@@ -1029,58 +1029,68 @@ Item {
             readonly property bool latest: message.ref.length > 0 && message.ref === backend.answerRef
             spacing: Kirigami.Units.smallSpacing
 
-            CopyButton {
-                payload: message.detail
-                label: "Copiar a resposta"
-                display: QQC2.AbstractButton.IconOnly
-            }
-            RatingButton {
-                id: goodButton
+            // Os botões ficam numa linha própria, que não encolhe: o texto das métricas é que cede,
+            // senão os ícones de avaliação acabam desenhados por cima dele numa janela estreita.
+            Row {
+                Layout.alignment: Qt.AlignVCenter
+                Layout.minimumWidth: implicitWidth
+                spacing: footer.spacing
 
-                // Sempre à vista, para avaliar sem procurar
-                visible: message.ref.length > 0
-                good: true
-                checked: message.rating === "boa"
-                onClicked: backend.rate(message.ref, message.rating === "boa" ? "" : "boa")
-            }
-            RatingButton {
-                id: badButton
+                CopyButton {
+                    payload: message.detail
+                    label: "Copiar a resposta"
+                    display: QQC2.AbstractButton.IconOnly
+                }
+                RatingButton {
+                    id: goodButton
 
-                // Sempre à vista, para avaliar sem procurar
-                visible: message.ref.length > 0
-                good: false
-                checked: message.rating === "ruim"
-                onClicked: message.rating === "ruim" ? backend.rate(message.ref, "") : backend.explainProblem(message.ref)
-            }
-            QQC2.ToolButton {
-                visible: footer.latest
-                icon.name: "view-refresh"
-                text: "Refazer a resposta"
-                display: QQC2.AbstractButton.IconOnly
-                QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: text
-                onClicked: backend.send("/redo")
-            }
-            QQC2.ToolButton {
-                visible: footer.latest && message.detail.length > 600
-                icon.name: "format-justify-left"
-                text: "Resumir a resposta"
-                display: QQC2.AbstractButton.IconOnly
-                QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: text
-                onClicked: backend.send("Resuma sua última resposta em até 3 frases.")
-            }
-            QQC2.ToolButton {
-                visible: footer.latest && message.tone === "more"
-                icon.name: "go-next"
-                text: "Continuar"
-                display: QQC2.AbstractButton.TextBesideIcon
-                QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: "Pedir o resto da resposta"
-                onClicked: backend.send("continue")
+                    // Sempre à vista, para avaliar sem procurar
+                    visible: message.ref.length > 0
+                    good: true
+                    checked: message.rating === "boa"
+                    onClicked: backend.rate(message.ref, message.rating === "boa" ? "" : "boa")
+                }
+                RatingButton {
+                    id: badButton
+
+                    // Sempre à vista, para avaliar sem procurar
+                    visible: message.ref.length > 0
+                    good: false
+                    checked: message.rating === "ruim"
+                    onClicked: message.rating === "ruim" ? backend.rate(message.ref, "") : backend.explainProblem(message.ref)
+                }
+                QQC2.ToolButton {
+                    visible: footer.latest
+                    icon.name: "view-refresh"
+                    text: "Refazer a resposta"
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: text
+                    onClicked: backend.send("/redo")
+                }
+                QQC2.ToolButton {
+                    visible: footer.latest && message.detail.length > 600
+                    icon.name: "format-justify-left"
+                    text: "Resumir a resposta"
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: text
+                    onClicked: backend.send("Resuma sua última resposta em até 3 frases.")
+                }
+                QQC2.ToolButton {
+                    visible: footer.latest && message.tone === "more"
+                    icon.name: "go-next"
+                    text: "Continuar"
+                    display: QQC2.AbstractButton.TextBesideIcon
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: "Pedir o resto da resposta"
+                    onClicked: backend.send("continue")
+                }
             }
             QQC2.Label {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.leftMargin: Kirigami.Units.smallSpacing
                 text: message.body
                 textFormat: Text.PlainText
                 font: Kirigami.Theme.smallFont
