@@ -76,13 +76,18 @@ class ActiveDocumentManager:
         self._load_from_cache()
 
     def _load_from_cache(self) -> None:
-        """Tenta recuperar o documento ativo mais recente a partir do cache em disco."""
+        """Tenta recuperar o documento ativo a partir do cache em disco — só dentro da mesma sessão.
+
+        O TTL curto (5 min) evita que um arquivo aberto ontem apareça como documento ativo numa
+        sessão nova. O cache continua útil para sobreviver a uma reinicialização acidental do
+        processo durante a mesma conversa.
+        """
         if not CACHE_FILE.exists():
             return
         try:
             data = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
-            # Só carrega se o cache for de até 12 horas atrás
-            if time.time() - data.get("timestamp", 0) < 43200:
+            # Só carrega se o cache for de até 5 minutos atrás (mesma sessão)
+            if time.time() - data.get("timestamp", 0) < 300:
                 self._current_doc = data
         except Exception:
             self._current_doc = None
@@ -165,13 +170,19 @@ class ActiveDocumentManager:
         return self._current_doc
 
     def clear(self) -> None:
-        """Limpa o documento ativo atual."""
+        """Limpa o documento ativo atual e notifica a interface para atualizar o indicador."""
         self._current_doc = None
         try:
             if CACHE_FILE.exists():
                 CACHE_FILE.unlink()
             if CACHE_TEXT_FILE.exists():
                 CACHE_TEXT_FILE.unlink()
+        except Exception:
+            pass
+        # Atualiza o estado na janela (remove o indicador "doc X") sem esperar o próximo pedido
+        try:
+            from ui import events
+            events.emit("state_refresh")
         except Exception:
             pass
 
