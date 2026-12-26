@@ -14,6 +14,7 @@ import select
 import signal
 import sys
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, List, Optional
@@ -95,6 +96,8 @@ class InputBar:
         self._copied = False
         # O que foi digitado na conversa atual
         self._typed: List[str] = []
+        # Momento do último Ctrl+C/D na linha vazia, para confirmar duplo toque
+        self._exit_pressed: float = 0.0
         self.buffer = self._build_buffer()
         self.app = self._build_app()
 
@@ -356,7 +359,12 @@ class InputBar:
         elif self._busy:
             hints = [("Ctrl+C", "cancela"), *([("Enter", "para a fala")] if config.SPEAK_ENABLED else [])]
         else:
-            hints = [("/", "comandos"), ("Tab", "completa"), ("Ctrl+O", "modelo"), ("Shift+Tab", "modo"), ("Ctrl+T", "tema")]
+            # Se estiver no primeiro toque de saída, exibe o aviso em vez dos atalhos normais
+            exiting = time.monotonic() - self._exit_pressed <= self._EXIT_CONFIRM_SECONDS and self._exit_pressed > 0
+            if exiting:
+                hints = [("Ctrl+C", "de novo para sair"), ("Ctrl+D", "de novo para sair")]
+            else:
+                hints = [("/", "comandos"), ("Tab", "completa"), ("Ctrl+O", "modelo"), ("Shift+Tab", "modo"), ("Ctrl+T", "tema")]
         # Em terminais estreitos entram só as dicas que couberem
         room = self._columns() - sum(get_cwidth(text) for _, text, *_ in left) - 2
         right: StyleAndTextTuples = []
@@ -468,7 +476,8 @@ class InputBar:
 
         @keys.add("c-c", filter=editing)
         def _(event: KeyPressEvent) -> None:
-            """Ctrl+C nega a pergunta, cancela a resposta, fecha o menu, limpa a linha ou encerra, nesta ordem."""
+            """Ctrl+C nega a pergunta, cancela a resposta, fecha o menu, limpa a linha ou encerra, nesta ordem.
+            Na linha vazia e sem resposta em andamento, precisa de dois toques em até 2 s para encerrar."""
             buffer = self.buffer
             if self._asking:
                 buffer.reset()
@@ -481,17 +490,32 @@ class InputBar:
             elif buffer.text:
                 buffer.reset()
             else:
-                self._messages.put(EXIT)
+                self._confirm_exit()
 
         @keys.add("c-d", filter=editing & Condition(lambda: not self.buffer.text))
         def _(event: KeyPressEvent) -> None:
-            """Ctrl+D com a linha vazia encerra."""
+            """Ctrl+D com a linha vazia encerra; precisa de dois toques em até 2 s para confirmar."""
             if self._asking:
                 self._answers.put("")
             else:
-                self._messages.put(EXIT)
+                self._confirm_exit()
 
         return keys
+
+    # Prazo em segundos para o segundo toque de Ctrl+C/D confirmar o encerramento
+    _EXIT_CONFIRM_SECONDS = 2.0
+
+    def _confirm_exit(self) -> None:
+        """Encerra na segunda vez que Ctrl+C ou Ctrl+D é pressionado na linha vazia dentro do prazo."""
+        now = time.monotonic()
+        if now - self._exit_pressed <= self._EXIT_CONFIRM_SECONDS:
+            self._exit_pressed = 0.0
+            self._messages.put(EXIT)
+        else:
+            self._exit_pressed = now
+            # Aviso inline na barra de estado — desaparece sozinho quando o usuário digita
+            # ou quando o prazo passa (via refresh da barra)
+            self._call(self.app.invalidate)
 
 
 _bar: Any = None
