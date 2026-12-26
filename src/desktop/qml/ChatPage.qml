@@ -630,22 +630,47 @@ Kirigami.ScrollablePage {
         readonly property bool isOpen: (typeof backend !== "undefined" && backend && backend.sidePreview && backend.sidePreview.open) || false
         property bool showCode: false
         property var separateWindow: null
+        property int panelWidth: Math.max(320, Math.min(Math.round(page.width * 0.46), 580))
 
         visible: isOpen
-        width: Math.max(320, Math.min(Math.round(page.width * 0.46), 580))
+        width: Math.max(260, Math.min(panelWidth, Math.round(page.width * 0.78)))
         anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
         color: Kirigami.Theme.backgroundColor
         z: 5
 
         Rectangle {
+            id: resizeHandle
+
             anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
-            width: 1
-            color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.16)
+            width: 5
+            color: resizeArea.containsMouse || resizeArea.pressed
+                ? Kirigami.Theme.highlightColor
+                : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.16)
+
+            MouseArea {
+                id: resizeArea
+
+                anchors { fill: parent; leftMargin: -3; rightMargin: -3 }
+                hoverEnabled: true
+                cursorShape: Qt.SizeHorCursor
+                property real startX: 0
+                property int startWidth: 0
+                onPressed: mouse => {
+                    startX = mapToItem(page, mouse.x, 0).x;
+                    startWidth = sidePreviewPanel.width;
+                }
+                onPositionChanged: mouse => {
+                    if (!pressed)
+                        return;
+                    const currentX = mapToItem(page, mouse.x, 0).x;
+                    sidePreviewPanel.panelWidth = Math.max(260, Math.min(startWidth + Math.round(startX - currentX), Math.round(page.width * 0.78)));
+                }
+            }
         }
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.leftMargin: 1
+            anchors.leftMargin: resizeHandle.width
             spacing: 0
 
             Rectangle {
@@ -692,7 +717,11 @@ Kirigami.ScrollablePage {
                         display: QQC2.AbstractButton.IconOnly
                         QQC2.ToolTip.visible: hovered
                         QQC2.ToolTip.text: text
-                        onClicked: backend.openHtmlInBrowser(backend.sidePreview.html ?? "")
+                        onClicked: {
+                            const html = backend.sidePreview.html ?? "";
+                            backend.closeSidePreview();
+                            backend.openHtmlInBrowser(html);
+                        }
                     }
                     QQC2.ToolButton {
                         icon.name: "window-new"
@@ -701,7 +730,16 @@ Kirigami.ScrollablePage {
                         QQC2.ToolTip.visible: hovered
                         QQC2.ToolTip.text: text
                         onClicked: {
+                            const html = backend.sidePreview.html ?? "";
+                            const code = backend.sidePreview.code ?? "";
+                            const lang = backend.sidePreview.lang ?? "html";
+                            const showCodeMode = sidePreviewPanel.showCode;
+                            backend.closeSidePreview();
                             if (sidePreviewPanel.separateWindow) {
+                                sidePreviewPanel.separateWindow.htmlContent = html;
+                                sidePreviewPanel.separateWindow.rawCode = code;
+                                sidePreviewPanel.separateWindow.language = lang;
+                                sidePreviewPanel.separateWindow.showCode = showCodeMode;
                                 sidePreviewPanel.separateWindow.raise();
                                 sidePreviewPanel.separateWindow.requestActivate();
                                 return;
@@ -710,9 +748,10 @@ Kirigami.ScrollablePage {
                             if (comp.status !== Component.Ready)
                                 return;
                             sidePreviewPanel.separateWindow = comp.createObject(null, {
-                                htmlContent: backend.sidePreview.html ?? "",
-                                rawCode: backend.sidePreview.code ?? "",
-                                language: backend.sidePreview.lang ?? "html",
+                                htmlContent: html,
+                                rawCode: code,
+                                language: lang,
+                                showCode: showCodeMode,
                             });
                             if (!sidePreviewPanel.separateWindow)
                                 return;
