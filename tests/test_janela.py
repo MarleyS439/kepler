@@ -212,6 +212,25 @@ class WindowTest(unittest.TestCase):
             window.deleteLater()
         self.app.processEvents()
 
+    def test_preview_html_combines_sibling_css_and_js_from_same_reply(self):
+        self.event("user", text="exemplo anterior")
+        self.event("reply", note="modelo")
+        self.event("text", delta="```css\n.antigo { color: red; }\n```")
+        self.event("footer", text="1s", ref="r0")
+
+        self.event("user", text="crie um botão em html, css e js")
+        self.event("reply", note="modelo")
+        self.event("text", delta="```html\n<button id=\"b\">Oi</button>\n```\n\n```css\nbutton { color: blue; }\n```\n\n```js\nconsole.log('ok');\n```")
+        self.event("footer", text="1s", ref="r1")
+
+        rows = self.backend.conversation._rows
+        html_index = next(i for i, row in enumerate(rows) if row["kind"] == "code" and row["detail"] == "html")
+        combined = self.backend.previewHtml(html_index)
+        self.assertIn('<button id="b">Oi</button>', combined)
+        self.assertIn("button { color: blue; }", combined)
+        self.assertIn("console.log('ok');", combined)
+        self.assertNotIn(".antigo", combined)
+
 
 if __name__ == "__main__":
     unittest.main()
