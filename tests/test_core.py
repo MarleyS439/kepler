@@ -1826,6 +1826,32 @@ class NameTest(unittest.TestCase):
         finally:
             config.set_code_mode(prev)
 
+    def test_code_cache_locate_hints_and_tool_compaction(self):
+        from core.code_cache import CodeSessionCache, locate_code_hints
+        from core.tool_calls import render_tools, to_model_messages
+
+        cache = CodeSessionCache()
+        cache.put("filesystem", {"action": "read_file", "path": "a.py"}, '{"action": "read_file", "path": "a.py"}', "conteudo")
+        self.assertEqual(cache.get("filesystem", {"action": "read_file", "path": "a.py"}, '{"action": "read_file", "path": "a.py"}'), "conteudo")
+        cache.put("filesystem", {"action": "edit_file", "path": "a.py"}, '{"action": "edit_file", "path": "a.py"}', "ok")
+        self.assertIsNone(cache.get("filesystem", {"action": "read_file", "path": "a.py"}, '{"action": "read_file", "path": "a.py"}'))
+
+        hints = locate_code_hints("valida como funciona locate_code_hints em code_cache.py", cwd=str(Path(__file__).resolve().parent.parent))
+        self.assertIn("src/core/code_cache.py", hints)
+        self.assertIn("locate_code_hints", hints)
+
+        old_big = "x" * 700
+        new_big = "y" * 700
+        msgs = to_model_messages([
+            {"role": "tool", "content": old_big},
+            {"role": "tool", "content": new_big},
+        ])
+        self.assertIn("saída anterior resumida", msgs[0]["content"])
+        self.assertIn(new_big, msgs[1]["content"])
+
+        rendered = render_tools([{"type": "function", "function": {"name": "filesystem", "parameters": {"properties": {}}}}], extra_names=["docker", "ports"])
+        self.assertIn("docker, ports", rendered)
+
 
 if __name__ == "__main__":
     unittest.main()
