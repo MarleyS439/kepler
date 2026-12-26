@@ -1548,7 +1548,8 @@ class SecurityTest(unittest.TestCase):
 
 class GeminiTest(AgentTest):
     def test_unsure_answer_is_not_sent_to_gemini(self):
-        reply = self.ask("explique o ponto de fusão do gálio", "Não sei responder isso.")
+        with patch.object(config, "WEB_FALLBACK", False):
+            reply = self.ask("explique o ponto de fusão do gálio", "Não sei responder isso.")
         self.execute.assert_not_called()
         self.assertEqual(reply.text, "Não sei responder isso.")
         self.assertNotIn("gemini", reply.tools)
@@ -1558,6 +1559,74 @@ class GeminiTest(AgentTest):
         self.execute.assert_called_once_with("gemini", action="ask", prompt="quem descobriu o gálio")
         self.assertEqual(self.model.requests, [])
         self.assertEqual(reply.text, "✨ Gemini:\nresposta")
+
+
+class WebFallbackTest(AgentTest):
+    def test_unsure_answer_searches_the_web_and_answers_again(self):
+        reply = self.ask(
+            "qual a massa específica do ósmio?",
+            "Não sei responder isso.", "A massa específica do ósmio é cerca de 22,6 g/cm³.",
+            results=["resultado da busca"],
+        )
+        self.execute.assert_called_once_with("browser", action="search", query="qual a massa específica do ósmio?")
+        self.assertIn("browser", reply.tools)
+        self.assertIn("Não sei responder isso.", reply.text)
+        self.assertIn("22,6 g/cm³", reply.text)
+
+    def test_sure_answer_never_searches(self):
+        self.ask("explique o que é recursão", "É uma função que chama a si mesma.")
+        self.execute.assert_not_called()
+
+    def test_fallback_respects_the_offline_mode(self):
+        with patch.object(config, "OFFLINE_MODE", True):
+            reply = self.ask("qual a massa específica do ósmio?", "Não sei responder isso.")
+        self.execute.assert_not_called()
+        self.assertEqual(reply.text, "Não sei responder isso.")
+
+
+class FileEditTest(unittest.TestCase):
+    """Edição cirúrgica de arquivos: troca de trecho, acréscimo no fim e cópia de segurança."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.path = Path(self.folder.name) / "app.py"
+        self.path.write_text("def soma(a, b):\n    return a + b\n", encoding="utf-8")
+        from skills.filesystem.skill import FileSystemSkill
+
+        self.skill = FileSystemSkill()
+        for target in (patch.object(FileSystemSkill, "SCRATCH_DIR", Path(self.folder.name) / "scratch"),):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def test_edit_replaces_the_exact_snippet_and_keeps_a_backup(self):
+        result = self.skill.execute(action="edit", path=str(self.path), old="return a + b", new="return a + b + 1")
+        self.assertIn("substituído", result)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "def soma(a, b):\n    return a + b + 1\n")
+        backups = list((Path(self.folder.name) / "scratch" / "backups").iterdir())
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), "def soma(a, b):\n    return a + b\n")
+
+    def test_edit_without_the_snippet_explains_and_changes_nothing(self):
+        result = self.skill.execute(action="edit", path=str(self.path), old="return a * b", new="nada")
+        self.assertIn("Erro", result)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "def soma(a, b):\n    return a + b\n")
+
+    def test_edit_requires_the_exact_snippet(self):
+        self.assertIn("Erro", self.skill.execute(action="edit", path=str(self.path), new="novo"))
+
+    def test_append_adds_content_at_the_end(self):
+        result = self.skill.execute(action="append", path=str(self.path), content="\ndef dobro(n):\n    return 2 * n")
+        self.assertIn("acrescentado", result)
+        self.assertEqual(
+            self.path.read_text(encoding="utf-8"),
+            "def soma(a, b):\n    return a + b\n\ndef dobro(n):\n    return 2 * n\n",
+        )
+
+    def test_long_read_mentions_how_many_lines_were_left_out(self):
+        self.path.write_text("linha\n" * 1500, encoding="utf-8")
+        result = self.skill.execute(action="read", path=str(self.path))
+        self.assertIn("[conteúdo truncado; o arquivo tem ", result)
+        self.assertIn(" linhas]", result)
 
 
 class MapsTest(unittest.TestCase):

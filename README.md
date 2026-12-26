@@ -118,7 +118,7 @@ Abra o Kepler pelo menu de aplicativos ou com `kepler --desktop`. A janela tem t
 - **Conversas guardadas:** a página com o relógio lista as conversas anteriores, com busca pelas perguntas. Clique numa delas para continuar de onde parou. Apagar uma pede confirmação.
 - **Tela inicial:** com a conversa vazia, ele cumprimenta pelo seu nome conforme a hora e, com o KTasks ligado, mostra o cartão **Hoje no KTasks**. Embaixo, **Que tal…** sorteia seis ideias entre dezenas de exemplos, uma de cada assunto, só com as que funcionam agora (sem internet, as que precisam dela ficam de fora); **Outras ideias** sorteia de novo.
 - **O que posso pedir:** na barra lateral ou na tela inicial, a lista completa de exemplos por assunto (seu dia, informação, lugares, computador, arquivos, mídia, criar, conversa), com busca. Clicar envia; os que terminam em "…" vão para a caixa de digitar. No terminal, `/examples`. Cada exemplo é conferido com o modelo de verdade antes de entrar na lista.
-- **Mensagens e ferramentas:** cada resposta mostra o horário, e uma linha separa os dias ("Hoje", "Ontem", a data), também nas conversas reabertas. Enquanto ele trabalha, a própria conversa mostra o que está fazendo e há quanto tempo (*Pensando… 12s · carregando o modelo na RAM*). Ao passar o mouse sobre uma pergunta sua aparecem o horário e os botões de copiar e de **editar e reenviar**, que põe o texto de volta na caixa de digitação. As ferramentas usadas aparecem pelo nome e ícone da habilidade e pelo que fizeram (*KTasks · Resumir o dia*), com um selo de sucesso ou erro; várias seguidas formam um grupo que abre ao clicar. Alguns avisos trazem um botão, como **Tentar de novo** ou **Voltar ao Claude agora**.
+- **Mensagens e ferramentas:** cada resposta mostra o horário, e uma linha separa os dias ("Hoje", "Ontem", a data), também nas conversas reabertas. Enquanto ele trabalha, a própria conversa mostra cada etapa e há quanto tempo (*Consultando a memória… 3s*, *Escolhendo o caminho… 12s*, *Analisando o resultado… 8s*), e uma investigação pode encadear várias ferramentas em sequência antes da resposta final. Ao passar o mouse sobre uma pergunta sua aparecem o horário e os botões de copiar e de **editar e reenviar**, que põe o texto de volta na caixa de digitação. As ferramentas usadas aparecem pelo nome e ícone da habilidade e pelo que fizeram (*KTasks · Resumir o dia*), com um selo de sucesso ou erro; várias seguidas formam um grupo que abre ao clicar. Alguns avisos trazem um botão, como **Tentar de novo** ou **Voltar ao Claude agora**.
 - **Buscar e navegar:** `Ctrl+F` busca na conversa (Enter vai ao próximo resultado, Shift+Enter ao anterior). Rolando para reler, um botão avisa quantas respostas novas chegaram; `Ctrl+End` volta ao fim.
 - **Barra de digitação:** o nome do modelo, no canto, abre a escolha entre os modelos locais e os serviços na nuvem. O anel ao lado mostra quanto do contexto a conversa ocupa e, ao clicar, de onde vêm os tokens, com os botões de resumir e de nova conversa. O modo de conversa (texto, híbrido ou voz) fica ao lado do microfone.
 - **Atalhos:** `F1` ou o menu ⋮ mostram as teclas da janela e as ações rápidas mais usadas.
@@ -141,7 +141,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | Habilidade | O que faz | Exemplo |
 | :--- | :--- | :--- |
 | **Informação** | | |
-| `browser` 🌐 | Pesquisa na web, lê páginas e abre resultados no navegador | *"Pesquise as novidades do Linux 7"* |
+| `browser` 🌐 | Pesquisa na web, lê páginas e abre resultados no navegador. Quando o modelo local admite que não sabe a resposta, ele pesquisa sozinho e responde com o resultado (desligue com `KEPLER_WEB_FALLBACK=0`) | *"Pesquise as novidades do Linux 7"* |
 | `maps` 🌐 | Onde você está, lugares por perto, endereços e rotas; abre no Google Maps | *"Como chegar no MASP?"* |
 | `news` 🌐 | Últimas notícias, por assunto, tema ou site; conta mais sobre uma delas e abre sites de notícia | *"Quais são as últimas notícias?"*, *"Fala mais sobre a segunda"*, *"Abre o G1"* |
 | `weather` 🌐 | Clima atual e previsão dos próximos dias. Sem cidade, usa o local salvo com `/location` | *"Como está o tempo em Curitiba?"* |
@@ -149,7 +149,7 @@ As habilidades marcadas com 🌐 usam a internet e são desligadas por `/offline
 | **Arquivos e estudo** | | |
 | `document` | Lê PDF, Word, planilha e texto pelo nome aproximado, sem precisar do formato. Edita planilhas e responde perguntas sobre o documento aberto | *"Analise o termo de aceite que está em Downloads"* |
 | `knowledge` | Estuda uma pasta de materiais (até 300 arquivos e PDFs de até 400 páginas) e responde com base neles. Os trechos certos também acompanham as perguntas sozinhos, pela [memória](#memória) | *"Estude o diretório ~/estudos"* |
-| `filesystem` | Cria, lê, lista e procura arquivos na sua pasta pessoal | *"Crie um script Python em ~/Downloads"* |
+| `filesystem` | Cria, lê, lista, procura e **edita** arquivos na sua pasta pessoal: a edição troca só o trecho pedido, guarda uma cópia de segurança da versão anterior e mostra o diff; arquivos inteiros de código cabem na leitura, para análise e correção | *"Crie um script Python em ~/Downloads"*, *"Analise o main.py e corrija a função soma"* |
 | `vision` | Lê o texto de imagens e, com um modelo visual, descreve o que aparece | *"Analise o print erro.png"* |
 | **Dia a dia** | | |
 | `timer` | Temporizadores com som e notificação | *"Timer de 15 minutos para o café"* |
@@ -184,7 +184,7 @@ O Kepler aprende com o uso, sem gastar processamento: nenhum modelo extra, nenhu
 - **Correções:** *"não, é a 8097"* ou *"errado"* logo depois de uma resposta tiram ela da memória e guardam a correção, que passa a valer o dobro. Avaliar uma resposta como ruim também a tira da memória.
 - **Você controla:** `/memory` (ou *"o que você lembra sobre mim?"*) mostra o que ele anotou; `/memory delete N` esquece uma anotação, *"esquece isso"* esquece a última conversa e `/memory clear` esquece tudo, menos as pastas estudadas. Apagar uma conversa apaga o que veio dela, e `/conversations off` desliga o aprendizado também.
 
-A busca é por palavras, com plurais e flexões: *"backup"* não acha *"cópia de segurança"*. Ela precisa de duas palavras em comum com a pergunta (uma, se for rara, para as anotações), e conversas com mais de 90 dias pesam metade.
+A busca é por palavras, com plurais e flexões: *"backup"* não acha *"cópia de segurança"*. Ela precisa cobrir mais da metade das palavras da pergunta (duas em comum, no mínimo; uma palavra rara basta para as anotações), e conversas com mais de 90 dias pesam metade. Um trecho que apenas divide uma palavra comum com a pergunta fica de fora: memória é socorro para o que já foi dito, e não enfeite para resposta sem relação.
 
 ### Personalizar o jeito de responder
 

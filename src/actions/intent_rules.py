@@ -94,10 +94,13 @@ SKILL_RULES: Dict[str, Dict[str, Any]] = {
             "downloads", "documentos", "desktop", "home", "criar", "crie", "salvar",
             "salve", "gravar", "grave", "escrever", "escreva", "gerar", "gere",
             "listar", "liste", "escanear", "escaneie", "buscar", "procure", "script",
-            "codigo", "txt", "rascunho", "scratch"
+            "codigo", "txt", "rascunho", "scratch", "editar", "edite", "alterar",
+            "altere", "corrigir", "corrija", "refatorar", "refatore", "funcao",
+            "metodo", "classe", "linha", "linhas", "bug"
         },
         "patterns": [
             re.compile(r"\b(crie|criar|salve|salvar|grave|gravar|escreva|escrever|gere|gerar|programe|programar)\s+.*\b(arquivo|codigo|script|pasta|\.txt|\.py|\.java|\.sh)\b"),
+            re.compile(r"\b(edite|editar|altere|alterar|corrija|corrigir|refatore|refatorar|arrume|arrumar)\s+.*\b(arquivo|codigo|script|funcao|metodo|classe|linha|\.py|\.js|\.ts|\.java|\.sh)\b"),
             re.compile(r"\b(liste|listar|mostre\s+os\s+arquivos|escaneie|escanear|inventario)\s+.*\b(pasta|diretorio|downloads|desktop)\b"),
             re.compile(r"(\~|\/home|\/tmp|\/etc|downloads\/|documentos\/)"),
         ],
@@ -332,7 +335,7 @@ SKILL_PROFILES: Dict[str, str] = {
     "weather": "clima tempo previsao temperatura chuva sol calor frio umidade vento cidade",
     "terminal": "ram memoria swap cpu processador disco ssd espaco livre bateria volume som audio sistema servico systemd horas data uptime",
     "application": "abrir fechar iniciar encerrar matar aplicativo programa software navegador editor terminal",
-    "filesystem": "arquivo pasta diretorio criar salvar escrever gerar ler listar escanear script codigo python java bash downloads documentos desktop",
+    "filesystem": "arquivo pasta diretorio criar salvar escrever gerar ler listar escanear script codigo python java bash downloads documentos desktop editar alterar corrigir refatorar funcao metodo classe linha bug",
     "document": "pdf planilha excel xlsx csv tabela celula contrato termo relatorio ler resumir editar",
     "vision": "imagem foto print screenshot captura tela ocr figura png jpg webp descrever analisar",
     "memory": "lembrete lembrar anotar nota guardar recado",

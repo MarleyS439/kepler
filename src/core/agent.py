@@ -30,13 +30,15 @@ from skills.document import finder
 from skills.guardrails import note_user_text
 from skills.registry import registry
 
-MAX_TURNS = 5
+# Rodadas de ferramenta por pedido. Uma investigação no computador (ler, buscar, editar, conferir)
+# precisa de mais passos do que uma pergunta comum, e uma rodada sem chamada nova encerra o loop.
+MAX_TURNS = 8
 # Um script completo precisa caber nos argumentos da chamada, senão o JSON chega cortado.
 WRITING_TOKENS = 2048
 # Quanto do resultado de uma habilidade o modelo lê. Nesta classe de CPU, cada 1.000 caracteres custam uns 4 s antes
 # da primeira palavra; a maioria das habilidades já devolve bem menos, e o documento precisa do texto
 MAX_TOOL_RESULT_CHARS = 3000
-TOOL_RESULT_CHARS: Dict[str, int] = {"document": 4400}
+TOOL_RESULT_CHARS: Dict[str, int] = {"document": 4400, "filesystem": 6000, "terminal": 4000}
 # Resposta simples: passando disto, a geração para no fim da frase e o resto fica para um "continue".
 # O modelo pequeno obedece pouco a "seja breve", e cada token custa cerca de 0,1 s na CPU.
 SHORT_ANSWER_CHARS = 700
@@ -190,6 +192,8 @@ class Agent:
             if active_context.has_action_intent(query):
                 tools = registry.to_ollama_tools(query=query)
         else:
+            # Etapa visível: a memória é consultada antes de o modelo ser chamado
+            out.thinking("Consultando a memória")
             tools = registry.to_ollama_tools(query=query)
         if document:
             reply.outside = True
@@ -252,7 +256,8 @@ class Agent:
             if hinted:
                 messages.insert(len(messages) - 1, {"role": "system", "content": CHART_HINT})
             _add_senses(messages, turn_start)
-            out.thinking("Lendo o documento" if document and turn == 0 else "Pensando" if turn == 0 else "Analisando o resultado")
+            step = ("Lendo o documento" if document else "Escolhendo o caminho" if turn_tools else "Pensando na resposta") if turn == 0 else "Analisando o resultado"
+            out.thinking(step)
             if hinted:
                 content, calls = self._generate_chart(messages, turn_tools, out, reply, started, brief)
             else:
@@ -288,6 +293,10 @@ class Agent:
                 out.text(separator + answer)
                 break
 
+        if not reply.tools and reply.text and is_unsure(reply.text) and self._can_search():
+            # O modelo admitiu que não sabe: a resposta vem de uma pesquisa, na sequência do que ele disse
+            self._search_fallback(query, question, out, reply, started, brief)
+
         if not reply.tools and pretends_tool_use(reply.text):
             # A resposta já está na tela: o aviso vem logo abaixo, para ninguém confiar num resultado inventado
             reply.pretended = True
@@ -315,6 +324,39 @@ class Agent:
         out.tool_end("gemini", answer, time.monotonic() - started)
         reply.tools.append("gemini")
         return answer
+
+    @staticmethod
+    def _can_search() -> bool:
+        """Se a busca na internet pode salvar uma resposta agora: habilidade presente, ligada e online."""
+        from config import config
+        from skills import policy
+
+        if config.OFFLINE_MODE or not config.WEB_FALLBACK:
+            return False
+        skill = registry.get("browser")
+        return bool(skill and skill.available() and policy.level("browser", "search") != policy.OFF)
+
+    def _search_fallback(self, query: str, question: str, out: AgentOutput, reply: Reply, started: float,
+                         brief: Optional[int]) -> None:
+        """
+        O modelo respondeu que não sabia: pesquisa na internet e responde de novo com o resultado.
+        O "não sei" já está na tela; a resposta nova chega logo abaixo, separada, e a busca aparece
+        entre as ferramentas usadas.
+        """
+        out.thinking("Pesquisando na internet")
+        args = {"action": "search", "query": " ".join(query.split())[:200]}
+        HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("browser", args)]})
+        result = self._execute("browser", args, out, reply)
+        if result.startswith(("Erro", "Aviso", "🛡")):
+            return
+        messages = to_model_messages(HISTORY)
+        position = max(i for i, msg in enumerate(messages) if msg["role"] == "user")
+        messages[position]["content"] = (
+            f"{question}\n\n"
+            "(Você acabou de responder que não sabia. Com o resultado da pesquisa acima, responda agora à "
+            "pergunta, em português, sem repetir o que já disse.)"
+        )
+        self._generate(messages, [], out, reply, started, 700, brief)
 
     @staticmethod
     def _generate(
