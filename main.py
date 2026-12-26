@@ -42,7 +42,7 @@ def parse_args() -> argparse.Namespace:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""exemplos:
   kp que horas são                     responde e encerra
-  kp /status                           executa um comando; /ajuda lista todos
+  kp /status                           executa um comando; /help lista todos
   git diff | kp resuma as mudanças     usa a saída de outro programa
   kp explique recursão > resposta.md   grava só o texto da resposta
   kp --desktop                         abre a janela do KDE Plasma (--desktop --help mostra as opções dela)

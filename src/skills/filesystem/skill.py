@@ -6,9 +6,11 @@ de forma transparente para a DocumentSkill), buscar arquivos via glob e gravar
 novos arquivos no disco dentro dos limites estritos do diretório do usuário (~ ou /tmp).
 """
 
+import difflib
+import hashlib
 import time
 from pathlib import Path
-from typing import Any, Set, Tuple
+from typing import Any, Dict, Set, Tuple
 from skills.base import Skill
 from skills.guardrails import audit_log, confirm_user_action, is_private_path
 from config.paths import SCRATCH_DIR
@@ -26,6 +28,10 @@ class FileSystemSkill(Skill):
 
     # Guardrails de Segurança de Arquivos
     MAX_WRITE_SIZE: int = 5 * 1024 * 1024  # 5 MB máximo por escrita
+    # Quanto de um arquivo de texto cabe na resposta: precisa bastar para analisar e editar código
+    READ_CHARS: int = 6000
+    # Linhas do diff mostradas depois de uma edição
+    DIFF_LINES: int = 40
     PROTECTED_SYSTEM_DIRS: Set[str] = {
         "/", "/etc", "/usr", "/boot", "/bin", "/sbin", "/lib", "/lib64",
         "/var", "/sys", "/proc", "/dev", "/opt", "/root", "/run"
@@ -58,7 +64,9 @@ class FileSystemSkill(Skill):
         """
         return (
             "Gerencia arquivos locais: 'scan' (varre uma pasta e agrupa arquivos por tipo: imagens, PDFs, planilhas, códigos), "
-            "'write' (cria arquivos no disco com 'path' e 'content'), 'list' (lista pasta), 'read' (lê arquivo) "
+            "'write' (cria arquivos no disco com 'path' e 'content'), 'edit' (troca em um arquivo existente o trecho exato "
+            "'old' por 'new', depois de lê-lo), 'append' (acrescenta 'content' no fim), 'list' (lista pasta), "
+            "'read' (lê arquivo, inclusive código inteiro para análise) "
             "e 'scratch' (gerencia rascunhos temporários com subaction='write'/'read'/'clear' para economizar tokens)."
         )
 
@@ -75,11 +83,14 @@ class FileSystemSkill(Skill):
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["scan", "write", "list", "read", "search", "scratch"],
+                    "enum": ["scan", "write", "edit", "append", "list", "read", "search", "scratch"],
                     "description": (
                         "Ação: 'scan' (inventário inteligente agrupando por imagens, PDFs, códigos e planilhas), "
-                        "'write' (grava arquivo no disco com 'path' e 'content'), 'list' (listar pasta), "
-                        "'read' (ler arquivo) ou 'scratch' (pasta temporária de rascunho para reduzir tokens)."
+                        "'write' (grava arquivo no disco com 'path' e 'content'), "
+                        "'edit' (em arquivo existente, troca o trecho exato 'old' por 'new'; leia o arquivo antes), "
+                        "'append' (acrescenta 'content' no fim do arquivo), "
+                        "'list' (listar pasta), 'read' (ler arquivo, inclusive código para análise) "
+                        "ou 'scratch' (pasta temporária de rascunho para reduzir tokens)."
                     ),
                 },
                 "path": {
@@ -88,7 +99,15 @@ class FileSystemSkill(Skill):
                 },
                 "content": {
                     "type": "string",
-                    "description": "Código completo ou texto a ser gravado no arquivo quando action='write'.",
+                    "description": "Texto completo a gravar com 'write', ou o que acrescentar com 'append'.",
+                },
+                "old": {
+                    "type": "string",
+                    "description": "Trecho exato do arquivo que a ação 'edit' vai substituir; copie como está no arquivo.",
+                },
+                "new": {
+                    "type": "string",
+                    "description": "Trecho que entra no lugar de 'old' na edição; vazio remove o trecho.",
                 },
                 "subaction": {
                     "type": "string",
@@ -270,8 +289,9 @@ class FileSystemSkill(Skill):
                     )
                 except Exception:
                     pass
-                if len(text) > 2000:
-                    text = text[:2000] + "... [conteúdo truncado]"
+                if len(text) > self.READ_CHARS:
+                    lines = text.count("\n") + 1
+                    text = text[: self.READ_CHARS] + f"\n... [conteúdo truncado; o arquivo tem {lines} linhas]"
                 return f"Conteúdo de {p.name}:\n{text}"
             except Exception as e:
                 return f"Erro ao ler arquivo {raw_path}: {e}"
@@ -291,6 +311,9 @@ class FileSystemSkill(Skill):
             if not matches:
                 return f"Nenhum arquivo encontrado com o padrão '{query}' em {search_dir}."
             return "Arquivos encontrados:\n" + "\n".join(str(m) for m in matches)
+
+        elif action in ("edit", "append"):
+            return self._edit_file(p, raw_path, action, kwargs)
 
         elif action == "write":
             content = kwargs.get("content", "")
@@ -320,6 +343,72 @@ class FileSystemSkill(Skill):
                 return f"Erro ao gravar arquivo {raw_path}: {e}"
 
         return "Ação de arquivos não reconhecida."
+
+    def _edit_file(self, p: Path, raw_path: str, action: str, kwargs: Dict[str, Any]) -> str:
+        """
+        Edita um arquivo existente sem reescrevê-lo inteiro: 'edit' troca um trecho exato e 'append'
+        acrescenta no fim. A versão anterior fica guardada na pasta de rascunhos do assistente.
+
+        Args:
+            p: Caminho resolvido do arquivo a editar.
+            raw_path: Caminho como veio do modelo, para mensagens de erro.
+            action: 'edit' ou 'append'.
+            kwargs: Argumentos do modelo ('old', 'new' ou 'content').
+
+        Returns:
+            str: Confirmação com um diff curto, ou erro dizendo o que faltou.
+        """
+        content = str(kwargs.get("content") or "")
+        old, new = str(kwargs.get("old") or ""), str(kwargs.get("new") or "")
+        if action == "append" and not content:
+            return "Erro: a ação 'append' precisa do texto em 'content'."
+        if action == "edit" and not old:
+            return "Erro: a ação 'edit' precisa do trecho exato em 'old'; leia o arquivo antes de editar."
+
+        safe, reason = self._is_safe_write_path(p, content or f"{old}->{new}")
+        if not safe:
+            audit_log("filesystem", action, str(p), f"BLOCKED: {reason}")
+            return f"🛡️ Bloqueio de Segurança: A edição foi impedida ({reason})."
+        if not p.exists() or p.is_dir():
+            return f"Arquivo não encontrado: {raw_path}"
+
+        try:
+            text = p.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            return f"Erro: {p.name} não é um arquivo de texto."
+        except OSError as exc:
+            return f"Erro ao ler {raw_path}: {exc}"
+
+        if action == "append":
+            changed = text + ("" if not content or text.endswith("\n") else "\n") + content + "\n"
+            summary = "conteúdo acrescentado no fim"
+        else:
+            if old not in text:
+                return (f"Erro: o trecho pedido não existe em {p.name}. Leia o arquivo de novo e copie o trecho "
+                        "exato, com a mesma indentação, para 'old'.")
+            changed = text.replace(old, new)
+            summary = f"{text.count(old)} trecho(s) substituído(s)"
+        if changed == text:
+            return "Nada mudou: o novo texto é igual ao atual."
+
+        try:
+            self._keep_backup(p, text)
+            p.write_text(changed, encoding="utf-8")
+        except OSError as exc:
+            return f"Erro ao gravar {raw_path}: {exc}"
+        audit_log("filesystem", action, str(p), "ALLOWED")
+        diff = "\n".join(list(difflib.unified_diff(text.splitlines(), changed.splitlines(), lineterm="", n=1))[: self.DIFF_LINES])
+        return f"{p.name}: {summary}.\n{diff}" if diff else f"{p.name}: {summary}."
+
+    def _keep_backup(self, p: Path, text: str) -> None:
+        """Guarda, uma vez por arquivo e por sessão, a versão anterior à primeira edição."""
+        folder = self.SCRATCH_DIR / "backups"
+        name = f"{hashlib.sha1(str(p).encode()).hexdigest()[:10]}-{p.name}"
+        target = folder / name
+        if target.exists():
+            return
+        folder.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
 
     def _is_safe_write_path(self, p: Path, content: str) -> Tuple[bool, str]:
         """

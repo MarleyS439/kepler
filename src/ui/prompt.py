@@ -52,7 +52,7 @@ from ui.render import activity, mode_name
 from ui.theme import console
 
 HISTORY_FILE = BASE_DIR / "input_history"
-EXIT = "/sair"
+EXIT = "/exit"
 # Pedido de ouvir uma fala, do botão de microfone das interfaces gráficas
 LISTEN = "\0ouvir"
 
@@ -321,8 +321,8 @@ class InputBar:
         return get_app().output.get_size().columns
 
     def _style(self) -> Style:
-        # Percorrer a lista de '/tema' com Tab já mostra cada tema
-        preview = re.fullmatch(r"/(?:tema|theme)\s+(\w+)\s*", self.buffer.text)
+        # Percorrer a lista de '/theme' com Tab já mostra cada tema
+        preview = re.fullmatch(r"/theme\s+(\w+)\s*", self.buffer.text)
         return theme.prompt_style(preview[1] if preview and preview[1] in theme.PALETTES else theme.current_name)
 
     def _line_prefix(self, line: int, wrap: int) -> StyleAndTextTuples:
@@ -404,7 +404,7 @@ class InputBar:
             buffer = self.buffer
             chosen = buffer.complete_state and buffer.complete_state.current_completion
             buffer.complete_state = None
-            if not chosen or re.fullmatch(r"/\S+|/(?:tema|theme|modelo|model)\s+\S+", buffer.text):
+            if not chosen or re.fullmatch(r"/\S+|/(?:theme|model)\s+\S+", buffer.text):
                 buffer.validate_and_handle()
 
         @keys.add("escape", "enter", filter=editing)
@@ -463,7 +463,7 @@ class InputBar:
         @keys.add("c-o", filter=idle & editing)
         def _(event: KeyPressEvent) -> None:
             """Ctrl+O abre a lista de modelos na própria barra."""
-            self.buffer.document = Document("/modelo ")
+            self.buffer.document = Document("/model ")
             self.buffer.start_completion()
 
         @keys.add("c-c", filter=editing)

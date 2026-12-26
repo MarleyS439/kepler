@@ -131,7 +131,7 @@ def _friendly_error(exc: Exception) -> LLMError:
     if isinstance(exc, requests.exceptions.ConnectionError):
         return LLMError("O Ollama não está respondendo. Inicie com: sudo systemctl start ollama")
     if isinstance(exc, requests.exceptions.Timeout):
-        return LLMError("O modelo demorou demais para responder. Tente um modelo menor com /modelo.")
+        return LLMError("O modelo demorou demais para responder. Tente um modelo menor com /model.")
     response = getattr(exc, "response", None)
     if response is not None:
         if response.status_code == 404:
@@ -179,7 +179,7 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
             label = cloud.PROVIDERS[name].label
             _fallback_notice(f"{problem}. Respondo com o modelo local ({config.OLLAMA_MODEL}) e tento o "
                              f"{label} de novo em {cloud.PAUSE_SECONDS // 60} minutos.",
-                             f"/cerebro {name}", f"Voltar ao {label} agora")
+                             f"/brain {name}", f"Voltar ao {label} agora")
         else:
             yield from start
             try:

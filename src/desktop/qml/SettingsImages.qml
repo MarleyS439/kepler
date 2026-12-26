@@ -26,7 +26,7 @@ FormCard.FormCardPage {
             visible: !!page.details.images
             text: "Remover a conta da Cloudflare"
             icon.name: "edit-delete"
-            onClicked: backend.command("/imagens sair")
+            onClicked: backend.command("/images exit")
         }
     }
 

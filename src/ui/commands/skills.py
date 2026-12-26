@@ -9,14 +9,23 @@ from actions.intent_router import normalize_input
 from memory.fast_cache import fast_cache
 from skills import policy
 from skills.registry import registry
+from ui import i18n
 
 from . import _runtime as rt
 
 
 _LEVEL_WORDS = {
     "livre": policy.FREE, "ligar": policy.FREE, "on": policy.FREE, "permitir": policy.FREE,
-    "perguntar": policy.ASK, "pergunte": policy.ASK,
+    "free": policy.FREE, "allow": policy.FREE, "allowed": policy.FREE,
+    "perguntar": policy.ASK, "pergunte": policy.ASK, "ask": policy.ASK,
     "desligada": policy.OFF, "desligar": policy.OFF, "off": policy.OFF, "bloquear": policy.OFF,
+    "block": policy.OFF, "blocked": policy.OFF, "disabled": policy.OFF, "disable": policy.OFF,
+    "enable": policy.FREE, "enabled": policy.FREE,
+}
+_LEVEL_EN = {
+    policy.FREE: "use when you ask; impactful actions still ask for authorization",
+    policy.ASK: "asks for authorization every time",
+    policy.OFF: "never uses",
 }
 
 
@@ -36,7 +45,7 @@ def _skills(arg: str) -> None:
         table.add_row(f"  {skill.name}", text)
     rt.console.print()
     rt.console.print(table)
-    rt.console.print(Text("\n  /skills <nome> mostra o que ela pode fazer; /skills <nome> [ação] livre|perguntar|desligada muda.", "dim2"))
+    rt.console.print(Text("\n  /skills <nome> mostra o que ela pode fazer; /skills <nome> [ação] livre (free), perguntar (ask) ou desligada (off) muda.", "dim2"))
 
 
 def _skill_level(arg: str) -> None:
@@ -46,7 +55,7 @@ def _skill_level(arg: str) -> None:
     level = _LEVEL_WORDS.get(words[-1]) if len(words) > 1 else None
     if not skill or len(words) > 3 or (len(words) > 1 and not level):
         names = ", ".join(sorted(s.name for s in registry.all()))
-        rt.notice(f"Use /skills <nome> [ação] livre, perguntar ou desligada. Nomes: {names}.", "warn", "·")
+        rt.notice(f"Use /skills <nome> [ação] livre (free), perguntar (ask) ou desligada (off). Nomes: {names}.", "warn", "·")
         return
     info = policy.info(skill.name)
     if level:
@@ -68,9 +77,21 @@ def _skill_level(arg: str) -> None:
         rt.notice(f"Sempre pede autorização para: {info.asks[0].lower()}{info.asks[1:]}.", "dim2", "·")
 
 
+_LEVEL_VALUES = {
+    policy.FREE: ("livre", "free"),
+    policy.ASK: ("perguntar", "ask"),
+    policy.OFF: ("desligada", "off"),
+}
+
+
 def _skill_arguments() -> List[Tuple[str, str]]:
     options = []
+    english = i18n.language() != "pt"
     for skill in sorted(registry.all(), key=lambda s: s.name):
         options.append((f"{skill.name} ", policy.info(skill.name).title))
-        options += [(f"{skill.name} {level}", text) for level, text in policy.LEVELS.items()]
+        options += [
+            (f"{skill.name} {_LEVEL_VALUES[level][1 if english else 0]}",
+             i18n.localized(text, _LEVEL_EN.get(level, text)))
+            for level, text in policy.LEVELS.items()
+        ]
     return options

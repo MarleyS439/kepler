@@ -82,7 +82,7 @@ class AgentThinkingTest(unittest.TestCase):
              patch("core.agent.registry.to_ollama_tools", return_value=[]), patch("core.agent.HISTORY", [{"role": "user", "content": "x"}]):
             reply = Reply()
             Agent()._converse("x", AgentOutput(), reply, 0.0)
-        self.assertIn("/pensar off", reply.text)
+        self.assertIn("/thinking off", reply.text)
 
 
 class CommandTest(unittest.TestCase):
@@ -95,7 +95,7 @@ class CommandTest(unittest.TestCase):
              patch.object(llm, "capabilities", return_value=frozenset({"thinking"})):
             self.assertTrue(commands.handle_command("ativar raciocínio"))
             self.assertTrue(config.THINKING)
-            self.assertTrue(commands.handle_command("/pensar off"))
+            self.assertTrue(commands.handle_command("/thinking off"))
             self.assertFalse(config.THINKING)
             self.assertFalse(commands.handle_command("qual o raciocínio por trás disso?"))
         self.assertEqual(saved, {"thinking": False})

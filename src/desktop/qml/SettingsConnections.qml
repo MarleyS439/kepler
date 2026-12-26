@@ -61,12 +61,12 @@ FormCard.FormCardPage {
         FormCard.FormButtonDelegate {
             text: "Editar mcp.json"
             icon.name: "document-edit"
-            onClicked: backend.command("/mcp editar")
+            onClicked: backend.command("/mcp edit")
         }
         FormCard.FormButtonDelegate {
             text: "Reconectar"
             icon.name: "view-refresh"
-            onClicked: backend.command("/mcp recarregar")
+            onClicked: backend.command("/mcp reload")
         }
     }
 }

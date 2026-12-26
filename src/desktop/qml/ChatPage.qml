@@ -82,7 +82,7 @@ Kirigami.ScrollablePage {
             text: "Salvar a conversa"
             icon.name: "document-save"
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            onTriggered: backend.command("/salvar")
+            onTriggered: backend.command("/save")
         },
         Kirigami.Action {
             text: "Resumir para liberar contexto"
@@ -100,7 +100,7 @@ Kirigami.ScrollablePage {
             text: "Comandos"
             icon.name: "help-contents"
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            onTriggered: backend.send("/ajuda")
+            onTriggered: backend.send("/help")
         },
         Kirigami.Action {
             separator: true

@@ -22,13 +22,13 @@ FormCard.FormCardPage {
             description: "A palavra de ativação só muda se houver um detector treinado para o nome novo"
             text: backend.state.name
             maximumLength: 24
-            onAccepted: backend.command(`/nome ${text.trim()}`)
+            onAccepted: backend.command(`/name ${text.trim()}`)
         }
         FormCard.FormButtonDelegate {
             visible: assistantName.text.trim() !== backend.state.name
             text: "Salvar o nome"
             icon.name: "document-save"
-            onClicked: backend.command(`/nome ${assistantName.text.trim()}`)
+            onClicked: backend.command(`/name ${assistantName.text.trim()}`)
         }
     }
 
@@ -56,7 +56,7 @@ FormCard.FormCardPage {
             text: "Limpar instruções"
             description: "Volta ao prompt padrão do Kepler"
             icon.name: "edit-clear"
-            onClicked: backend.command("/prompt limpar")
+            onClicked: backend.command("/prompt clear")
         }
     }
 
@@ -74,7 +74,7 @@ FormCard.FormCardPage {
 
             label: "Seu nome"
             text: page.profile.name ?? ""
-            onAccepted: backend.command(`/eu nome ${text.trim()}`)
+            onAccepted: backend.command(`/me name ${text.trim()}`)
         }
         FormCard.FormTextFieldDelegate {
             id: userEmail
@@ -82,7 +82,7 @@ FormCard.FormCardPage {
             label: "Seu e-mail"
             text: page.profile.email ?? ""
             inputMethodHints: Qt.ImhEmailCharactersOnly
-            onAccepted: backend.command(`/eu email ${text.trim()}`)
+            onAccepted: backend.command(`/me email ${text.trim()}`)
         }
         FormCard.FormButtonDelegate {
             visible: userName.text.trim() !== (page.profile.name ?? "") || userEmail.text.trim() !== (page.profile.email ?? "")
@@ -90,9 +90,9 @@ FormCard.FormCardPage {
             icon.name: "document-save"
             onClicked: {
                 if (userName.text.trim() !== (page.profile.name ?? ""))
-                    backend.command(`/eu nome ${userName.text.trim()}`);
+                    backend.command(`/me name ${userName.text.trim()}`);
                 if (userEmail.text.trim() !== (page.profile.email ?? ""))
-                    backend.command(`/eu email ${userEmail.text.trim()}`);
+                    backend.command(`/me email ${userEmail.text.trim()}`);
             }
         }
         FormCard.FormButtonDelegate {
@@ -100,7 +100,7 @@ FormCard.FormCardPage {
             text: "Usar os do sistema"
             description: "Os de Configurações do Sistema → Usuários"
             icon.name: "edit-undo"
-            onClicked: backend.command("/eu sistema")
+            onClicked: backend.command("/me system")
         }
     }
 

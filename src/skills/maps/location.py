@@ -1,5 +1,5 @@
 """
-Localização do usuário: o local salvo com /local ou, na falta dele, a posição estimada pelas redes Wi-Fi.
+Localização do usuário: o local salvo com /location ou, na falta dele, a posição estimada pelas redes Wi-Fi.
 """
 
 import re
@@ -91,7 +91,7 @@ def detect() -> Place:
             "descobrir sua localização",
             "Enviar ao BeaconDB (serviço aberto) os identificadores das redes Wi-Fi próximas. Vale para as próximas vezes.",
         ):
-            raise LocationError("Não tenho permissão para detectar sua localização. Informe onde você está com /local <endereço>.")
+            raise LocationError("Não tenho permissão para detectar sua localização. Informe onde você está com /location <endereço>.")
         settings.save(location_consent=True)
     try:
         response = requests.post(
@@ -101,7 +101,7 @@ def detect() -> Place:
         data: Dict[str, Any] = response.json()
         place = Place("", float(data["location"]["lat"]), float(data["location"]["lng"]), float(data.get("accuracy") or 50_000))
     except (requests.exceptions.RequestException, KeyError, TypeError, ValueError):
-        raise LocationError("Não consegui detectar sua localização. Informe onde você está com /local <endereço>.") from None
+        raise LocationError("Não consegui detectar sua localização. Informe onde você está com /location <endereço>.") from None
     _detected, _detected_at = place, time.monotonic()
     return place
 

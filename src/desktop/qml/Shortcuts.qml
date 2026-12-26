@@ -39,8 +39,8 @@ Kirigami.Dialog {
         { text: "Resumir para liberar contexto", icon: "view-list-text", command: "/compact" },
         { text: "Estado do computador", icon: "utilities-system-monitor", command: "/status" },
         { text: "Como está meu dia?", icon: "view-calendar-day", command: "como está meu dia?" },
-        { text: "Salvar a conversa", icon: "document-save", command: "/salvar" },
-        { text: "Todos os comandos", icon: "help-contents", command: "/ajuda" }
+        { text: "Salvar a conversa", icon: "document-save", command: "/save" },
+        { text: "Todos os comandos", icon: "help-contents", command: "/help" }
     ]
 
     title: "Atalhos"

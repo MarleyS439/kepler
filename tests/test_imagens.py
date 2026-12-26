@@ -200,7 +200,7 @@ class SecretsAndWindowTest(unittest.TestCase):
     def test_token_is_masked(self):
         from ui.render import mask_secrets
 
-        self.assertEqual(mask_secrets("/imagens cloudflare abc123 tok-SECRETO"), "/imagens cloudflare abc123 ••••••")
+        self.assertEqual(mask_secrets("/images cloudflare abc123 tok-SECRETO"), "/images cloudflare abc123 ••••••")
         self.assertEqual(mask_secrets("gere uma imagem de um gato"), "gere uma imagem de um gato")
 
     def test_only_kepler_images_survive_markdown(self):

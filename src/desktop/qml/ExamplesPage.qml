@@ -41,7 +41,7 @@ Kirigami.ScrollablePage {
             }
             QQC2.Label {
                 Layout.fillWidth: true
-                text: "Não precisa escrever igual: peça do seu jeito. No terminal, /exemplos mostra esta lista."
+                text: "Não precisa escrever igual: peça do seu jeito. No terminal, /examples mostra esta lista."
                 wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.disabledTextColor

@@ -1,6 +1,6 @@
 """
 Exemplos do que o Kepler faz: as sugestões aleatórias da tela inicial, a lista completa ("O que posso pedir"),
-o /exemplos do terminal e o Tab da barra de digitação.
+o /examples do terminal e o Tab da barra de digitação.
 
 Cada exemplo diz qual habilidade deve responder; tests/test_exemplos.py confere que o roteador chega nela, e
 `main.py --exemplos` confere com o modelo de verdade (ferramentas simuladas). Texto que termina em espaço é completado

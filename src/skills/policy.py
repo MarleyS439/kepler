@@ -45,7 +45,8 @@ CATALOG: Dict[str, Info] = {
         ("read_document", "Ler PDF, Word, planilhas e texto"), ("edit_excel", "Alterar planilhas"))),
     "filesystem": Info("Arquivos", "folder", "Arquivos e estudo", "Sobrescrever arquivos e mexer em arquivos ocultos", (
         ("read", "Ler arquivos"), ("list", "Listar pastas"), ("search", "Procurar pelo nome"), ("scan", "Fazer inventário de pastas"),
-        ("write", "Criar e alterar arquivos"), ("scratch", "Guardar rascunhos na pasta do assistente"))),
+        ("write", "Criar e alterar arquivos"), ("edit", "Trocar trechos de arquivos"), ("append", "Completar arquivos no fim"),
+        ("scratch", "Guardar rascunhos na pasta do assistente"))),
     "knowledge": Info("Materiais de estudo", "bookmarks", "Arquivos e estudo", "", (
         ("study", "Indexar pastas"), ("query", "Responder com base nelas"), ("list", "Listar o que foi estudado"), ("clear", "Esquecer tudo"))),
     "vision": Info("Imagens", "image-x-generic", "Arquivos e estudo", "", (

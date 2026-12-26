@@ -1,7 +1,7 @@
 """
 Quem é o usuário: nome, e-mail e foto, lidos do próprio sistema.
 
-Ordem: o que a pessoa escreveu no Kepler (/eu, Configurações → Assistente), depois o serviço de contas do sistema
+Ordem: o que a pessoa escreveu no Kepler (/me, Configurações → Assistente), depois o serviço de contas do sistema
 (AccountsService, o mesmo de Configurações do Sistema → Usuários), depois o perfil de e-mail do KDE
 (~/.config/emaildefaults) e, para o nome, a conta do Linux. Só lê; nada no sistema é alterado.
 O nome vai para o modelo no começo da conversa; o e-mail, só para o modelo local, nunca para um serviço na nuvem.
