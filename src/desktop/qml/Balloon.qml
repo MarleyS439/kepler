@@ -86,10 +86,12 @@ Window {
             anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: balloon.margin; rightMargin: Kirigami.Units.smallSpacing }
             spacing: Kirigami.Units.smallSpacing
 
-            Image {
+            Kirigami.Icon {
                 Layout.rightMargin: Kirigami.Units.smallSpacing
-                source: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
-                sourceSize: Qt.size(Kirigami.Units.iconSizes.smallMedium, Kirigami.Units.iconSizes.smallMedium)
+                source: "kepler"
+                fallback: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: implicitWidth
             }
             QQC2.Label {
                 Layout.fillWidth: true

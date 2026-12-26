@@ -373,6 +373,47 @@ write_command() {
     chmod +x "$path"
 }
 
+install_theme_icons() {
+    local icons_root="$DATA_HOME/icons"
+    local src="$TARGET/assets/icons"
+    local size theme
+
+    # hicolor: fallback universal em SVG
+    cp "$src"/kepler*.svg "$ICON_DIR/"
+    touch "$icons_root/hicolor"
+
+    # Oxygen / Air (ícone glossy e tray derivados do tema Air/Oxygen)
+    if [ -d "$src/themes/oxygen" ]; then
+        for size in 16 22 32 48 64 128 256; do
+            mkdir -p "$icons_root/oxygen/${size}x${size}/apps"
+            cp "$src/themes/oxygen/${size}x${size}/apps/kepler.png" "$icons_root/oxygen/${size}x${size}/apps/"
+        done
+        for size in 22 32 48; do
+            mkdir -p "$icons_root/oxygen/${size}x${size}/status"
+            cp "$src/themes/oxygen/${size}x${size}/status/kepler-tray"*.png "$icons_root/oxygen/${size}x${size}/status/"
+        done
+        touch "$icons_root/oxygen"
+
+        mkdir -p "$icons_root/air/apps/48" "$icons_root/air/22x22/status"
+        cp "$src/themes/oxygen/256x256/apps/kepler.png" "$icons_root/air/apps/48/kepler.png"
+        cp "$src/themes/oxygen/22x22/status/kepler-tray"*.png "$icons_root/air/22x22/status/"
+        touch "$icons_root/air"
+    fi
+
+    # Breeze e Breeze Dark (ícone flat e tray monocromático que se adapta ao painel)
+    if [ -d "$src/themes/breeze" ]; then
+        for theme in breeze breeze-dark; do
+            for size in 16 22 32 48; do
+                mkdir -p "$icons_root/$theme/apps/$size"
+                cp "$src/themes/breeze/apps/$size/kepler.png" "$icons_root/$theme/apps/$size/"
+            done
+            mkdir -p "$icons_root/$theme/status/22"
+            cp "$src"/kepler-tray*.svg "$icons_root/$theme/status/22/"
+            touch "$icons_root/$theme"
+        done
+    fi
+}
+
 create_launchers() {
     mkdir -p "$(dirname "$COMMAND")" "$(dirname "$DESKTOP_FILE")" "$ICON_DIR"
     write_command "$COMMAND"
@@ -384,9 +425,7 @@ create_launchers() {
     else
         warn "O comando 'kp' já é de outro programa ($other). Use 'kepler'."
     fi
-    cp "$TARGET"/assets/icons/kepler*.svg "$ICON_DIR/"
-    # Os programas só percebem ícones novos quando a data da pasta do tema muda
-    touch "$(dirname "$(dirname "$ICON_DIR")")"
+    install_theme_icons
 
     local mode=""
     [ "$WITH_AUDIO" = 1 ] || mode=" --text"
