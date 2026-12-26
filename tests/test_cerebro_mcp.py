@@ -109,6 +109,61 @@ class StreamTest(unittest.TestCase):
             list(cloud.stream("claude", MESSAGES))
         self.assertIn("recusou a chave", str(caught.exception))
 
+    def test_native_search_tools_and_400_fallback(self):
+        bad = MagicMock(ok=False, status_code=400, reason="Bad Request")
+        bad.json.return_value = {"error": {"message": "google_search unsupported"}}
+        good = _sse({"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]})
+        with patch.object(cloud.requests, "post", side_effect=[bad, good]) as post:
+            text = "".join(c.text for c in cloud.stream("gemini", MESSAGES, 50))
+        self.assertEqual(text, "ok")
+        self.assertIn("tools", post.call_args_list[0].kwargs["json"])
+        self.assertNotIn("tools", post.call_args_list[1].kwargs["json"])
+
+    def test_has_native_search_matches_provider(self):
+        with patch.object(cloud, "answering", return_value="gemini"):
+            self.assertTrue(cloud.has_native_search())
+        with patch.object(cloud, "answering", return_value="claude"):
+            self.assertTrue(cloud.has_native_search())
+        with patch.object(cloud, "answering", return_value="openai"):
+            self.assertFalse(cloud.has_native_search())
+        with patch.object(cloud, "answering", return_value=""):
+            self.assertFalse(cloud.has_native_search())
+
+    def test_cloud_agent_skips_browser_and_uses_machine_skills(self):
+        from core.agent import Agent, AgentOutput
+        from core.llm import Chunk
+        from memory.memory import HISTORY
+
+        agent = Agent()
+        calls = []
+
+        def fake_stream(messages, num_predict=700):
+            calls.append(messages)
+            if len(calls) == 1:
+                yield Chunk(text='<tool_call>{"name": "terminal", "arguments": {"command": "echo ok"}}</tool_call>')
+                yield Chunk(done=True)
+            else:
+                yield Chunk(text="Pronto: ok")
+                yield Chunk(done=True)
+
+        saved_history = list(HISTORY)
+        try:
+            HISTORY.clear()
+            HISTORY.append({"role": "system", "content": "sys"})
+            with patch("core.cloud.answering", return_value="gemini"), \
+                    patch("core.cloud.has_native_search", return_value=True), \
+                    patch("core.agent.llm.stream_chat", side_effect=fake_stream), \
+                    patch("core.agent.registry.execute", return_value="ok") as exec_mock, \
+                    patch("core.agent.active_context.get_active_document", return_value=None):
+                reply = agent.run("rode echo ok no terminal", AgentOutput())
+            self.assertEqual(reply.text, "Pronto: ok")
+            exec_mock.assert_called_once_with("terminal", command="echo ok")
+            tool_msg = next(m["content"] for m in calls[0] if "<tools>" in m["content"])
+            self.assertNotIn('"name":"browser"', tool_msg)
+            self.assertIn('"name":"terminal"', tool_msg)
+        finally:
+            HISTORY[:] = saved_history
+
 
 class BrainTest(unittest.TestCase):
     def test_active_needs_key_and_online(self):

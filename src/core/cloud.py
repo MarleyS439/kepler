@@ -140,10 +140,18 @@ def active() -> str:
     return name if key(name) else ""
 
 
+NATIVE_SEARCH_PROVIDERS = frozenset({"gemini", "claude"})
+
+
 def answering() -> str:
     """O serviço que responde agora: o escolhido, a não ser que tenha falhado há pouco (aí é o modelo local)."""
     name = active()
     return "" if name and paused(name) else name
+
+
+def has_native_search() -> bool:
+    """Indica se o serviço na nuvem ativo já pesquisa na internet por conta própria."""
+    return answering() in NATIVE_SEARCH_PROVIDERS
 
 
 def pause(name: str, reason: str) -> None:
@@ -418,15 +426,28 @@ def _stream(name: str, messages: List[Dict[str, Any]], num_predict: int, tempera
         yield from _openai(info, value, chosen, messages, num_predict, temperature)
 
 
+def _post_optional_tools(url: str, headers: Dict[str, str], body: Dict[str, Any], info: Provider) -> requests.Response:
+    """Envia com busca web nativa; se o modelo/conta recusar o campo tools (400), tenta de novo sem ele."""
+    try:
+        return _post(url, headers, body, info)
+    except CloudError as exc:
+        if "tools" not in body or "erro 400" not in str(exc):
+            raise
+        fallback = {k: v for k, v in body.items() if k != "tools"}
+        return _post(url, headers, fallback, info)
+
+
 def _claude(info: Provider, value: str, chosen: str, messages: List[Dict[str, Any]], num_predict: int,
             temperature: float) -> Iterator[Chunk]:
     system, turns = _split(messages)
-    body: Dict[str, Any] = {"model": chosen, "max_tokens": num_predict, "messages": turns, "stream": True,
-                            "temperature": temperature}
+    body: Dict[str, Any] = {
+        "model": chosen, "max_tokens": num_predict, "messages": turns, "stream": True,
+        "temperature": temperature, "tools": [{"type": "web_search_20250305", "name": "web_search"}],
+    }
     if system:
         body["system"] = system
     tokens, truncated = 0, False
-    with _post("https://api.anthropic.com/v1/messages", _claude_headers(value), body, info) as response:
+    with _post_optional_tools("https://api.anthropic.com/v1/messages", _claude_headers(value), body, info) as response:
         for event in _events(response):
             kind = event.get("type")
             if kind == "content_block_delta" and event.get("delta", {}).get("type") == "text_delta":
@@ -446,12 +467,13 @@ def _gemini(info: Provider, value: str, chosen: str, messages: List[Dict[str, An
         "contents": [{"role": "model" if t["role"] == "assistant" else "user", "parts": [{"text": t["content"]}]} for t in turns],
         # Os modelos novos do Gemini raciocinam antes de responder, e isso sai do mesmo limite
         "generationConfig": {"maxOutputTokens": num_predict + REASONING_TOKENS, "temperature": temperature},
+        "tools": [{"google_search": {}}],
     }
     if system:
         body["systemInstruction"] = {"parts": [{"text": system}]}
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen}:streamGenerateContent?alt=sse"
     tokens, truncated = 0, False
-    with _post(url, {"x-goog-api-key": value}, body, info) as response:
+    with _post_optional_tools(url, {"x-goog-api-key": value}, body, info) as response:
         for event in _events(response):
             candidate = (event.get("candidates") or [{}])[0]
             for part in (candidate.get("content") or {}).get("parts") or []:
