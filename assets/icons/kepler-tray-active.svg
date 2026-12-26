@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
 <defs><style type="text/css" id="current-color-scheme">.ColorScheme-Text{color:#232629}.ColorScheme-Highlight{color:#3daee9}</style></defs>
-<circle class="ColorScheme-Highlight" cx="10.5" cy="11.5" r="6.2" style="fill:currentColor;fill-opacity:0.22;stroke:currentColor;stroke-width:1.2"/>
-<path class="ColorScheme-Highlight" style="fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round" d="M3.1 14.7A9.2 3.7 -28 0 0 17.9 8.3"/>
-<circle class="ColorScheme-Highlight" cx="17.2" cy="5.2" r="1.75" style="fill:currentColor;fill-opacity:0.35;stroke:currentColor;stroke-width:1.1"/>
-<path class="ColorScheme-Highlight" style="fill:currentColor;fill-opacity:0.45;stroke:currentColor;stroke-width:1.05;stroke-linejoin:round" d="M10.5 8.1Q11.1 10.9 13.9 11.5Q11.1 12.1 10.5 14.9Q9.9 12.1 7.1 11.5Q9.9 10.9 10.5 8.1Z"/>
+<circle class="ColorScheme-Highlight" cx="10.5" cy="11.5" r="6" style="fill:none;stroke:currentColor;stroke-width:1.25"/>
+<path class="ColorScheme-Highlight" style="fill:none;stroke:currentColor;stroke-width:1.25;stroke-linecap:round" d="M3 14.8A9.2 3.6 -28 0 0 18 8.2"/>
+<circle class="ColorScheme-Highlight" cx="17.2" cy="5.2" r="1.65" style="fill:currentColor;stroke:currentColor;stroke-width:1"/>
+<path class="ColorScheme-Highlight" style="fill:currentColor;fill-opacity:0.3;stroke:currentColor;stroke-width:1.15;stroke-linejoin:round" d="M10.5 8.2Q11.1 10.9 13.8 11.5Q11.1 12.1 10.5 14.8Q9.9 12.1 7.2 11.5Q9.9 10.9 10.5 8.2Z"/>
 </svg>
