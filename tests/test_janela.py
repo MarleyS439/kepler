@@ -237,6 +237,19 @@ class WindowTest(unittest.TestCase):
         self.backend.closeSidePreview()
         self.assertFalse(self.backend.sidePreview["open"])
 
+    def test_code_sandbox_runs_python_and_blocks_unsupported(self):
+        self.assertTrue(self.backend.canRunSandbox("python"))
+        self.assertTrue(self.backend.canRunSandbox("java"))
+        self.assertFalse(self.backend.canRunSandbox("html"))
+
+        ok_res = self.backend.runCodeSandbox("print(2 + 3)", "python")
+        self.assertTrue(ok_res["ok"])
+        self.assertEqual(ok_res["output"], "5")
+
+        err_res = self.backend.runCodeSandbox("raise ValueError('falha')", "python")
+        self.assertFalse(err_res["ok"])
+        self.assertIn("ValueError", err_res["output"])
+
 
 if __name__ == "__main__":
     unittest.main()

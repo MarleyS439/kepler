@@ -367,15 +367,20 @@ Item {
             readonly property string lang: (message.detail || "").trim().toLowerCase()
             readonly property bool previewable: (typeof backend !== "undefined" && backend && backend.webPreviewAvailable)
                 && ["html", "htm", "xhtml", "svg"].indexOf(lang) >= 0
+            readonly property bool runnable: (typeof backend !== "undefined" && backend) ? backend.canRunSandbox(lang) : false
             // Blocos longos aparecem recolhidos, com um botão para ver tudo
             readonly property int shownLines: 20
             readonly property bool long: lines > 25
             property bool expanded: false
             property bool preview: false
+            property var sandboxResult: null
             property var separateWindow: null
             readonly property bool numbered: backend.codeNumbers && !backend.codeWrap
 
             function openSeparateWindow() {
+                const showCodeMode = !box.preview && false;
+                box.preview = false;
+                backend.closeSidePreview();
                 if (box.separateWindow) {
                     box.separateWindow.raise();
                     box.separateWindow.requestActivate();
@@ -389,6 +394,7 @@ Item {
                     htmlContent: html,
                     rawCode: message.body,
                     language: box.lang || "html",
+                    showCode: showCodeMode,
                 });
                 if (!box.separateWindow)
                     return;
@@ -396,9 +402,11 @@ Item {
                 box.separateWindow.show();
             }
 
-            implicitHeight: bar.height + (box.preview && box.previewable
-                ? previewLoader.height + Kirigami.Units.smallSpacing
-                : view.height + (more.visible ? more.height : Kirigami.Units.largeSpacing))
+            implicitHeight: bar.height
+                + (box.preview && box.previewable
+                    ? previewLoader.height + Kirigami.Units.smallSpacing
+                    : view.height + (more.visible ? more.height : Kirigami.Units.largeSpacing))
+                + (sandboxOut.visible ? sandboxOut.height + Kirigami.Units.smallSpacing : 0)
             radius: Kirigami.Units.cornerRadius
             color: Kirigami.Theme.alternateBackgroundColor
             border.width: 1
@@ -423,6 +431,15 @@ Item {
                     color: Kirigami.Theme.disabledTextColor
                 }
                 QQC2.ToolButton {
+                    visible: box.runnable
+                    icon.name: "media-playback-start"
+                    text: "Executar"
+                    display: QQC2.AbstractButton.TextBesideIcon
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: "Testar código no sandbox isolado"
+                    onClicked: box.sandboxResult = backend.runCodeSandbox(message.body, box.lang)
+                }
+                QQC2.ToolButton {
                     visible: box.previewable
                     icon.name: box.preview ? "code-context" : "view-preview"
                     text: box.preview ? "Código" : "Visualizar"
@@ -440,7 +457,10 @@ Item {
                     display: QQC2.AbstractButton.IconOnly
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: text
-                    onClicked: backend.openSidePreview(message.index)
+                    onClicked: {
+                        box.preview = false;
+                        backend.openSidePreview(message.index);
+                    }
                 }
                 QQC2.ToolButton {
                     visible: box.previewable
@@ -449,7 +469,12 @@ Item {
                     display: QQC2.AbstractButton.IconOnly
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: text
-                    onClicked: backend.openHtmlInBrowser(backend.previewHtml(message.index) || message.body)
+                    onClicked: {
+                        const html = backend.previewHtml(message.index) || message.body;
+                        box.preview = false;
+                        backend.closeSidePreview();
+                        backend.openHtmlInBrowser(html);
+                    }
                 }
                 QQC2.ToolButton {
                     visible: box.previewable
@@ -560,6 +585,63 @@ Item {
                 text: box.expanded ? "Recolher" : `Mostrar tudo (${box.lines} linhas)`
                 font: Kirigami.Theme.smallFont
                 onClicked: box.expanded = !box.expanded
+            }
+            Rectangle {
+                id: sandboxOut
+
+                visible: box.sandboxResult !== null
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Kirigami.Units.smallSpacing }
+                implicitHeight: sandboxCol.implicitHeight + Kirigami.Units.smallSpacing * 2
+                height: implicitHeight
+                radius: Kirigami.Units.cornerRadius
+                color: Kirigami.ColorUtils.tintWithAlpha(
+                    Kirigami.Theme.backgroundColor,
+                    box.sandboxResult && box.sandboxResult.ok ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor,
+                    0.12
+                )
+                border.width: 1
+                border.color: Kirigami.ColorUtils.tintWithAlpha(
+                    Kirigami.Theme.backgroundColor,
+                    box.sandboxResult && box.sandboxResult.ok ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor,
+                    0.4
+                )
+
+                ColumnLayout {
+                    id: sandboxCol
+
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: Kirigami.Units.smallSpacing }
+                    spacing: 2
+
+                    RowLayout {
+                        Layout.fillWidth: true
+
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            text: box.sandboxResult
+                                ? `${box.sandboxResult.ok ? "✓" : "✗"} Sandbox · ${box.sandboxResult.duration_ms} ms (código ${box.sandboxResult.exit_code})`
+                                : ""
+                            textFormat: Text.PlainText
+                            font: Kirigami.Theme.smallFont
+                            color: box.sandboxResult && box.sandboxResult.ok ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor
+                        }
+                        QQC2.ToolButton {
+                            icon.name: "dialog-close"
+                            text: "Fechar saída"
+                            display: QQC2.AbstractButton.IconOnly
+                            onClicked: box.sandboxResult = null
+                        }
+                    }
+                    TextEdit {
+                        Layout.fillWidth: true
+                        readOnly: true
+                        selectByMouse: true
+                        text: box.sandboxResult ? box.sandboxResult.output : ""
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.Wrap
+                        font: Kirigami.Theme.fixedWidthFont
+                        color: Kirigami.Theme.textColor
+                    }
+                }
             }
         }
     }
