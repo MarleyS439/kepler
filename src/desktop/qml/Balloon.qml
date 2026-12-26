@@ -117,12 +117,14 @@ Window {
             RatingButton {
                 visible: !balloon.active && backend.answerRef.length > 0
                 good: true
+                rated: backend.answerRating.length > 0
                 checked: backend.answerRating === "boa"
                 onClicked: backend.rate(backend.answerRef, backend.answerRating === "boa" ? "" : "boa")
             }
             RatingButton {
                 visible: !balloon.active && backend.answerRef.length > 0
                 good: false
+                rated: backend.answerRating.length > 0
                 checked: backend.answerRating === "ruim"
                 onClicked: backend.answerRating === "ruim" ? backend.rate(backend.answerRef, "") : backend.explainProblem(backend.answerRef)
             }
