@@ -435,6 +435,12 @@ class Backend(QObject):
     def conversation(self) -> QObject:
         return self._conversation
 
+    @Property(bool, constant=True)
+    def coloredRatingIcons(self) -> bool:
+        """Tema Air/Oxygen usa ícones coloridos de avaliação; os demais usam SVG monocromático."""
+        theme = QIcon.themeName().lower()
+        return QIcon.hasThemeIcon("thumb-up") and ("oxygen" in theme or "air" in theme)
+
     @Property("QVariantMap", notify=stateChanged)
     def state(self) -> Dict[str, Any]:
         return self._state

@@ -388,6 +388,10 @@ install_theme_icons() {
             mkdir -p "$icons_root/oxygen/${size}x${size}/apps"
             cp "$src/themes/oxygen/${size}x${size}/apps/kepler.png" "$icons_root/oxygen/${size}x${size}/apps/"
         done
+        for size in 16 22 32 48; do
+            mkdir -p "$icons_root/oxygen/${size}x${size}/actions"
+            cp "$src/themes/oxygen/${size}x${size}/actions/thumb-"*.png "$icons_root/oxygen/${size}x${size}/actions/"
+        done
         rm -f "$icons_root"/oxygen/*/status/kepler-tray*.png "$icons_root"/air/*/status/kepler-tray*.png
         touch "$icons_root/oxygen"
 
