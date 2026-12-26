@@ -9,13 +9,16 @@ QQC2.ToolButton {
     property bool good: true
     readonly property string label: good ? "Funcionou" : "Algo deu errado"
 
+    icon.name: good ? "thumb-up" : "thumb-down"
     icon.source: Qt.resolvedUrl(`../../../assets/icons/thumb-${good ? "up" : "down"}.svg`)
     icon.width: Kirigami.Units.iconSizes.smallMedium
     icon.height: Kirigami.Units.iconSizes.smallMedium
-    icon.color: !checked
-        ? Kirigami.Theme.textColor
-        : good ? Kirigami.Theme.positiveTextColor
-               : Kirigami.Theme.negativeTextColor
+    icon.color: (typeof backend !== "undefined" && backend && backend.coloredRatingIcons)
+        ? "transparent"
+        : !checked
+            ? Kirigami.Theme.textColor
+            : good ? Kirigami.Theme.positiveTextColor
+                   : Kirigami.Theme.negativeTextColor
     display: QQC2.AbstractButton.IconOnly
     Accessible.name: label
     QQC2.ToolTip.visible: hovered
