@@ -13,11 +13,18 @@ QQC2.ToolButton {
     QQC2.ToolTip.visible: hovered
     QQC2.ToolTip.text: checked ? "Desfazer a avaliação" : text
 
+    // Tamanho declarado no próprio botão: quem o coloca numa linha não pode encolhê-lo
+    // até o ícone cair em cima do texto vizinho.
+    implicitWidth: glyph.implicitWidth + Kirigami.Units.smallSpacing * 2
+    implicitHeight: glyph.implicitHeight + Kirigami.Units.smallSpacing
+
     contentItem: Item {
-        implicitWidth: Kirigami.Units.iconSizes.smallMedium
-        implicitHeight: Kirigami.Units.iconSizes.smallMedium
+        implicitWidth: glyph.implicitWidth
+        implicitHeight: glyph.implicitHeight
 
         Kirigami.Icon {
+            id: glyph
+
             anchors.centerIn: parent
             width: Kirigami.Units.iconSizes.smallMedium
             height: width
