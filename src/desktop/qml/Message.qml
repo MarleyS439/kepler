@@ -431,7 +431,25 @@ Item {
                     checked: box.preview
                     onToggled: box.preview = checked
                     QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.text: box.preview ? "Mostrar código-fonte" : "Renderizar HTML/CSS/JS"
+                    QQC2.ToolTip.text: box.preview ? "Mostrar código-fonte" : "Renderizar aqui"
+                }
+                QQC2.ToolButton {
+                    visible: box.previewable
+                    icon.name: "sidebar-expand-right"
+                    text: "Painel lateral"
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: text
+                    onClicked: backend.openSidePreview(message.index)
+                }
+                QQC2.ToolButton {
+                    visible: box.previewable
+                    icon.name: "internet-web-browser"
+                    text: "Abrir em aba do navegador"
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: text
+                    onClicked: backend.openHtmlInBrowser(backend.previewHtml(message.index) || message.body)
                 }
                 QQC2.ToolButton {
                     visible: box.previewable

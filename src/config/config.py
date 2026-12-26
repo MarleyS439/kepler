@@ -529,7 +529,10 @@ def build_system_prompt(is_offline: bool = False) -> str:
             "\n- A resposta aparece numa janela que mostra Markdown. Formate quando ajudar a leitura: listas para passos "
             "ou itens, **negrito** só no essencial, `código` para comandos, arquivos e caminhos, blocos ``` com a "
             "linguagem para código e tabelas para comparar opções. Resposta curta fica em texto corrido, sem títulos. "
-            "Nunca use HTML nem imagens. A janela desenha LaTeX: fórmulas entre \\( \\) no texto e \\[ \\] em linha própria."
+            "Nunca use HTML nem imagens. A janela desenha LaTeX: fórmulas entre \\( \\) no texto e \\[ \\] em linha própria.\n"
+            "- Quando pedirem um exemplo, página, jogo ou componente em HTML, CSS ou JS (sem pedir para salvar em arquivo), "
+            "escreva o código diretamente na resposta dentro de um bloco ```html (com `<style>` e `<script>` dentro) para a "
+            "janela renderizar automaticamente; nunca use `terminal` (`echo`) para imprimir código HTML."
         )
     if CODE_MODE:
         prompt += (

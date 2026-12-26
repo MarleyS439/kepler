@@ -1852,6 +1852,12 @@ class NameTest(unittest.TestCase):
         rendered = render_tools([{"type": "function", "function": {"name": "filesystem", "parameters": {"properties": {}}}}], extra_names=["docker", "ports"])
         self.assertIn("docker, ports", rendered)
 
+        from actions.intent_router import intent_router
+        self.assertEqual(
+            intent_router.filter_skills("Gera um jogo de advinhação simples em html css e js.", ["terminal", "filesystem"]),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

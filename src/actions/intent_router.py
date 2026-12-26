@@ -106,6 +106,15 @@ class RobustIntentRouter:
     _CONCRETE_RE = re.compile(
         r"\b(?:meu|minha|meus|minhas|neste|nesta|nesse|nessa|aqui|agora|hoje|atual|salv\w+|arquivo|pasta|tela|pesquis\w+|internet)\b|[~/]|\.\w{2,4}\b"
     )
+    # Pedido para gerar um exemplo de página/jogo/componente web na resposta (não deve abrir shell/arquivo)
+    _WEB_SNIPPET_RE = re.compile(
+        r"\b(?:ger[ae]\w*|cri[ae]\w*|fa[zc]a?|mostr\w*|escrev\w*|exempl\w+)\b.*\b(?:html|css|js|javascript|svg)\b",
+        re.IGNORECASE,
+    )
+    _FILE_SAVE_RE = re.compile(
+        r"\b(?:salv\w+|grav\w+|arquivo|pasta|diretorio|no disco|em \S+\.\w+)\b|[~/]|/\w",
+        re.IGNORECASE,
+    )
 
     @classmethod
     def add_dynamic(cls, skill: str, keywords: set, profile: str, weight: int = 3) -> None:
@@ -150,6 +159,8 @@ class RobustIntentRouter:
                     scores[blocked] = 0
 
         if cls._KNOWLEDGE_RE.search(norm_q) and not cls._CONCRETE_RE.search(norm_q):
+            return []
+        if cls._WEB_SNIPPET_RE.search(norm_q) and not cls._FILE_SAVE_RE.search(norm_q):
             return []
 
         # Expressões com mais de uma palavra não aparecem na tokenização e são buscadas na frase
