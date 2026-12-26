@@ -57,15 +57,25 @@ class TerminalSkill(Skill):
     READ_ONLY_COMMANDS = frozenset({
         "ls", "pwd", "whoami", "id", "groups", "uname", "uptime", "date", "cal", "df", "du", "free", "ps",
         "lsblk", "lscpu", "lsusb", "lspci", "lsmod", "sensors", "which", "whereis", "wc", "head", "tail",
-        "cat", "grep", "cut", "stat", "file", "echo", "nproc", "ss", "fastfetch",
+        "cat", "grep", "cut", "stat", "file", "echo", "nproc", "ss", "fastfetch", "jq", "rg", "fd",
+        "journalctl", "realpath", "basename", "dirname",
     })
     READ_ONLY_SUBCOMMANDS = {
         "systemctl": {"status", "is-active", "is-enabled", "list-units", "list-timers"},
-        "git": {"status", "log", "diff", "show"},
+        "git": {"status", "log", "diff", "show", "branch", "tag", "remote", "rev-parse", "describe",
+                "blame", "shortlog", "ls-files", "reflog", "stash"},
         "docker": {"ps", "images", "stats", "logs"},
         "pacman": {"-Q", "-Qe", "-Qi", "-Qs", "-Qu", "-Qdt", "-Ss", "-Si"},
         "ip": {"a", "addr", "route", "-br"},
     }
+    # Subcomandos do git que só lêem, com qualquer opção: as de escrever (push, commit, checkout...)
+    # continuam pedindo autorização
+    GIT_READ_SUBCOMMANDS = frozenset({"status", "log", "diff", "show", "blame", "rev-parse", "describe", "shortlog",
+                                       "ls-files", "reflog"})
+    # 'git branch', 'git tag' e 'git remote' listam sem argumentos, mas criam, apagam e cadastram com um:
+    # só valem como leitura com bandeiras de listagem
+    GIT_LIST_FLAGS = frozenset({"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--list", "-l",
+                                 "-q", "--quiet", "--show-current", "--no-color"})
     # Opções que tiram um comando da categoria "só leitura": gravam, executam configuração,
     # varrem pastas ocultas ou mostram variáveis de ambiente de outros processos.
     UNSAFE_OPTIONS = {
@@ -301,8 +311,8 @@ class TerminalSkill(Skill):
                     cwd=str(os.path.expanduser("~")),
                 )
                 output = proc.stdout.strip() or proc.stderr.strip()
-                if len(output) > 1000:
-                    output = output[:1000] + "... [saída truncada]"
+                if len(output) > 3000:
+                    output = output[:3000] + "... [saída truncada]"
                 return f"Retorno do comando (código {proc.returncode}):\n{output}"
             except subprocess.TimeoutExpired:
                 return f"Tempo limite esgotado (8s) na execução de: {cmd}"
@@ -350,7 +360,11 @@ class TerminalSkill(Skill):
             if not parts:
                 return False
             name, args = parts[0], parts[1:]
-            if name not in self.READ_ONLY_COMMANDS and (
+            if name == "git":
+                # O git aceita opções globais (-C pasta, -c chave=valor) antes do subcomando
+                if not self._git_read_only(args):
+                    return False
+            elif name not in self.READ_ONLY_COMMANDS and (
                 not args or args[0] not in self.READ_ONLY_SUBCOMMANDS.get(name, ())
             ):
                 return False
@@ -360,6 +374,37 @@ class TerminalSkill(Skill):
             if any(self._touches_private_path(arg) for arg in args):
                 return False
         return True
+
+    def _git_read_only(self, args: List[str]) -> bool:
+        """
+        Se os argumentos depois de 'git' formam uma consulta. As opções globais são puladas; o primeiro
+        subcomando decide: os de leitura valem com qualquer opção, e os que listam só valem com bandeiras
+        de listagem, porque 'git branch nome', 'git tag nome' e 'git remote add ...' escrevem.
+        """
+        index, subcommand = 0, ""
+        while index < len(args):
+            token = args[index]
+            if token == "-C":
+                index += 2
+                continue
+            if token.startswith("-"):
+                index += 1
+                continue
+            subcommand, index = token, index + 1
+            break
+        rest = args[index:]
+        if subcommand in self.GIT_READ_SUBCOMMANDS:
+            return True
+        if subcommand == "branch":
+            # Sem argumentos lista; com bandeiras de listagem também. Nome solto cria ou apaga
+            return all(flag in self.GIT_LIST_FLAGS for flag in rest)
+        if subcommand == "tag":
+            return not rest or all(flag.startswith("-") for flag in rest)
+        if subcommand == "remote":
+            return not rest or all(flag in {"-v", "--verbose"} for flag in rest)
+        if subcommand == "stash":
+            return bool(rest) and rest[0] == "list"
+        return False
 
     @staticmethod
     def _touches_private_path(arg: str) -> bool:
