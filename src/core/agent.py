@@ -33,6 +33,7 @@ from skills.registry import registry
 # Rodadas de ferramenta por pedido. Uma investigação no computador (ler, buscar, editar, conferir)
 # precisa de mais passos do que uma pergunta comum, e uma rodada sem chamada nova encerra o loop.
 MAX_TURNS = 8
+CODE_MAX_TURNS = 12
 # Um script completo precisa caber nos argumentos da chamada, senão o JSON chega cortado.
 WRITING_TOKENS = 2048
 # Quanto do resultado de uma habilidade o modelo lê. Nesta classe de CPU, cada 1.000 caracteres custam uns 4 s antes
@@ -214,6 +215,11 @@ class Agent:
         # exceto browser quando o provedor já pesquisa na internet nativamente.
         if cloud_active and tools:
             tools = registry.to_ollama_tools()
+        elif config.CODE_MODE and tools:
+            present = {t["function"]["name"] for t in tools}
+            missing = {"filesystem", "terminal"} - present
+            if missing:
+                tools = tools + [t for t in registry.to_ollama_tools() if t["function"]["name"] in missing]
         if native_search and tools:
             tools = [t for t in tools if t["function"]["name"] != "browser"]
 
@@ -225,7 +231,7 @@ class Agent:
         chart = chart and any(t["function"]["name"] == "plot" for t in tools)
         offered = {t["function"]["name"] for t in tools}
         writes = bool(offered & {"filesystem", "clipboard", "document"})
-        brief = None if document or writes or active_context.is_query_related(query) or wants_detail(query) else SHORT_ANSWER_CHARS
+        brief = None if config.CODE_MODE or document or writes or active_context.is_query_related(query) or wants_detail(query) else SHORT_ANSWER_CHARS
         executed: Set[Tuple[str, str]] = set()
 
         if document:
@@ -255,8 +261,9 @@ class Agent:
             # Com o resultado em mãos, basta responder: sem schemas, o modelo lê menos texto
             tools = []
 
-        for turn in range(MAX_TURNS):
-            last_turn = turn == MAX_TURNS - 1
+        max_turns = CODE_MAX_TURNS if config.CODE_MODE else MAX_TURNS
+        for turn in range(max_turns):
+            last_turn = turn == max_turns - 1
             # As ferramentas entram logo antes da pergunta, e não no início: assim toda a conversa
             # anterior continua aproveitada do cache do modelo.
             turn_tools = [] if last_turn else tools
@@ -273,7 +280,8 @@ class Agent:
             if hinted:
                 content, calls = self._generate_chart(messages, turn_tools, out, reply, started, brief)
             else:
-                content, calls = self._generate(messages, turn_tools, out, reply, started, WRITING_TOKENS if writes else 700, brief)
+                tokens_limit = WRITING_TOKENS if (writes or config.CODE_MODE) else 700
+                content, calls = self._generate(messages, turn_tools, out, reply, started, tokens_limit, brief)
 
             fresh = []
             for name, args in calls:
