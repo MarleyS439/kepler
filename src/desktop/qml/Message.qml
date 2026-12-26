@@ -1111,6 +1111,7 @@ Item {
                     // Sempre à vista, para avaliar sem procurar
                     visible: message.ref.length > 0
                     good: true
+                    rated: message.rating.length > 0
                     checked: message.rating === "boa"
                     onClicked: backend.rate(message.ref, message.rating === "boa" ? "" : "boa")
                 }
@@ -1120,6 +1121,7 @@ Item {
                     // Sempre à vista, para avaliar sem procurar
                     visible: message.ref.length > 0
                     good: false
+                    rated: message.rating.length > 0
                     checked: message.rating === "ruim"
                     onClicked: message.rating === "ruim" ? backend.rate(message.ref, "") : backend.explainProblem(message.ref)
                 }
