@@ -7,6 +7,7 @@ Não conhece terminal nem áudio. Quem exibe ou fala implementa AgentOutput.
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -14,6 +15,7 @@ from actions.deterministic_router import handle_deterministic_command
 from actions.intent_router import normalize_input
 from config import config
 from core import llm
+from core.code_cache import code_cache, locate_code_hints
 from core.agent_rules import (
     CHART_HINT, CHART_RETRY, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
     chart_request, has_plot_code, is_unsure as is_unsure, planned_search, pretends_tool_use, wants_detail,
@@ -210,6 +212,11 @@ class Agent:
         cloud_active = bool(cloud.answering())
         native_search = cloud.has_native_search()
 
+        if config.CODE_MODE and not document:
+            hints = locate_code_hints(query)
+            if hints:
+                question = f"{question}\n\n[Pistas no repositório atual]\n{hints}"
+
         turn_start = len(HISTORY) - 1
         # Em API na nuvem, libera todas as skills locais disponíveis (sem poda agressiva de 3B),
         # exceto browser quando o provedor já pesquisa na internet nativamente.
@@ -222,6 +229,15 @@ class Agent:
                 tools = tools + [t for t in registry.to_ollama_tools() if t["function"]["name"] in missing]
         if native_search and tools:
             tools = [t for t in tools if t["function"]["name"] != "browser"]
+
+        extra_tool_names: List[str] = []
+        if tools and not cloud_active:
+            shown_names = {t["function"]["name"] for t in tools}
+            extra_tool_names = [
+                t["function"]["name"]
+                for t in registry.to_ollama_tools()
+                if t["function"]["name"] not in shown_names and not (native_search and t["function"]["name"] == "browser")
+            ]
 
         # Pedido de gráfico: a ferramenta plot vai junto mesmo num "faz" ou "não plotou nada", e o modelo recebe
         # a instrução de que o gráfico é renderizado por ela
@@ -270,7 +286,7 @@ class Agent:
             messages = to_model_messages(HISTORY)
             messages[turn_start]["content"] = question
             if turn_tools:
-                messages.insert(turn_start, {"role": "system", "content": render_tools(turn_tools)})
+                messages.insert(turn_start, {"role": "system", "content": render_tools(turn_tools, extra_tool_names)})
             hinted = chart and turn == 0 and bool(turn_tools)
             if hinted:
                 messages.insert(len(messages) - 1, {"role": "system", "content": CHART_HINT})
@@ -304,7 +320,7 @@ class Agent:
                 "content": content,
                 "tool_calls": fresh,
             })
-            results = [self._execute(name, args, out, reply) for name, args in fresh]
+            results = self._execute_batch(fresh, out, reply)
 
             if self._is_final(query, fresh, results):
                 separator = "\n\n" if reply.text else ""
@@ -455,7 +471,11 @@ class Agent:
             reply.text = reply.text.rstrip()
             return reply.text[visible_before:].strip(), []
         if text_filter.suppressed and tools:
-            resolved = (resolve_call(name, args, tools) for name, args in extract_text_tool_calls(content))
+            all_tools = registry.to_ollama_tools()
+            resolved = (
+                resolve_call(name, args, tools) or resolve_call(name, args, all_tools)
+                for name, args in extract_text_tool_calls(content)
+            )
             calls = [call for call in resolved if call]
         emit(text_filter.flush(skill.name for skill in registry.all()))
         reply.notes.extend(text_filter.notes)
@@ -492,12 +512,58 @@ class Agent:
         out.thinking("Desenhando o gráfico")
         return self._generate(retry, tools, out, reply, started, 700, brief)
 
+    @classmethod
+    def _execute_batch(cls, calls: List[ToolCall], out: AgentOutput, reply: Reply) -> List[str]:
+        """Executa chamadas independentes e livres em paralelo; com confirmação ou 1 chamada, roda em sequência."""
+        from skills import policy
+
+        can_parallel = len(calls) > 1 and all(
+            policy.level(name, str(args.get("action") or "")) == policy.FREE for name, args in calls
+        )
+        if not can_parallel:
+            return [cls._execute(name, args, out, reply) for name, args in calls]
+
+        for name, args in calls:
+            out.tool_start(name, args)
+
+        def _run(call: ToolCall) -> Tuple[str, float]:
+            name, args = call
+            key = json.dumps(args, sort_keys=True, ensure_ascii=False)
+            started = time.monotonic()
+            cached = code_cache.get(name, args, key)
+            if cached is not None:
+                return cached, 0.0
+            result = str(registry.execute(name, **args))
+            code_cache.put(name, args, key, result)
+            return result, time.monotonic() - started
+
+        with ThreadPoolExecutor(max_workers=min(4, len(calls))) as pool:
+            outcomes = list(pool.map(_run, calls))
+
+        results: List[str] = []
+        for (name, _), (result, elapsed) in zip(calls, outcomes):
+            out.tool_end(name, result, elapsed)
+            reply.tools.append(name)
+            limit = TOOL_RESULT_CHARS.get(name, MAX_TOOL_RESULT_CHARS)
+            if len(result) > limit:
+                result = result[:limit] + "\n... [resultado truncado]"
+            HISTORY.append({"role": "tool", "content": result})
+            results.append(result)
+        return results
+
     @staticmethod
     def _execute(name: str, args: Dict[str, Any], out: AgentOutput, reply: Reply) -> str:
         out.tool_start(name, args)
+        key = json.dumps(args, sort_keys=True, ensure_ascii=False)
         started = time.monotonic()
-        result = str(registry.execute(name, **args))
-        out.tool_end(name, result, time.monotonic() - started)
+        cached = code_cache.get(name, args, key)
+        if cached is not None:
+            result = cached
+            out.tool_end(name, result, 0.0)
+        else:
+            result = str(registry.execute(name, **args))
+            code_cache.put(name, args, key, result)
+            out.tool_end(name, result, time.monotonic() - started)
         reply.tools.append(name)
         limit = TOOL_RESULT_CHARS.get(name, MAX_TOOL_RESULT_CHARS)
         if len(result) > limit:
