@@ -427,13 +427,17 @@ def _stream(name: str, messages: List[Dict[str, Any]], num_predict: int, tempera
 
 
 def _post_optional_tools(url: str, headers: Dict[str, str], body: Dict[str, Any], info: Provider) -> requests.Response:
-    """Envia com busca web nativa; se o modelo/conta recusar o campo tools (400), tenta de novo sem ele."""
+    """Envia com busca web nativa/cache; se o modelo/conta recusar algum campo opcional (400), tenta sem ele."""
     try:
         return _post(url, headers, body, info)
     except CloudError as exc:
-        if "tools" not in body or "erro 400" not in str(exc):
+        if "erro 400" not in str(exc):
             raise
         fallback = {k: v for k, v in body.items() if k != "tools"}
+        if isinstance(fallback.get("system"), list):
+            fallback["system"] = "\n\n".join(part.get("text", "") for part in fallback["system"] if isinstance(part, dict))
+        if fallback == body:
+            raise
         return _post(url, headers, fallback, info)
 
 
@@ -445,7 +449,11 @@ def _claude(info: Provider, value: str, chosen: str, messages: List[Dict[str, An
         "temperature": temperature, "tools": [{"type": "web_search_20250305", "name": "web_search"}],
     }
     if system:
-        body["system"] = system
+        body["system"] = (
+            [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+            if len(system) >= 2000
+            else system
+        )
     tokens, truncated = 0, False
     with _post_optional_tools("https://api.anthropic.com/v1/messages", _claude_headers(value), body, info) as response:
         for event in _events(response):
