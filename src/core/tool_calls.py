@@ -47,10 +47,14 @@ For each function call, return a json object with function name and arguments wi
 Se o próximo pedido depende de uma dessas funções, responda SOMENTE com o <tool_call>, sem explicar como fazer. Caso contrário, responda normalmente."""
 
 
-def render_tools(tools: List[Dict[str, Any]]) -> str:
+def render_tools(tools: List[Dict[str, Any]], extra_names: Optional[Iterable[str]] = None) -> str:
     """Descreve as ferramentas disponíveis para o modelo."""
     # Sem os espaços depois de ',' e ':', o mesmo JSON custa menos tokens
-    return _INSTRUCTIONS.format(tools="\n".join(json.dumps(tool, ensure_ascii=False, separators=(",", ":")) for tool in tools))
+    rendered = _INSTRUCTIONS.format(tools="\n".join(json.dumps(tool, ensure_ascii=False, separators=(",", ":")) for tool in tools))
+    extras = [name for name in (extra_names or ()) if name]
+    if extras:
+        rendered += f"\nOutras habilidades disponíveis no Kepler se o pedido precisar: {', '.join(sorted(extras))}."
+    return rendered
 
 
 def render_call(name: str, args: Dict[str, Any]) -> str:
@@ -58,12 +62,18 @@ def render_call(name: str, args: Dict[str, Any]) -> str:
     return f'<tool_call>\n{json.dumps({"name": name, "arguments": args}, ensure_ascii=False)}\n</tool_call>'
 
 
-def to_model_messages(history: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+_COMPACT_TOOL_CHARS = 380
+
+
+def to_model_messages(history: List[Dict[str, Any]], compact_old_tools: bool = True) -> List[Dict[str, str]]:
     """Converte o histórico interno para mensagens de texto simples, aceitas por qualquer modelo."""
+    last_tool_index = max((i for i, msg in enumerate(history) if msg.get("role") == "tool"), default=-1)
     messages = []
-    for msg in history:
+    for i, msg in enumerate(history):
         role, content = msg["role"], msg.get("content") or ""
         if role == "tool":
+            if compact_old_tools and i < last_tool_index and len(content) > _COMPACT_TOOL_CHARS + 120:
+                content = content[:_COMPACT_TOOL_CHARS] + "\n... [saída anterior resumida]"
             role, content = "user", f"<tool_response>\n{content}\n</tool_response>"
         for name, args in msg.get("tool_calls", ()):
             content = f"{content}\n{render_call(name, args)}".strip()
