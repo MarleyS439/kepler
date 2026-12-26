@@ -71,6 +71,20 @@ def _thinking(arg: str) -> None:
                "um modelo que tenha. Veja com /model.", "warn", "·")
 
 
+def _code(arg: str) -> None:
+    """Liga ou desliga o modo kp code (programação no terminal); sem argumento, mostra o estado."""
+    word = normalize_input(arg)
+    if word.startswith(("desativ", "deslig", "disab")) or word in ("off", "nao", "0", "no", "false"):
+        rt.config.set_code_mode(False)
+    elif word.startswith(("ativ", "lig", "enab")) or word in ("on", "sim", "1", "yes", "true"):
+        rt.config.set_code_mode(True)
+    elif word:
+        rt.notice("Use /code on ou /code off.", "warn", "·")
+        return
+    rt.notice("Modo kp code ligado: leitura de arquivos, edição cirúrgica e testes no diretório atual."
+              if rt.config.CODE_MODE else "Modo kp code desligado.")
+
+
 def _preview(arg: str) -> None:
     """Liga ou desliga o preview de sites ao passar o mouse sobre links na conversa (só na janela)."""
     word = normalize_input(arg)

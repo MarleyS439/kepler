@@ -1793,6 +1793,39 @@ class NameTest(unittest.TestCase):
             self.assertTrue(commands.handle_command("troque o tema para dracula"))
             change.assert_called_once_with("dracula")
 
+    def test_kp_code_mode_activates_in_cli_and_updates_prompt_and_command(self):
+        import importlib.util
+        from types import SimpleNamespace
+        from ui import commands
+
+        spec = importlib.util.spec_from_file_location("kepler_main_code", Path(__file__).resolve().parent.parent / "main.py")
+        kepler_main = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(kepler_main)
+
+        prev = config.CODE_MODE
+        try:
+            config.set_code_mode(False)
+            self.assertNotIn("MODO KP CODE", config.build_system_prompt())
+
+            cli_args = SimpleNamespace(model=None, mode=None, offline_mode=None, pergunta=[], anexar=None, wakeword=False, bridge=False, no_code=False)
+            with patch.object(config, "set_mode"):
+                kepler_main.configure(cli_args)
+            self.assertTrue(config.CODE_MODE)
+            self.assertIn("MODO KP CODE", config.build_system_prompt())
+
+            with patch.object(commands, "notice"):
+                self.assertTrue(commands.handle_command("/code off"))
+                self.assertFalse(config.CODE_MODE)
+                self.assertTrue(commands.handle_command("/code on"))
+                self.assertTrue(config.CODE_MODE)
+
+            config.set_code_mode(False)
+            bridge_args = SimpleNamespace(model=None, mode=None, offline_mode=None, pergunta=[], anexar=None, wakeword=False, bridge=True, no_code=False)
+            kepler_main.configure(bridge_args)
+            self.assertFalse(config.CODE_MODE)
+        finally:
+            config.set_code_mode(prev)
+
 
 if __name__ == "__main__":
     unittest.main()

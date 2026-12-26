@@ -134,6 +134,8 @@ LISTEN_ENABLED: bool = False   # Padrão TEXTO: digitação no teclado. Se True,
 ONLINE_SKILLS = frozenset({"browser", "news", "weather", "gemini", "maps", "nextcloud", "image"})
 OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e clima
 WAKEWORD_ENABLED: bool = False # Se True, aguarda a palavra de ativação antes de abrir o microfone
+# Modo de programação no terminal (kp code): ativado automaticamente fora da janela (--bridge)
+CODE_MODE: bool = False
 # A resposta aparece numa janela que mostra Markdown (src/desktop); definido pela ponte com a janela
 RICH_REPLIES: bool = False
 # Raciocínio antes de responder ("thinking"), nos modelos que têm esse modo. Desligado por padrão: na CPU,
@@ -326,6 +328,20 @@ def set_thinking(enabled: bool) -> None:
     settings.save(thinking=enabled)
 
 
+def set_code_mode(enabled: bool) -> None:
+    """Ativa ou desativa o modo de programação (kp code) para a sessão atual no terminal."""
+    global CODE_MODE
+    if CODE_MODE == enabled:
+        return
+    CODE_MODE = enabled
+    try:
+        from memory.memory import refresh_system_prompt
+
+        refresh_system_prompt()
+    except Exception:
+        pass
+
+
 def set_wakeword(enabled: bool = True) -> str:
     """
     Ativa ou desativa a escuta sentinela da palavra de ativação.
@@ -508,6 +524,18 @@ def build_system_prompt(is_offline: bool = False) -> str:
             "ou itens, **negrito** só no essencial, `código` para comandos, arquivos e caminhos, blocos ``` com a "
             "linguagem para código e tabelas para comparar opções. Resposta curta fica em texto corrido, sem títulos. "
             "Nunca use HTML nem imagens. A janela desenha LaTeX: fórmulas entre \\( \\) no texto e \\[ \\] em linha própria."
+        )
+    if CODE_MODE:
+        prompt += (
+            "\n\nMODO KP CODE (programação no terminal ativo):\n"
+            f"- Diretório atual de trabalho: {os.getcwd()}\n"
+            "- Investigue antes de responder ou editar: leia os arquivos relevantes (filesystem) e rode consultas "
+            "de leitura (terminal 'exec' com rg, ls, cat, git status, git diff, git log) antes de afirmar como o "
+            "código funciona. Nunca chute caminhos, símbolos ou saídas.\n"
+            "- Prefira edições pequenas e cirúrgicas (filesystem 'edit_file') e, depois de alterar código, rode os "
+            "testes ou linters do projeto (pytest, unittest, ruff, npm test, cargo test...) pelo terminal para validar.\n"
+            "- Formate código em blocos ``` com a linguagem e cite caminhos de arquivos e números de linha exatos, "
+            "indo direto ao ponto sem rodeios."
         )
     if is_offline:
         prompt += (
