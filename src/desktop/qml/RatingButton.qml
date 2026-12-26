@@ -7,40 +7,17 @@ QQC2.ToolButton {
     id: button
 
     property bool good: true
+    readonly property string label: good ? "Funcionou" : "Algo deu errado"
 
-    text: good ? "Funcionou" : "Algo deu errado"
+    icon.source: Qt.resolvedUrl(`../../../assets/icons/thumb-${good ? "up" : "down"}.svg`)
+    icon.width: Kirigami.Units.iconSizes.smallMedium
+    icon.height: Kirigami.Units.iconSizes.smallMedium
+    icon.color: !checked
+        ? Kirigami.Theme.textColor
+        : good ? Kirigami.Theme.positiveTextColor
+               : Kirigami.Theme.negativeTextColor
     display: QQC2.AbstractButton.IconOnly
+    Accessible.name: label
     QQC2.ToolTip.visible: hovered
-    QQC2.ToolTip.text: checked ? "Desfazer a avaliação" : text
-
-    // Tamanho mínimo declarado aqui para o botão não encolher até o ícone
-    // ficar sobre o texto de métricas no rodapé da resposta.
-    implicitWidth: glyph.width + Kirigami.Units.smallSpacing * 2
-    implicitHeight: glyph.height + Kirigami.Units.smallSpacing
-
-    contentItem: Item {
-        implicitWidth: glyph.width
-        implicitHeight: glyph.height
-
-        Kirigami.Icon {
-            id: glyph
-
-            anchors.centerIn: parent
-            width: Kirigami.Units.iconSizes.smallMedium
-            height: width
-
-            // Tenta primeiro um ícone do tema do sistema (portável); se não existir
-            // cai para o SVG local. 'isMask' fica desligado porque os SVGs usam
-            // stroke e ficam invisíveis como máscara — a cor é aplicada diretamente.
-            source: button.good ? "thumb-up" : "thumb-down"
-            fallback: Qt.resolvedUrl(
-                `../../../assets/icons/thumb-${button.good ? "up" : "down"}.svg`
-            )
-
-            color: !button.checked
-                ? Kirigami.Theme.textColor
-                : button.good ? Kirigami.Theme.positiveTextColor
-                              : Kirigami.Theme.negativeTextColor
-        }
-    }
+    QQC2.ToolTip.text: checked ? "Desfazer a avaliação" : label
 }
