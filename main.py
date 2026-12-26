@@ -77,6 +77,7 @@ Use aspas se a pergunta tiver ?, *, ' ou outros símbolos que o seu shell interp
     )
     parser.add_argument("--bridge", action="store_true", help=argparse.SUPPRESS)  # Usado pela janela: ver src/ui/bridge.py
     parser.add_argument("-w", "--wake", "--wakeword", dest="wakeword", action="store_true", help="espera você chamar pelo nome")
+    parser.add_argument("--no-code", action="store_true", help="desativa o modo kp code no terminal")
     parser.add_argument("--anexar", metavar="ARQUIVO", help="abre a conversa (texto) já com o conteúdo do arquivo anexado como contexto")
     return parser.parse_args()
 
@@ -110,6 +111,8 @@ def configure(args: argparse.Namespace) -> None:
         config.set_mode(mode)
     if args.wakeword and not args.pergunta:
         config.set_wakeword(True)
+    if not args.bridge and not getattr(args, "no_code", False):
+        config.set_code_mode(True)
 
 
 def warm_audio() -> None:
