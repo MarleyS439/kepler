@@ -53,11 +53,17 @@ ANSWERED_COVERAGE = 0.75
 
 
 _FRESH_CODE_RE = re.compile(
-    r"\b(?:ger[ae]\w*|cri[ae]\w*|fa[zc]a?|escrev\w*|mont[ae]\w*|desenvolv\w*|exempl\w+)\b"
-    r".*\b(?:codigo|script|programa|funcao|classe|jogo|pagina|html|css|js|javascript|python|java|bash)\b",
+    r"\b(?:ger[ae]\w*|cri[ae]\w*|fa[zc]a?|escrev\w*|mont[ae]\w*|desenvolv\w*|implement\w*|constru\w*|program\w*|exempl\w*)\b"
+    r".*\b(?:codigo|script|programa|funcao|classe|algoritmo|calculadora|jogo|site|pagina|app|api|componente|html|css|js|javascript|python|java|bash|ts|typescript|sql|c\+\+|rust|go)\b"
+    r"|\b(?:codigo|script|programa|exemplo)\s+(?:em|de)\s+(?:python|java|js|javascript|html|css|bash|c|cpp|ts|go|rust)\b",
     re.IGNORECASE,
 )
 _MEMORY_HINT_RE = re.compile(r"\b(?:lembr\w*|antes|anterior|ontem|meu|minha|salvo|conversa)\b", re.IGNORECASE)
+
+
+def _is_fresh_code(query: str) -> bool:
+    norm = normalize_input(query)
+    return bool(_FRESH_CODE_RE.search(norm) and not _MEMORY_HINT_RE.search(norm))
 
 
 class _HeldOutput:
@@ -111,7 +117,8 @@ class Agent:
                     return reply
                 fit_history()
                 self._converse(query, out, reply, started, document or (request.files[0] if request else None))
-                fast_cache.store_if_safe(query, reply.text, reply.tools)
+                if not _is_fresh_code(query):
+                    fast_cache.store_if_safe(query, reply.text, reply.tools)
         except llm.LLMError as exc:
             reply.error = True
             reply.text = str(exc)
@@ -158,7 +165,7 @@ class Agent:
         # Alguns comandos diretos consultam a internet e levam alguns segundos
         out.thinking("Pensando")
         source, answer = "instantâneo", handle_deterministic_command(query)
-        if not answer:
+        if not answer and not _is_fresh_code(query):
             source, answer = "cache", fast_cache.get(query)
         if not answer:
             return False
@@ -209,7 +216,7 @@ class Agent:
             tools = registry.to_ollama_tools(query=query)
         if document:
             reply.outside = True
-        elif not (_FRESH_CODE_RE.search(normalize_input(query)) and not _MEMORY_HINT_RE.search(normalize_input(query))):
+        elif not _is_fresh_code(query):
             question = self._recall(query, question, reply, out)
             if reply.from_memory and not active_context.has_action_intent(query):
                 # "qual o IP do meu servidor?" com o IP anotado: oferecer a ferramenta de rede só faria o modelo
