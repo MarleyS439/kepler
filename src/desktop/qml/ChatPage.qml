@@ -217,6 +217,8 @@ Kirigami.ScrollablePage {
     ListView {
         id: list
 
+        anchors.rightMargin: sidePreviewPanel.visible ? sidePreviewPanel.width : 0
+
         // Acompanha o fim da conversa, a menos que a pessoa tenha rolado para reler algo
         property bool following: true
         // Respostas que já estavam à vista; as que chegam depois, com a lista rolada para cima, contam como novas
@@ -621,8 +623,163 @@ Kirigami.ScrollablePage {
         onActionRequested: command => command === "nova" ? backend.newConversation() : backend.send(command)
     }
 
+    Rectangle {
+        id: sidePreviewPanel
+
+        parent: page
+        readonly property bool isOpen: (typeof backend !== "undefined" && backend && backend.sidePreview && backend.sidePreview.open) || false
+        property bool showCode: false
+        property var separateWindow: null
+
+        visible: isOpen
+        width: Math.max(320, Math.min(Math.round(page.width * 0.46), 580))
+        anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
+        color: Kirigami.Theme.backgroundColor
+        z: 5
+
+        Rectangle {
+            anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+            width: 1
+            color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.16)
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 1
+            spacing: 0
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: sideBar.implicitHeight + Kirigami.Units.smallSpacing * 2
+                color: Kirigami.Theme.alternateBackgroundColor
+
+                RowLayout {
+                    id: sideBar
+
+                    anchors { fill: parent; leftMargin: Kirigami.Units.largeSpacing; rightMargin: Kirigami.Units.smallSpacing }
+                    spacing: 2
+
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        text: sidePreviewPanel.showCode
+                            ? `Código (${backend.sidePreview.lang ?? "html"})`
+                            : `Visualização (${backend.sidePreview.lang ?? "html"})`
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.disabledTextColor
+                    }
+                    QQC2.ToolButton {
+                        icon.name: sidePreviewPanel.showCode ? "view-preview" : "code-context"
+                        text: sidePreviewPanel.showCode ? "Visualizar" : "Código"
+                        display: QQC2.AbstractButton.TextBesideIcon
+                        checkable: true
+                        checked: sidePreviewPanel.showCode
+                        onToggled: sidePreviewPanel.showCode = checked
+                    }
+                    QQC2.ToolButton {
+                        visible: !sidePreviewPanel.showCode
+                        icon.name: "view-refresh"
+                        text: "Recarregar"
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: text
+                        onClicked: if (sidePreviewLoader.item) sidePreviewLoader.item.reloadPreview()
+                    }
+                    QQC2.ToolButton {
+                        icon.name: "internet-web-browser"
+                        text: "Abrir em aba do navegador"
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: text
+                        onClicked: backend.openHtmlInBrowser(backend.sidePreview.html ?? "")
+                    }
+                    QQC2.ToolButton {
+                        icon.name: "window-new"
+                        text: "Abrir em janela separada"
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: text
+                        onClicked: {
+                            if (sidePreviewPanel.separateWindow) {
+                                sidePreviewPanel.separateWindow.raise();
+                                sidePreviewPanel.separateWindow.requestActivate();
+                                return;
+                            }
+                            const comp = Qt.createComponent(Qt.resolvedUrl("HtmlWindow.qml"));
+                            if (comp.status !== Component.Ready)
+                                return;
+                            sidePreviewPanel.separateWindow = comp.createObject(null, {
+                                htmlContent: backend.sidePreview.html ?? "",
+                                rawCode: backend.sidePreview.code ?? "",
+                                language: backend.sidePreview.lang ?? "html",
+                            });
+                            if (!sidePreviewPanel.separateWindow)
+                                return;
+                            sidePreviewPanel.separateWindow.closing.connect(() => sidePreviewPanel.separateWindow = null);
+                            sidePreviewPanel.separateWindow.show();
+                        }
+                    }
+                    CopyButton {
+                        payload: backend.sidePreview.html ?? ""
+                        label: "Copiar HTML"
+                    }
+                    QQC2.ToolButton {
+                        icon.name: "dialog-close"
+                        text: "Fechar painel"
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: text
+                        onClicked: backend.closeSidePreview()
+                    }
+                }
+            }
+
+            Loader {
+                id: sidePreviewLoader
+
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                active: sidePreviewPanel.visible && !sidePreviewPanel.showCode && backend.webPreviewAvailable
+                visible: !sidePreviewPanel.showCode
+                source: Qt.resolvedUrl("HtmlPreview.qml")
+                onLoaded: {
+                    item.htmlContent = Qt.binding(() => backend.sidePreview.html ?? "");
+                    item.expanded = true;
+                }
+            }
+
+            Flickable {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.margins: Kirigami.Units.largeSpacing
+                visible: sidePreviewPanel.showCode
+                contentWidth: width
+                contentHeight: sideCodeEdit.height
+                clip: true
+                QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+
+                TextEdit {
+                    id: sideCodeEdit
+
+                    width: parent.width
+                    readOnly: true
+                    selectByMouse: true
+                    text: (typeof backend !== "undefined" && backend && backend.sidePreview && backend.sidePreview.html)
+                        ? backend.highlight(backend.sidePreview.html, "html", Kirigami.Theme.backgroundColor.hslLightness < 0.5, true)
+                        : ""
+                    textFormat: TextEdit.RichText
+                    wrapMode: TextEdit.Wrap
+                    font: Kirigami.Theme.fixedWidthFont
+                }
+            }
+        }
+    }
+
     footer: Composer {
         id: composer
+
+        anchors.rightMargin: sidePreviewPanel.visible ? sidePreviewPanel.width : 0
         onSent: list.following = true
         onShortcutsRequested: shortcuts.open()
     }
