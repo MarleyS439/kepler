@@ -41,6 +41,7 @@ except ImportError:
     WEB_PREVIEW = False
 
 import krunner
+import sandbox
 from markdown import excerpt, highlight_code, safe_document, safe_markdown, split_tail
 from richtext import markdown_html
 
@@ -567,6 +568,16 @@ class Backend(QObject):
         tmp = Path(tempfile.gettempdir()) / "kepler-preview.html"
         tmp.write_text(html, encoding="utf-8")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(tmp)))
+
+    @Slot(str, result=bool)
+    def canRunSandbox(self, language: str) -> bool:
+        """Indica se a linguagem pode ser testada no sandbox isolado."""
+        return sandbox.is_supported(language)
+
+    @Slot(str, str, result="QVariantMap")
+    def runCodeSandbox(self, code: str, language: str) -> Dict[str, Any]:
+        """Executa o bloco de código em diretório temporário isolado e retorna saída e status."""
+        return sandbox.run_code(code, language)
 
     @Slot(int, result=str)
     def previewHtml(self, row_index: int) -> str:

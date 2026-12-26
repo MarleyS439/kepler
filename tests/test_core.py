@@ -1858,6 +1858,10 @@ class NameTest(unittest.TestCase):
             [],
         )
 
+        from core.agent import _FRESH_CODE_RE, _MEMORY_HINT_RE
+        self.assertTrue(_FRESH_CODE_RE.search("gera um codigo em python"))
+        self.assertFalse(_MEMORY_HINT_RE.search("gera um codigo em python"))
+
 
 if __name__ == "__main__":
     unittest.main()

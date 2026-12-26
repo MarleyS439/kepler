@@ -6,6 +6,7 @@ Não conhece terminal nem áudio. Quem exibe ou fala implementa AgentOutput.
 """
 
 import json
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -49,6 +50,14 @@ SHORT_ANSWER_CHARS = 700
 RECALL_SKILL = "memoria"
 # Quanto da pergunta uma anotação precisa conter para a resposta sair dela, sem ferramentas
 ANSWERED_COVERAGE = 0.75
+
+
+_FRESH_CODE_RE = re.compile(
+    r"\b(?:ger[ae]\w*|cri[ae]\w*|fa[zc]a?|escrev\w*|mont[ae]\w*|desenvolv\w*|exempl\w+)\b"
+    r".*\b(?:codigo|script|programa|funcao|classe|jogo|pagina|html|css|js|javascript|python|java|bash)\b",
+    re.IGNORECASE,
+)
+_MEMORY_HINT_RE = re.compile(r"\b(?:lembr\w*|antes|anterior|ontem|meu|minha|salvo|conversa)\b", re.IGNORECASE)
 
 
 class _HeldOutput:
@@ -200,7 +209,7 @@ class Agent:
             tools = registry.to_ollama_tools(query=query)
         if document:
             reply.outside = True
-        else:
+        elif not (_FRESH_CODE_RE.search(normalize_input(query)) and not _MEMORY_HINT_RE.search(normalize_input(query))):
             question = self._recall(query, question, reply, out)
             if reply.from_memory and not active_context.has_action_intent(query):
                 # "qual o IP do meu servidor?" com o IP anotado: oferecer a ferramenta de rede só faria o modelo
