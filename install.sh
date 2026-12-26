@@ -382,21 +382,17 @@ install_theme_icons() {
     cp "$src"/kepler*.svg "$ICON_DIR/"
     touch "$icons_root/hicolor"
 
-    # Oxygen / Air (ícone glossy e tray derivados do tema Air/Oxygen)
+    # Oxygen / Air (ícone glossy do app; a tray usa o SVG monocromático do hicolor)
     if [ -d "$src/themes/oxygen" ]; then
         for size in 16 22 32 48 64 128 256; do
             mkdir -p "$icons_root/oxygen/${size}x${size}/apps"
             cp "$src/themes/oxygen/${size}x${size}/apps/kepler.png" "$icons_root/oxygen/${size}x${size}/apps/"
         done
-        for size in 22 32 48; do
-            mkdir -p "$icons_root/oxygen/${size}x${size}/status"
-            cp "$src/themes/oxygen/${size}x${size}/status/kepler-tray"*.png "$icons_root/oxygen/${size}x${size}/status/"
-        done
+        rm -f "$icons_root"/oxygen/*/status/kepler-tray*.png "$icons_root"/air/*/status/kepler-tray*.png
         touch "$icons_root/oxygen"
 
-        mkdir -p "$icons_root/air/apps/48" "$icons_root/air/22x22/status"
+        mkdir -p "$icons_root/air/apps/48"
         cp "$src/themes/oxygen/256x256/apps/kepler.png" "$icons_root/air/apps/48/kepler.png"
-        cp "$src/themes/oxygen/22x22/status/kepler-tray"*.png "$icons_root/air/22x22/status/"
         touch "$icons_root/air"
     fi
 
