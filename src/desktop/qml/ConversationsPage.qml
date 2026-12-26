@@ -23,7 +23,7 @@ Kirigami.ScrollablePage {
             checkable: true
             checked: page.saving
             tooltip: "Desligado, as conversas novas não são guardadas; as que já estão continuam aqui"
-            onTriggered: backend.command(checked ? "/conversas on" : "/conversas off")
+            onTriggered: backend.command(checked ? "/conversations on" : "/conversations off")
         }
     ]
 
@@ -58,7 +58,7 @@ Kirigami.ScrollablePage {
 
             width: ListView.view.width
             onClicked: {
-                backend.send("/conversas abrir " + modelData.id);
+                backend.send("/conversations open " + modelData.id);
                 applicationWindow().openPage("chat");
             }
 
@@ -124,7 +124,7 @@ Kirigami.ScrollablePage {
                 text: "Apagar"
                 icon.name: "edit-delete"
                 onTriggered: {
-                    backend.command("/conversas apagar " + removal.target.id);
+                    backend.command("/conversations delete " + removal.target.id);
                     removal.close();
                 }
             },

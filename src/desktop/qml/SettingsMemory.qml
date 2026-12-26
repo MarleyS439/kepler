@@ -22,7 +22,7 @@ FormCard.FormCardPage {
             text: "Guardar as conversas e aprender com elas"
             description: "O que você conta sobre si, as conversas e os arquivos lidos ficam só no computador e voltam quando ajudam a responder"
             checked: page.learning
-            onToggled: backend.command(`/conversas ${checked ? "on" : "off"}`)
+            onToggled: backend.command(`/conversations ${checked ? "on" : "off"}`)
         }
         FormCard.FormDelegateSeparator {}
         FormCard.FormTextDelegate {
@@ -56,7 +56,7 @@ FormCard.FormCardPage {
                     text: "Esquecer"
                     QQC2.ToolTip.text: text
                     QQC2.ToolTip.visible: hovered
-                    onClicked: backend.command(`/memoria apagar ${index + 1}`)
+                    onClicked: backend.command(`/memory delete ${index + 1}`)
                 }
             }
         }
@@ -85,7 +85,7 @@ FormCard.FormCardPage {
                     text: "Apagar"
                     QQC2.ToolTip.text: text
                     QQC2.ToolTip.visible: hovered
-                    onClicked: backend.command(`/preferencias apagar ${index + 1}`)
+                    onClicked: backend.command(`/preferences delete ${index + 1}`)
                 }
             }
         }
@@ -94,7 +94,7 @@ FormCard.FormCardPage {
 
             label: "Nova preferência"
             placeholderText: "Prefiro respostas em tópicos"
-            onAccepted: if (text.trim().length > 2) { backend.command(`/preferencias ${text.trim()}`); text = ""; }
+            onAccepted: if (text.trim().length > 2) { backend.command(`/preferences ${text.trim()}`); text = ""; }
         }
     }
 
@@ -105,7 +105,7 @@ FormCard.FormCardPage {
         FormCard.FormButtonDelegate {
             text: "Esquecer a última conversa"
             icon.name: "edit-undo"
-            onClicked: backend.command("/memoria isso")
+            onClicked: backend.command("/memory that")
         }
         FormCard.FormDelegateSeparator {}
         FormCard.FormButtonDelegate {
@@ -129,7 +129,7 @@ FormCard.FormCardPage {
         title: "Esquecer tudo?"
         subtitle: "As anotações, as conversas lembradas e os trechos de arquivos lidos serão apagados. Não dá para desfazer."
         standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
-        onAccepted: backend.command("/memoria limpar")
+        onAccepted: backend.command("/memory clear")
     }
     Kirigami.PromptDialog {
         id: forgetStudy
@@ -137,6 +137,6 @@ FormCard.FormCardPage {
         title: "Esquecer as pastas estudadas?"
         subtitle: "Para usar de novo, peça para estudar a pasta outra vez."
         standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
-        onAccepted: backend.command("/memoria estudo limpar")
+        onAccepted: backend.command("/memory study clear")
     }
 }

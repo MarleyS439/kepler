@@ -60,9 +60,9 @@ class PreferencesTest(unittest.TestCase):
 
         with patch.object(commands, "notice"), patch("memory.memory.refresh_system_prompt"):
             self.assertTrue(commands.handle_command("lembre que eu moro em Ferraz de Vasconcelos"))
-            self.assertTrue(commands.handle_command("/preferencias prefiro respostas em tópicos"))
+            self.assertTrue(commands.handle_command("/preferences prefiro respostas em tópicos"))
             self.assertEqual(preferences.load(), ["Eu moro em Ferraz de Vasconcelos", "Prefiro respostas em tópicos"])
-            self.assertTrue(commands.handle_command("/preferencias apagar 1"))
+            self.assertTrue(commands.handle_command("/preferences delete 1"))
             self.assertEqual(preferences.load(), ["Prefiro respostas em tópicos"])
             # Lembrete continua sendo lembrete
             self.assertFalse(commands.handle_command("me lembre de comprar pão"))
@@ -101,10 +101,10 @@ class InstructionsTest(unittest.TestCase):
             self.assertIn("Responda com mais detalhes", config.build_system_prompt())
             self.assertTrue(config.build_system_prompt().startswith(plain))
             self.assertIn("Responda com mais detalhes\nE dê exemplos.", memory.HISTORY[0]["content"])
-            self.assertTrue(commands.handle_command("/prompt ver"))
+            self.assertTrue(commands.handle_command("/prompt view"))
             printed = " ".join(str(call.args[0]) for call in commands.console.print.call_args_list)
             self.assertIn("Responda com mais detalhes", printed)
-            self.assertTrue(commands.handle_command("/prompt limpar"))
+            self.assertTrue(commands.handle_command("/prompt clear"))
             self.assertEqual(instructions.load(), "")
             self.assertNotIn("AJUSTES DO USUÁRIO", memory.HISTORY[0]["content"])
             self.assertIn("removidas", notice.call_args.args[0])

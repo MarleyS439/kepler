@@ -16,7 +16,7 @@ from ui.examples import EXAMPLES
 
 _PATH_RE = re.compile(r"(?:^|\s)@?((?:~|\.{1,2})?/[^\s]*|~)$|(?:^|\s)@([^\s]*)$")
 
-# O Tab sugere os mesmos exemplos da tela inicial e do /exemplos (ui/examples.py)
+# O Tab sugere os mesmos exemplos da tela inicial e do /examples (ui/examples.py)
 SUGGESTIONS = tuple((example.text, example.group.lower()) for example in EXAMPLES)
 
 

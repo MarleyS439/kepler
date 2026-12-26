@@ -105,7 +105,7 @@ def _make(prompt: str) -> Tuple[bytes, str, str]:
         except ProviderError as exc:
             if exc.kind == "blocked":
                 raise
-            note = f"Usei o Pollinations porque {exc}" + (". Confira com /imagens." if exc.kind == "auth" else ".")
+            note = f"Usei o Pollinations porque {exc}" + (". Confira com /images." if exc.kind == "auth" else ".")
     try:
         return providers.pollinations(prompt), "Pollinations", note
     except ProviderError as exc:

@@ -429,11 +429,11 @@ class PolicyTest(unittest.TestCase):
     def test_skills_command(self):
         from ui import commands
         with patch.object(commands, "notice") as notice:
-            commands.handle_command("/skills terminal exec desligada")
+            commands.handle_command("/skills terminal exec off")
             self.assertEqual(self.saved["skills"], {"terminal.exec": policy.OFF})
-            commands.handle_command("/skills terminal exec livre")
+            commands.handle_command("/skills terminal exec free")
             self.assertEqual(self.saved["skills"], {})
-            commands.handle_command("/skills terminal voar desligada")
+            commands.handle_command("/skills terminal voar off")
             self.assertEqual(notice.call_args[0][1], "error")
 
 
@@ -497,20 +497,20 @@ class DesktopTest(unittest.TestCase):
             self.assertEqual(details["feedback"]["problems"][0]["comment"], "mais rápido")
             self.assertEqual(details["version"], version.info())
             send(type="complete", id=7, text="/mod", tab=False)
-            self.assertEqual(until("completions")["items"][0]["text"], "/modelo ")
+            self.assertEqual(until("completions")["items"][0]["text"], "/model ")
             # Excluir a conversa: pergunta se foi digitado, e não de novo se a janela já confirmou
             send(type="message", text="exclua a conversa")
             send(type="answer", id=until("ask")["id"], allow=False)
             self.assertIn("negado", until("notice")["text"])
             self.assertIn("mantida", until("notice")["text"])
-            send(type="message", text="/excluir sim", quiet=True)
+            send(type="message", text="/delete yes", quiet=True)
             until("clear")
             until("forget")
             self.assertIn("excluída", until("notice")["text"])
             # A autorização só vale para a pergunta que está na tela
-            send(type="message", text="/skills clipboard perguntar", quiet=True)
+            send(type="message", text="/skills clipboard ask", quiet=True)
             self.assertTrue(until("notice")["quiet"])
-            send(type="message", text="/skills media perguntar")
+            send(type="message", text="/skills media ask")
             send(type="message", text="pausa a música")
             asked = until("ask")
             send(type="answer", id=asked["id"] + 5, allow=True)
@@ -801,17 +801,17 @@ class FeedbackTest(unittest.TestCase):
         registry.execute("inexistente", action="x")
         self.feedback.record("faça x", Reply(text="não deu"))
         with patch.object(commands, "notice") as notice, patch.object(commands.console, "print"):
-            commands.handle_command("/avaliar ruim era para fazer y")
+            commands.handle_command("/rate bad era para fazer y")
             self.assertIn("salva", notice.call_args[0][0])
             self.assertEqual(self.feedback.summary()["problems"][0]["comment"], "era para fazer y")
-            commands.handle_command("/avaliacoes")
-            commands.handle_command("/avaliacoes exportar")
+            commands.handle_command("/ratings")
+            commands.handle_command("/ratings export")
             report, = self.folder.glob("relatorio-*.md")
             self.assertIn("inexistente", report.read_text())
             with patch.object(commands.guardrails, "confirm_user_action", return_value=False):
-                commands.handle_command("/avaliacoes apagar")
+                commands.handle_command("/ratings delete")
             self.assertTrue(self.feedback.RATINGS_FILE.exists())
-            commands.handle_command("/avaliacoes apagar sim")
+            commands.handle_command("/ratings delete yes")
             self.assertFalse(self.feedback.RATINGS_FILE.exists())
 
 
@@ -1017,12 +1017,12 @@ class DeleteTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.object(commands, "notice") as notice, patch.object(commands.screen, "clear"), \
              patch.object(commands.active_context, "clear") as close, patch.object(commands.guardrails, "confirm_user_action", return_value=False) as ask:
             copy = Path(folder) / "copia.md"
-            commands.handle_command(f"/salvar {copy}")
+            commands.handle_command(f"/save {copy}")
             commands.handle_command("Apague a conversa.")
             self.assertEqual(len(memory.HISTORY), 2)
             close.assert_not_called()
             ask.return_value = True
-            commands.handle_command("/excluir")
+            commands.handle_command("/delete")
             self.assertEqual(len(memory.HISTORY), 1)
             close.assert_called_once()
             self.assertTrue(copy.exists())
@@ -1260,7 +1260,7 @@ class ResourceTest(unittest.TestCase):
         with patch.object(config, "NUM_THREAD", 99), patch.object(config, "CPU_PROFILE", "maximo"), \
              patch.object(config.settings, "save") as save, patch.object(commands.llm, "warmup_async") as warm, \
              patch.object(commands, "notice"):
-            commands.handle_command("/desempenho econômico")
+            commands.handle_command("/performance economic")
             self.assertEqual(llm.options()["num_thread"], config.CPU_PROFILES["economico"][0])
             save.assert_called_once_with(cpu="economico")
             warm.assert_called_once()
@@ -1304,13 +1304,13 @@ class InterfaceTest(unittest.TestCase):
 
     def test_tab_completion(self):
         self.assertEqual(self.complete("/st"), ["/status"])
-        self.assertEqual(self.complete("/tema dr"), ["dracula"])
-        self.assertIn("/ajuda", self.complete(""))
+        self.assertEqual(self.complete("/theme dr"), ["dracula"])
+        self.assertIn("/help", self.complete(""))
         self.assertIn("quais portas estão abertas?", self.complete("quais"))
         self.assertEqual(self.complete("quais", tab=False), [])
         with patch("ui.commands.config.get_model_sizes", return_value={"qwen3:1.7b": 1.4, "llama3.2:latest": 2.0}), \
              patch("ui.commands._models_cache", (0.0, {})):
-            self.assertEqual(self.complete("/modelo qw"), ["qwen3:1.7b"])
+            self.assertEqual(self.complete("/model qw"), ["qwen3:1.7b"])
 
     def test_path_completion(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1324,7 +1324,7 @@ class InterfaceTest(unittest.TestCase):
         from ui import commands
         with patch.object(commands, "notice") as notice:
             self.assertTrue(commands.handle_command("/temq"))
-            self.assertIn("/tema", notice.call_args.args[0])
+            self.assertIn("/theme", notice.call_args.args[0])
         self.assertFalse(commands.handle_command("/home/usuario/a.txt leia isso"))
         self.assertFalse(commands.handle_command("como está o tempo?"))
         self.assertTrue(commands.is_exit("Tchau!"))
@@ -1452,7 +1452,7 @@ class MicrophoneTest(unittest.TestCase):
         self.assertLess(elapsed, 30 * 0.064 + 1.2)
 
     def test_typed_text_wins_over_the_microphone(self):
-        self.assertEqual(self.listen([10] * 3, typed="/ajuda")[0], "/ajuda")
+        self.assertEqual(self.listen([10] * 3, typed="/help")[0], "/help")
 
 
 class SecurityTest(unittest.TestCase):
@@ -1548,7 +1548,8 @@ class SecurityTest(unittest.TestCase):
 
 class GeminiTest(AgentTest):
     def test_unsure_answer_is_not_sent_to_gemini(self):
-        reply = self.ask("explique o ponto de fusão do gálio", "Não sei responder isso.")
+        with patch.object(config, "WEB_FALLBACK", False):
+            reply = self.ask("explique o ponto de fusão do gálio", "Não sei responder isso.")
         self.execute.assert_not_called()
         self.assertEqual(reply.text, "Não sei responder isso.")
         self.assertNotIn("gemini", reply.tools)
@@ -1558,6 +1559,74 @@ class GeminiTest(AgentTest):
         self.execute.assert_called_once_with("gemini", action="ask", prompt="quem descobriu o gálio")
         self.assertEqual(self.model.requests, [])
         self.assertEqual(reply.text, "✨ Gemini:\nresposta")
+
+
+class WebFallbackTest(AgentTest):
+    def test_unsure_answer_searches_the_web_and_answers_again(self):
+        reply = self.ask(
+            "qual a massa específica do ósmio?",
+            "Não sei responder isso.", "A massa específica do ósmio é cerca de 22,6 g/cm³.",
+            results=["resultado da busca"],
+        )
+        self.execute.assert_called_once_with("browser", action="search", query="qual a massa específica do ósmio?")
+        self.assertIn("browser", reply.tools)
+        self.assertIn("Não sei responder isso.", reply.text)
+        self.assertIn("22,6 g/cm³", reply.text)
+
+    def test_sure_answer_never_searches(self):
+        self.ask("explique o que é recursão", "É uma função que chama a si mesma.")
+        self.execute.assert_not_called()
+
+    def test_fallback_respects_the_offline_mode(self):
+        with patch.object(config, "OFFLINE_MODE", True):
+            reply = self.ask("qual a massa específica do ósmio?", "Não sei responder isso.")
+        self.execute.assert_not_called()
+        self.assertEqual(reply.text, "Não sei responder isso.")
+
+
+class FileEditTest(unittest.TestCase):
+    """Edição cirúrgica de arquivos: troca de trecho, acréscimo no fim e cópia de segurança."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.path = Path(self.folder.name) / "app.py"
+        self.path.write_text("def soma(a, b):\n    return a + b\n", encoding="utf-8")
+        from skills.filesystem.skill import FileSystemSkill
+
+        self.skill = FileSystemSkill()
+        for target in (patch.object(FileSystemSkill, "SCRATCH_DIR", Path(self.folder.name) / "scratch"),):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def test_edit_replaces_the_exact_snippet_and_keeps_a_backup(self):
+        result = self.skill.execute(action="edit", path=str(self.path), old="return a + b", new="return a + b + 1")
+        self.assertIn("substituído", result)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "def soma(a, b):\n    return a + b + 1\n")
+        backups = list((Path(self.folder.name) / "scratch" / "backups").iterdir())
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), "def soma(a, b):\n    return a + b\n")
+
+    def test_edit_without_the_snippet_explains_and_changes_nothing(self):
+        result = self.skill.execute(action="edit", path=str(self.path), old="return a * b", new="nada")
+        self.assertIn("Erro", result)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "def soma(a, b):\n    return a + b\n")
+
+    def test_edit_requires_the_exact_snippet(self):
+        self.assertIn("Erro", self.skill.execute(action="edit", path=str(self.path), new="novo"))
+
+    def test_append_adds_content_at_the_end(self):
+        result = self.skill.execute(action="append", path=str(self.path), content="\ndef dobro(n):\n    return 2 * n")
+        self.assertIn("acrescentado", result)
+        self.assertEqual(
+            self.path.read_text(encoding="utf-8"),
+            "def soma(a, b):\n    return a + b\n\ndef dobro(n):\n    return 2 * n\n",
+        )
+
+    def test_long_read_mentions_how_many_lines_were_left_out(self):
+        self.path.write_text("linha\n" * 1500, encoding="utf-8")
+        result = self.skill.execute(action="read", path=str(self.path))
+        self.assertIn("[conteúdo truncado; o arquivo tem ", result)
+        self.assertIn(" linhas]", result)
 
 
 class MapsTest(unittest.TestCase):
@@ -1603,7 +1672,7 @@ class MapsTest(unittest.TestCase):
         with patch.object(self.location, "confirm_user_action", return_value=False), \
              patch.object(self.location.requests, "post") as post, patch.object(self.location, "nearby_networks") as scan:
             answer = self.skill.MapsSkill().execute(action="where")
-        self.assertIn("/local", answer)
+        self.assertIn("/location", answer)
         post.assert_not_called()
         scan.assert_not_called()
 
@@ -1658,9 +1727,9 @@ class MapsTest(unittest.TestCase):
     def test_local_command(self):
         from ui import commands
         with patch.object(commands, "notice") as notice, patch.object(registry.get("maps"), "geocode", return_value=self.here):
-            commands.handle_command("/local Praça A, Santos")
+            commands.handle_command("/location Praça A, Santos")
             self.assertEqual(self.location.saved_place(), self.here)
-            commands.handle_command("/local apagar")
+            commands.handle_command("/location forget")
             self.assertIsNone(self.location.saved_place())
         self.assertEqual(notice.call_count, 2)
 

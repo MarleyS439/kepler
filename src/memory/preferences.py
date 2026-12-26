@@ -32,11 +32,11 @@ def add(text: str) -> str:
     text = _clean(text)
     items = load()
     if len(text) < 3:
-        return "Diga a preferência, por exemplo: /preferencias prefiro respostas curtas."
+        return "Diga a preferência, por exemplo: /preferences prefiro respostas curtas."
     if any(item.lower() == text.lower() for item in items):
         return f"Já sei disso: {text}."
     if len(items) >= MAX_ITEMS:
-        return f"Já guardo {MAX_ITEMS} preferências. Apague uma com /preferencias apagar N antes."
+        return f"Já guardo {MAX_ITEMS} preferências. Apague uma com /preferences delete N antes."
     settings.save(preferences=[*items, text])
     return f"Vou lembrar: {text}."
 

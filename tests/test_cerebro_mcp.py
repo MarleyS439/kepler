@@ -209,9 +209,9 @@ class BrainTest(unittest.TestCase):
     def test_secrets_are_masked(self):
         from ui.render import mask_secrets
 
-        self.assertEqual(mask_secrets("/chave claude sk-ant-123"), "/chave claude ••••••")
-        self.assertEqual(mask_secrets("/chave claude sair"), "/chave claude sair")
-        self.assertEqual(mask_secrets("/mcp segredo github ghp_abc"), "/mcp segredo github ••••••")
+        self.assertEqual(mask_secrets("/key claude sk-ant-123"), "/key claude ••••••")
+        self.assertEqual(mask_secrets("/key claude exit"), "/key claude exit")
+        self.assertEqual(mask_secrets("/mcp secret github ghp_abc"), "/mcp secret github ••••••")
 
 
 FAKE_SERVER = textwrap.dedent('''
@@ -292,7 +292,7 @@ class McpTest(unittest.TestCase):
             self.assertEqual(client._resolve({"TOKEN": "kwallet:github", "OUTRO": "normal"}), {"TOKEN": "ghp_x", "OUTRO": "normal"})
             with self.assertRaises(client.McpError) as caught:
                 client._resolve({"TOKEN": "kwallet:faltando"})
-        self.assertIn("/mcp segredo faltando", str(caught.exception))
+        self.assertIn("/mcp secret faltando", str(caught.exception))
 
     def test_http_server_with_sse_answer(self):
         init = MagicMock(status_code=200, headers={"Mcp-Session-Id": "s1", "content-type": "application/json"})

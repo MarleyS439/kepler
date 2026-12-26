@@ -33,7 +33,7 @@ FormCard.FormCardPage {
             textRole: "text"
             valueRole: "name"
             currentIndex: items.findIndex(item => item.name === page.details.whisper)
-            onActivated: index => backend.command(`/transcricao ${items[index].name}`)
+            onActivated: index => backend.command(`/transcription ${items[index].name}`)
         }
     }
 

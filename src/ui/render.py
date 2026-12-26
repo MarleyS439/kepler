@@ -329,11 +329,11 @@ def tool_line(name: str, args: Dict[str, Any], result: str, seconds: float) -> N
         console.print(Text(f"{_GUTTER}  {result.splitlines()[0][:200]}", "dim2"))
 
 
-_SECRET_RE = re.compile(r"^(/imagens\s+cloudflare\s+\S+\s+|/chave\s+\S+\s+|/mcp\s+segredo\s+\S+\s+)(?!sair\b|apagar\b|remover\b|off\b)\S+", re.IGNORECASE)
+_SECRET_RE = re.compile(r"^(/images\s+cloudflare\s+\S+\s+|/key\s+\S+\s+|/mcp\s+(?:segredo|secret)\s+\S+\s+)(?!(?:sair|exit|apagar|delete|remove|forget|off)\b)\S+", re.IGNORECASE)
 
 
 def mask_secrets(text: str) -> str:
-    """Esconde o token de comandos como "/imagens cloudflare <conta> <token>" e "/chave claude <chave>" antes de mostrar."""
+    """Esconde o token de comandos como "/images cloudflare <conta> <token>" e "/key claude <chave>" antes de mostrar."""
     return _SECRET_RE.sub(lambda match: match[1] + "••••••", text)
 
 

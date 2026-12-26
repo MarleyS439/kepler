@@ -16,7 +16,7 @@ class AgentOutput:
         """Novo trecho da resposta."""
 
     def reasoning(self, delta: str) -> None:
-        """Novo trecho do raciocínio do modelo (só modelos com raciocínio, com /pensar on). Não entra na resposta."""
+        """Novo trecho do raciocínio do modelo (só modelos com raciocínio, com /thinking on). Não entra na resposta."""
 
     def tool_start(self, name: str, args: Dict[str, Any]) -> None:
         """Uma ferramenta vai ser executada (pode pedir autorização no terminal)."""
