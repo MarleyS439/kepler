@@ -18,7 +18,7 @@ from .conversation import (
     _preferences, _prompt, _redo, _reset,
 )
 from .modes import (
-    _model, _model_names, _offline, _performance, _place, _preview, _set_mode, _thinking, _transcription, _wake,
+    _code, _model, _model_names, _offline, _performance, _place, _preview, _set_mode, _thinking, _transcription, _wake,
 )
 from .providers import _brain, _eyes, _images, _key, _ktasks, _mcp, _nextcloud
 from .rated import _rate, _ratings
@@ -137,6 +137,10 @@ COMMANDS: Tuple[Command, ...] = (
             lambda: (_choice("on", "on", "ligar a integração", "enable the integration"),
                      _choice("off", "off", "desligar a integração", "disable the integration")),
             pattern=r"((?:ativ|lig|desativ|deslig)\w*) (?:a )?(?:integra[cç][aã]o (?:com |do )?(?:o )?)?k ?tasks"),
+    Command(("/code",), _t("modo de programação no terminal (kp code)", "terminal coding mode (kp code)"),
+            _code, _GROUP_MODE, "[on|off]",
+            lambda: (_choice("on", "on", "ativar o modo kp code", "enable kp code mode"),
+                     _choice("off", "off", "desativar o modo kp code", "disable kp code mode"))),
     Command(("/thinking",), _t("raciocinar antes de responder, nos modelos que têm esse modo",
                                "reason before answering, on models that have this mode"), _thinking, _GROUP_MODEL,
             _t("[on|off|mostrar|ocultar]", "[on|off|show|hide]"),
