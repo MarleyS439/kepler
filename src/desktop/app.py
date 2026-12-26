@@ -367,6 +367,7 @@ class Backend(QObject):
     queueChanged = Signal()
     answerRefChanged = Signal()
     answeredChanged = Signal()
+    sidePreviewChanged = Signal()
     completions = Signal(int, list)
     # Preview de um link: url do link, título, descrição e favicon (data URI) do site
     linkPreview = Signal(str, str, str, str)
@@ -403,6 +404,7 @@ class Backend(QObject):
         # Cartão à espera do texto da resposta: o texto igual ao do cartão não é repetido na conversa
         self._card: Optional[Dict[str, Any]] = None
         self._balloon = False
+        self._side_preview: Dict[str, Any] = {"open": False, "html": "", "code": "", "lang": "html"}
         # Respostas e avisos do pedido atual, em Markdown, para o balão
         self._parts: List[str] = []
         self._by_voice = False
@@ -527,6 +529,44 @@ class Backend(QObject):
     def webPreviewAvailable(self) -> bool:
         """Indica se o QtWebEngine está disponível para renderizar HTML/CSS/JS na janela."""
         return WEB_PREVIEW
+
+    @Property("QVariantMap", notify=sidePreviewChanged)
+    def sidePreview(self) -> Dict[str, Any]:
+        """Estado do painel lateral direito de renderização HTML/CSS/JS."""
+        return self._side_preview
+
+    @Slot(int)
+    def openSidePreview(self, row_index: int) -> None:
+        """Abre o painel lateral direito renderizando o bloco HTML/CSS/JS indicado."""
+        html = self.previewHtml(row_index)
+        if not html:
+            return
+        row = self._conversation._rows[row_index]
+        self._side_preview = {
+            "open": True,
+            "html": html,
+            "code": row.get("text") or "",
+            "lang": (row.get("detail") or "html").strip().lower() or "html",
+        }
+        self.sidePreviewChanged.emit()
+
+    @Slot()
+    def closeSidePreview(self) -> None:
+        """Fecha o painel lateral direito de renderização."""
+        if self._side_preview.get("open"):
+            self._side_preview = {"open": False, "html": "", "code": "", "lang": "html"}
+            self.sidePreviewChanged.emit()
+
+    @Slot(str)
+    def openHtmlInBrowser(self, html: str) -> None:
+        """Grava um arquivo temporário e abre a visualização em uma aba do navegador."""
+        if not html:
+            return
+        import tempfile
+
+        tmp = Path(tempfile.gettempdir()) / "kepler-preview.html"
+        tmp.write_text(html, encoding="utf-8")
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(tmp)))
 
     @Slot(int, result=str)
     def previewHtml(self, row_index: int) -> str:
@@ -1080,6 +1120,15 @@ class Backend(QObject):
             # A resposta parou antes do fim: o rodapé mostra o botão de continuar
             more = "more" if message.get("more") else ""
             self._conversation.add("footer", message["text"], self._conversation.reply, style=more, ref=self._ref)
+            if WEB_PREVIEW:
+                rows = self._conversation._rows
+                for idx in range(len(rows) - 2, -1, -1):
+                    row = rows[idx]
+                    if row.get("kind") in ("user", "header", "day"):
+                        break
+                    if row.get("kind") == "code" and (row.get("detail") or "").strip().lower() in ("html", "htm", "xhtml", "svg"):
+                        self.openSidePreview(idx)
+                        break
             self._refresh_balloon()
         elif kind == "rated":
             self._on_rated(message)

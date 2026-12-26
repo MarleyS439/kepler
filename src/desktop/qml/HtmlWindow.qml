@@ -67,6 +67,14 @@ Window {
                     QQC2.ToolTip.text: text
                     onClicked: if (previewLoader.item) previewLoader.item.reloadPreview()
                 }
+                QQC2.ToolButton {
+                    icon.name: "internet-web-browser"
+                    text: "Abrir em aba do navegador"
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: text
+                    onClicked: backend.openHtmlInBrowser(win.htmlContent)
+                }
                 CopyButton {
                     payload: win.htmlContent
                     label: "Copiar HTML"
