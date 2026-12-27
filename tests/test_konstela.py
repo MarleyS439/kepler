@@ -715,6 +715,44 @@ class KonstelaIntegrationTests(unittest.TestCase):
             active_context.attached = False
             memory.reset_history()
 
+    def test_cloud_api_preserves_tools_in_system_and_parses_flexible_calls(self) -> None:
+        from core import cloud
+        from core.tool_calls import extract_text_tool_calls, strip_tool_calls
+        from memory import memory
+
+        system, turns = cloud._split([
+            {"role": "system", "content": "Você é o Kepler."},
+            {"role": "user", "content": "oi"},
+            {"role": "assistant", "content": "Olá!"},
+            {"role": "system", "content": "# Tools\n<tools>{}</tools>"},
+            {"role": "user", "content": "rode ls"},
+        ])
+        self.assertIn("# Tools", system)
+        self.assertNotIn("# Tools", turns[-1]["content"])
+
+        # Aceita 'args', 'input' e argumentos planos comuns em APIs na nuvem
+        self.assertEqual(
+            extract_text_tool_calls('```json\n{"name": "terminal", "args": {"command": "ls"}}\n```'),
+            [("terminal", {"command": "ls"})],
+        )
+        self.assertEqual(
+            extract_text_tool_calls('{"name": "konstela", "action": "click", "index": 2}'),
+            [("konstela", {"action": "click", "index": 2})],
+        )
+        self.assertEqual(strip_tool_calls('```json\n{"name": "terminal", "args": {"command": "ls"}}\n```'), "")
+
+        # Em API na nuvem, o histórico preserva turnos recentes muito além do limite de 4.9k do modelo local
+        memory.reset_history()
+        try:
+            for idx in range(6):
+                memory.HISTORY.append({"role": "user", "content": f"pergunta {idx} " + ("x" * 1800)})
+                memory.HISTORY.append({"role": "assistant", "content": f"resposta {idx} " + ("y" * 1800)})
+            with mock.patch("core.cloud.answering", return_value="gemini"):
+                memory.fit_history()
+            self.assertGreater(len(memory.HISTORY), 8)
+        finally:
+            memory.reset_history()
+
 
 if __name__ == "__main__":
     unittest.main()

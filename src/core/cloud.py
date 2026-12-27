@@ -439,9 +439,8 @@ def _json(response: requests.Response) -> Dict[str, Any]:
 
 def _split(messages: List[Dict[str, Any]]) -> Tuple[str, List[Dict[str, str]]]:
     """
-    Instruções iniciais e turnos alternados, como o Claude e o Gemini exigem: as instruções que o Kepler põe no
-    meio da conversa (ferramentas, o que os olhos veem) viram texto da vez do usuário, e turnos seguidos do mesmo
-    papel se juntam.
+    Instruções iniciais e turnos alternados, como o Claude e o Gemini exigem: schemas de ferramentas (# Tools) e
+    resumos de conversa vão para systemInstruction/system; demais lembretes pontuais viram contexto no turno do usuário.
     """
     system: List[str] = []
     turns: List[Dict[str, str]] = []
@@ -449,7 +448,10 @@ def _split(messages: List[Dict[str, Any]]) -> Tuple[str, List[Dict[str, str]]]:
         role, content = message["role"], str(message.get("content") or "")
         if not content.strip():
             continue
-        if role == "system" and not turns:
+        if role == "system" and (
+            not turns
+            or content.lstrip().startswith(("# Tools", "[RESUMO DA CONVERSA", "[ASSUNTOS ANTERIORES"))
+        ):
             system.append(content)
             continue
         if role == "system":
