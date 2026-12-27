@@ -292,12 +292,16 @@ class Agent:
             args = {"action": "search", "query": search}
             executed.add(("browser", json.dumps(args, sort_keys=True, ensure_ascii=False)))
             HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("browser", args)]})
-            self._execute("browser", args, out, reply)
-            # Se o usuário pediu para navegar/abrir/ler no Konstela, mantém as ferramentas para o modelo continuar
-            wants_browse = "konstela" in offered and bool(re.search(
-                r"\b(?:abr[ae]|entre|entrar|acess\w*|naveg\w*|v[aá]\s+para|cliqu\w*|site|p[aá]gina|aba|leia|ler|resum\w*)\b",
-                query, re.IGNORECASE,
-            ))
+            search_result = self._execute("browser", args, out, reply)
+            # No modo Konstela ou quando a busca não trouxe trechos lidos de páginas, mantém browser/konstela
+            # para o modelo visitar um resultado e responder com conteúdo real em vez de só links de busca
+            wants_browse = "konstela" in offered and (
+                "[TRECHO DE " not in search_result
+                or bool(re.search(
+                    r"\b(?:abr[ae]|entre|entrar|acess\w*|naveg\w*|v[aá]\s+para|cliqu\w*|site|p[aá]gina|aba|leia|ler|resum\w*|melhor|pre[cç]o|modelo|compar\w*)\b",
+                    query, re.IGNORECASE,
+                ))
+            )
             if wants_browse:
                 tools = [t for t in tools if t["function"]["name"] in ("konstela", "browser")]
             else:

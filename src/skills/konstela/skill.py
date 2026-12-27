@@ -242,6 +242,11 @@ class KonstelaSkill(Skill):
         if not read_after:
             via = f" ({engine})" if engine else ""
             return f"Pesquisando '{query}'{via} no Konstela."
+        from skills.registry import registry
+
+        browser = registry.get("browser")
+        if browser is not None:
+            return str(browser._multi_search(query))
         resp = host.request("get_page", waitForLoad=True)
         if not resp or resp.get("error"):
             via = f" ({engine})" if engine else ""
