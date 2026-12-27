@@ -113,7 +113,15 @@ def _rg_symbol(symbol: str, cwd: str) -> List[str]:
         if proc.returncode == 0:
             return [line[:140] for line in proc.stdout.splitlines()[:6]]
     except (OSError, subprocess.TimeoutExpired):
-        pass
+        try:
+            proc = subprocess.run(
+                ["grep", "-rnF", "-m", "2", "--exclude-dir=.git", "--exclude-dir=.venv", "--exclude-dir=node_modules", symbol, "."],
+                cwd=cwd, capture_output=True, text=True, timeout=0.6, check=False,
+            )
+            if proc.returncode == 0:
+                return [line.removeprefix("./")[:140] for line in proc.stdout.splitlines()[:6]]
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     return []
 
 

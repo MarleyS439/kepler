@@ -103,7 +103,8 @@ CATALOG: Dict[str, Info] = {
         ("links", "Listar links da aba"), ("copy_link", "Copiar URL da página ou de um link"),
         ("tab", "Gerenciar abas, zoom e favoritos"), ("scroll", "Rolar a página"),
         ("read_page", "Ler o texto da aba atual"), ("read_screen", "Capturar e ler a janela aberta"),
-        ("engines", "Listar os buscadores configurados"))),
+        ("engines", "Listar os buscadores configurados"),
+        ("stay", "Manter o navegador visível após executar"), ("focus", "Trazer a janela do navegador para frente"))),
 }
 
 

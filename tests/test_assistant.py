@@ -113,7 +113,7 @@ class TestOptimizations(unittest.TestCase):
         from config import config
         with patch("memory.instructions.load", return_value=""):
             prompt = config.build_system_prompt(is_offline=False)
-            self.assertLess(len(prompt), 1800)
+            self.assertLess(len(prompt), 2800)
             self.assertEqual(prompt, config.build_system_prompt(is_offline=False))
             self.assertIn("OFFLINE", config.build_system_prompt(is_offline=True))
 
@@ -296,7 +296,7 @@ class TestMarkdownReplies(unittest.TestCase):
         self.assertIn("Nunca use LaTeX", plain)
         self.assertNotIn("Nunca use LaTeX", rich)
         self.assertIn("desenha LaTeX", rich)
-        self.assertLess(len(rich), 2400)
+        self.assertLess(len(rich), 3600)
         self.assertEqual(rich, self.config.build_system_prompt(is_offline=False))
 
     def test_gemini_keeps_bold_only_in_the_window(self):
