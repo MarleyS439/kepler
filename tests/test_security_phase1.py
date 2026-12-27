@@ -6,7 +6,6 @@ import os
 import socket
 import struct
 import sys
-import threading
 import time
 import unittest
 from pathlib import Path

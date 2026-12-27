@@ -1,6 +1,5 @@
 """Testes da Fase 2: orçamento real por provedor, spill-to-scratch, resumo rolante e sanitização."""
 
-import os
 import stat
 import sys
 import unittest
