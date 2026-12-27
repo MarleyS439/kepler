@@ -143,6 +143,8 @@ def active() -> str:
 
 
 NATIVE_SEARCH_PROVIDERS = frozenset({"gemini", "claude"})
+# Provedores cuja ferramenta de busca nativa (ex.: google_search grounding) falhou por cota/recusa nesta sessão
+_native_search_unavailable: set = set()
 
 
 def answering() -> str:
@@ -153,7 +155,12 @@ def answering() -> str:
 
 def has_native_search() -> bool:
     """Indica se o serviço na nuvem ativo já pesquisa na internet por conta própria."""
-    return answering() in NATIVE_SEARCH_PROVIDERS
+    from config import config
+
+    if config.KONSTELA_MODE:
+        return False
+    name = answering()
+    return bool(name in NATIVE_SEARCH_PROVIDERS and name not in _native_search_unavailable)
 
 
 def pause(name: str, reason: str) -> None:
@@ -563,18 +570,22 @@ def _stream(name: str, messages: List[Dict[str, Any]], num_predict: int, tempera
 
 
 def _post_optional_tools(url: str, headers: Dict[str, str], body: Dict[str, Any], info: Provider) -> requests.Response:
-    """Envia com busca web nativa/cache; se o modelo/conta recusar algum campo opcional (400), tenta sem ele."""
+    """Envia com busca web nativa/cache; se o modelo/conta recusar campo opcional (400) ou cota de search (429), tenta sem ele."""
     try:
         return _post(url, headers, body, info)
     except CloudError as exc:
-        if "erro 400" not in str(exc):
+        msg = str(exc)
+        if "erro 400" not in msg and not ("tools" in body and is_quota_error(msg)):
             raise
         fallback = {k: v for k, v in body.items() if k != "tools"}
         if isinstance(fallback.get("system"), list):
             fallback["system"] = "\n\n".join(part.get("text", "") for part in fallback["system"] if isinstance(part, dict))
         if fallback == body:
             raise
-        return _post(url, headers, fallback, info)
+        resp = _post(url, headers, fallback, info)
+        if "tools" in body and is_quota_error(msg):
+            _native_search_unavailable.add(info.name)
+        return resp
 
 
 def _claude(info: Provider, value: str, chosen: str, messages: List[Dict[str, Any]], num_predict: int,
@@ -606,13 +617,17 @@ def _claude(info: Provider, value: str, chosen: str, messages: List[Dict[str, An
 
 def _gemini(info: Provider, value: str, chosen: str, messages: List[Dict[str, Any]], num_predict: int,
             temperature: float) -> Iterator[Chunk]:
+    from config import config
+
     system, turns = _split(messages)
     body: Dict[str, Any] = {
         "contents": [{"role": "model" if t["role"] == "assistant" else "user", "parts": [{"text": t["content"]}]} for t in turns],
         # Os modelos novos do Gemini raciocinam antes de responder, e isso sai do mesmo limite
         "generationConfig": {"maxOutputTokens": num_predict + REASONING_TOKENS, "temperature": temperature},
-        "tools": [{"google_search": {}}],
     }
+    # No Konstela a busca web usa as ferramentas reais do navegador; evita gastar cota separada de Search Grounding
+    if not config.KONSTELA_MODE and info.name not in _native_search_unavailable:
+        body["tools"] = [{"google_search": {}}]
     if system:
         body["systemInstruction"] = {"parts": [{"text": system}]}
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen}:streamGenerateContent?alt=sse"

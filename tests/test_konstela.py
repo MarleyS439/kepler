@@ -580,6 +580,52 @@ class KonstelaIntegrationTests(unittest.TestCase):
             bridge._in.close()
             bridge._out.close()
 
+    def test_gemini_drops_google_search_in_konstela_and_on_search_grounding_429(self) -> None:
+        from config import config
+        from core import cloud
+
+        saved_blocked = set(cloud._native_search_unavailable)
+        prev_konstela = config.KONSTELA_MODE
+        try:
+            cloud._native_search_unavailable.clear()
+            config.KONSTELA_MODE = True
+            with mock.patch("core.cloud.answering", return_value="gemini"):
+                self.assertFalse(cloud.has_native_search())
+
+            good = mock.MagicMock(ok=True, status_code=200)
+            good.iter_lines.return_value = [
+                b'data: {"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]}',
+                b"data: [DONE]",
+            ]
+            good.__enter__ = lambda s: s
+            good.__exit__ = lambda s, *a: None
+
+            with (
+                mock.patch.object(cloud, "key", return_value="k"),
+                mock.patch.object(cloud.requests, "post", return_value=good) as post_k,
+            ):
+                txt = "".join(c.text for c in cloud.stream("gemini", [{"role": "user", "content": "oi"}], 50))
+            self.assertEqual(txt, "ok")
+            self.assertNotIn("tools", post_k.call_args.kwargs["json"])
+
+            # Fora do Konstela: se google_search grounding der 429, refaz sem tools e desativa busca nativa
+            config.KONSTELA_MODE = False
+            bad_429 = mock.MagicMock(ok=False, status_code=429, reason="Too Many Requests")
+            bad_429.json.return_value = {"error": {"message": "You exceeded your current quota"}}
+            with (
+                mock.patch.object(cloud, "key", return_value="k"),
+                mock.patch.object(cloud.requests, "post", side_effect=[bad_429, good]) as post_d,
+            ):
+                txt2 = "".join(c.text for c in cloud.stream("gemini", [{"role": "user", "content": "oi"}], 50))
+            self.assertEqual(txt2, "ok")
+            self.assertIn("tools", post_d.call_args_list[0].kwargs["json"])
+            self.assertNotIn("tools", post_d.call_args_list[1].kwargs["json"])
+            self.assertIn("gemini", cloud._native_search_unavailable)
+        finally:
+            config.KONSTELA_MODE = prev_konstela
+            cloud._native_search_unavailable.clear()
+            cloud._native_search_unavailable.update(saved_blocked)
+
 
 if __name__ == "__main__":
     unittest.main()
