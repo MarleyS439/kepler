@@ -870,8 +870,22 @@ class CliRemoteAdapter:
                 threading.Thread(target=self._run_prompt, args=(text,), daemon=True, name="cli-remote-ask").start()
         elif kind == "cancel":
             from core.agent import agent
+            from skills.konstela.live import live_browser
 
+            live_browser.cancel()
             agent.cancel()
+        elif kind == "browser_pause":
+            from skills.konstela.live import live_browser
+
+            live_browser.pause(str(message.get("reason") or "paused"))
+        elif kind == "browser_resume":
+            from skills.konstela.live import live_browser
+
+            live_browser.resume()
+        elif kind == "browser_takeover":
+            from skills.konstela.live import live_browser
+
+            live_browser.takeover()
         elif kind == "new":
             from memory.memory import HISTORY
 

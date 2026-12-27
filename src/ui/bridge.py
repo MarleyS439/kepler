@@ -531,9 +531,23 @@ class Bridge:
                 self.emit("status", activity="", label="", levels=[], speaking=False)
         elif kind == "cancel":
             from core.agent import agent
+            from skills.konstela.live import live_browser
 
+            live_browser.cancel()
             agent.cancel()
             self._interrupt()
+        elif kind == "browser_pause":
+            from skills.konstela.live import live_browser
+
+            live_browser.pause(str(message.get("reason") or "paused"))
+        elif kind == "browser_resume":
+            from skills.konstela.live import live_browser
+
+            live_browser.resume()
+        elif kind == "browser_takeover":
+            from skills.konstela.live import live_browser
+
+            live_browser.takeover()
         elif kind == "answer":
             try:
                 answer_id = int(message.get("id") or 0)
