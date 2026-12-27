@@ -1320,13 +1320,19 @@ def _tint_svg_icon(path: Path, color: QColor, alpha: float = 1.0) -> QIcon:
 def _icon(name: str) -> QIcon:
     path = ICONS / f"{name}.svg"
     if name.startswith("kepler-tray") and path.exists():
-        # No tema Oxygen/escuro o fallback SVG direto usa #232629 (quase invisível);
-        # colorimos pela paleta ativa para ficar nítido em qualquer tema.
+        # Colorimos pela paleta ativa garantindo alto contraste no painel escuro:
+        # no estado ativo, clareia o Highlight se ele for escuro demais (ex.: #227a9f).
         palette = QGuiApplication.palette()
         if name == "kepler-tray-active":
-            return _tint_svg_icon(path, palette.color(QPalette.ColorRole.Highlight))
-        alpha = 0.65 if name == "kepler-tray-off" else 1.0
-        return _tint_svg_icon(path, palette.color(QPalette.ColorRole.WindowText), alpha)
+            accent = palette.color(QPalette.ColorRole.Highlight)
+            if palette.color(QPalette.ColorRole.Window).lightness() < 128 and accent.lightness() < 150:
+                accent = accent.lighter(165)
+            return _tint_svg_icon(path, accent, 1.0)
+        fg = palette.color(QPalette.ColorRole.WindowText)
+        if palette.color(QPalette.ColorRole.Window).lightness() < 128 and fg.lightness() < 180:
+            fg = QColor("#f1eced")
+        alpha = 0.78 if name == "kepler-tray-off" else 1.0
+        return _tint_svg_icon(path, fg, alpha)
     # Pelo nome, o Plasma ajusta as cores ao painel; o arquivo serve para quando os ícones não foram instalados
     return QIcon.fromTheme(name) if QIcon.hasThemeIcon(name) else QIcon(str(path))
 
