@@ -299,8 +299,8 @@ class Bridge:
     def set_remote_gateway(self, gw: Any) -> None:
         self._remote_gw = gw
 
-    def emit(self, kind: str, /, *, remote: bool = True, **data: Any) -> None:
-        """Envia um evento, por qualquer thread. remote=False mantém o evento apenas no PC local."""
+    def emit(self, kind: str, /, *, to_remote: bool = True, **data: Any) -> None:
+        """Envia um evento, por qualquer thread. to_remote=False mantém o evento apenas no PC local."""
         if kind == "state_refresh":
             # Pedido interno de atualizar o estado da janela: envia imediatamente, sem passar para a janela
             self.send_state()
@@ -317,7 +317,7 @@ class Bridge:
                 return
             data["quiet"] = True
         payload = {"type": kind, **data}
-        if remote:
+        if to_remote:
             gw = self._remote_gw
             if gw is not None and gw.connected_count():
                 gw.broadcast(payload)
@@ -1002,7 +1002,7 @@ class Bridge:
         extra: Dict[str, Any] = {"level": effective_level}
         if allow_remote:
             extra.update(nonce=nonce, ttl=60, diff_preview=diff_preview)
-        self.emit("ask", remote=allow_remote, id=ask_id, label=label, detail=detail, **extra)
+        self.emit("ask", to_remote=allow_remote, id=ask_id, label=label, detail=detail, **extra)
         allowed = False
         try:
             while not self._closed:
@@ -1013,7 +1013,7 @@ class Bridge:
         finally:
             with self._asks_lock:
                 self._pending_asks.pop(ask_id, None)
-            self.emit("ask_end", remote=allow_remote, id=ask_id)
+            self.emit("ask_end", to_remote=allow_remote, id=ask_id)
         self.emit("notice", text=f"{label}: {'autorizado' if allowed else 'negado'}", style="ok" if allowed else "dim2")
         return allowed
 
