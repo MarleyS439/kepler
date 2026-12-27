@@ -87,7 +87,10 @@ def fit_history() -> None:
     encurta resultados antigos de ferramentas e só então remove os turnos mais velhos,
     deixando no lugar um registro curto do que foi perguntado e respondido.
     """
-    if get_history_token_estimate() <= HISTORY_BUDGET:
+    from core import cloud
+
+    budget = 24_000 if cloud.answering() else HISTORY_BUDGET
+    if get_history_token_estimate() <= budget:
         return
 
     starts = _turn_starts()
@@ -98,7 +101,7 @@ def fit_history() -> None:
 
     topics: List[str] = []
     # Remove até metade do orçamento para não refazer o corte (e perder o cache) a cada turno.
-    while get_history_token_estimate() > HISTORY_BUDGET // 2:
+    while get_history_token_estimate() > budget // 2:
         starts = _turn_starts()
         if len(starts) < 3:
             break

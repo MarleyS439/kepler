@@ -28,6 +28,7 @@ from config import config
 from core import feedback, llm, settings, version, wallet
 from memory import conversations, instructions, preferences
 from memory.active_context import active_context
+from memory.fast_cache import fast_cache
 from memory.memory import get_history_token_estimate
 from skills import policy
 from skills.maps import location
@@ -72,25 +73,54 @@ class _Blocks(io.TextIOBase):
             events.emit("block", text="\n".join(line.rstrip() for line in text.strip("\n").split("\n")))
 
 
+class _KonstelaHost:
+    """Ponte RPC entre a skill 'konstela' e o processo do navegador."""
+
+    def __init__(self, bridge: "Bridge") -> None:
+        self._bridge = bridge
+
+    def send_action(self, action: str, **payload: Any) -> None:
+        self._bridge.emit("browser_action", action=action, **payload)
+
+    def request(self, kind: str, **payload: Any) -> Optional[Dict[str, Any]]:
+        return self._bridge.request_browser(kind, **payload)
+
+
 class Bridge:
     """Ligação com a janela."""
 
-    def __init__(self, source: int, target: int) -> None:
+    def __init__(self, source: int, target: int, *, konstela: bool = False) -> None:
         """
         Args:
             source: Descritor de onde chegam as mensagens da janela.
             target: Descritor para onde vão os eventos.
+            konstela: Ativa a ponte bidirecional para o painel lateral do Konstela.
         """
         self._in = os.fdopen(source, "r", encoding="utf-8", errors="replace")
         self._out = os.fdopen(target, "w", encoding="utf-8")
         self._write_lock = threading.Lock()
-        self._messages: "queue.Queue[Tuple[str, bool]]" = queue.Queue()
+        self._messages: "queue.Queue[Tuple[str, bool, Any, bool]]" = queue.Queue()
         self._answers: "queue.Queue[Tuple[int, bool]]" = queue.Queue()
         self._queries: "queue.Queue[Dict[str, Any]]" = queue.Queue()
+        self._browser_lock = threading.Lock()
+        self._browser_req_id = 0
+        self._browser_waiters: Dict[int, Tuple[threading.Event, List[Optional[Dict[str, Any]]]]] = {}
+        self._konstela = False
         self._skip = threading.Event()
         self._completer = AssistantCompleter()
         self._ask_id = 0
         self._busy = False
+        self._can_interrupt = False
+        self._interrupted_this_turn = False
+        self._interrupt_lock = threading.Lock()
+        self._suppress_user_echo = False
+        self._suppress_abort_notice = False
+        self._drop_aborted_history = False
+        self._cancel_listen = False
+        self._last_user_query = ""
+        self._last_user_page_context: Any = None
+        self._pending_listen_page_context: Any = None
+        self._remote_gw: Any = None
         self._closed = False
         # Serviços na nuvem cujos modelos estão sendo lidos em segundo plano
         self._loading_models: Set[str] = set()
@@ -99,10 +129,41 @@ class Bridge:
         self._mode = saved.get("desktop_mode") if saved.get("desktop_mode") in _MODES else "texto"
         self._wake = bool(saved.get("desktop_wake"))
         config.set_mode(self._mode)
-        if self._wake:
+        if self._wake and not konstela:
             config.set_wakeword(True)
         # O pedido atual veio de um botão das configurações: não entra na conversa
         self._quiet = False
+        if konstela:
+            self.enable_konstela()
+
+    def enable_konstela(self) -> None:
+        """Ativa o controle do navegador Konstela nesta sessão."""
+        if self._konstela:
+            return
+        self._konstela = True
+        from memory.memory import refresh_system_prompt
+        from skills.konstela.skill import attach_host
+
+        attach_host(_KonstelaHost(self))
+        refresh_system_prompt()
+
+    def request_browser(self, kind: str, timeout: float = 12.0, **payload: Any) -> Optional[Dict[str, Any]]:
+        """Pede dados síncronos ao Konstela (texto da aba, captura de tela, abas abertas)."""
+        if self._closed or not self._konstela:
+            return None
+        done = threading.Event()
+        box: List[Optional[Dict[str, Any]]] = [None]
+        with self._browser_lock:
+            self._browser_req_id += 1
+            req_id = self._browser_req_id
+            self._browser_waiters[req_id] = (done, box)
+        self.emit("browser_request", id=req_id, kind=kind, **payload)
+        try:
+            done.wait(timeout=timeout)
+        finally:
+            with self._browser_lock:
+                self._browser_waiters.pop(req_id, None)
+        return box[0]
 
     def start(self) -> None:
         """Passa a receber mensagens e envia o estado inicial."""
@@ -113,6 +174,11 @@ class Bridge:
         console.width = _BLOCK_COLUMNS
         self._attach_eyes()
         self.send_state()
+        from ui.remote import remote_gateway
+
+        remote_gateway.attach_bridge(self)
+        if config.REMOTE_ENABLED:
+            remote_gateway.start()
         threading.Thread(target=self._read_loop, daemon=True, name="janela").start()
         threading.Thread(target=self._query_loop, daemon=True, name="consultas").start()
 
@@ -223,17 +289,36 @@ class Bridge:
         eyes.frame_listener = lambda frame: self.emit("eyes_frame", **{k: v for k, v in frame.items() if k != "type"})
         eyes.stopped_listener = lambda reason: self.emit("notice", text=reason, style="warn")
 
-    def emit(self, kind: str, **data: Any) -> None:
+    def set_remote_gateway(self, gw: Any) -> None:
+        self._remote_gw = gw
+
+    def emit(self, kind: str, /, **data: Any) -> None:
         """Envia um evento, por qualquer thread."""
         if kind == "state_refresh":
             # Pedido interno de atualizar o estado da janela: envia imediatamente, sem passar para a janela
             self.send_state()
             return
+        if kind == "user":
+            text_u = str(data.get("text") or "").strip()
+            if text_u and not text_u.startswith("/"):
+                self._last_user_query = text_u
+                if self._pending_listen_page_context is not None:
+                    self._last_user_page_context = self._pending_listen_page_context
+                    self._pending_listen_page_context = None
         if self._quiet:
             if kind == "user":
                 return
             data["quiet"] = True
-        line = json.dumps({"type": kind, **data}, ensure_ascii=False)
+        payload = {"type": kind, **data}
+        gw = self._remote_gw
+        if gw is not None and gw.connected_count():
+            gw.broadcast(payload)
+        else:
+            from ui.remote import remote_gateway
+
+            if remote_gateway.connected_count():
+                remote_gateway.broadcast(payload)
+        line = json.dumps(payload, ensure_ascii=False)
         with self._write_lock:
             try:
                 self._out.write(line + "\n")
@@ -259,6 +344,8 @@ class Bridge:
             context=round(get_history_token_estimate() * 100 / config.NUM_CTX),
             context_stats=self._context_stats(),
             brain_name=cloud.active() or "local",
+            voice=config.VOICE_NAME,
+            voice_speed=config.VOICE_SPEED,
             document=document["name"] if document else "",
             version=version.short(),
         )
@@ -285,6 +372,8 @@ class Bridge:
         from core import cloud
         from skills.mcp import skill as mcp
 
+        from ui.remote import remote_gateway
+
         place, account = location.saved_place(), nextcloud.load_account()
         self.emit(
             "details",
@@ -293,6 +382,9 @@ class Bridge:
             thinking=config.THINKING,
             ktasks=config.KTASKS,
             ktasks_found=ktasks_store.installed(),
+            remote=config.REMOTE_ENABLED,
+            remote_connected=remote_gateway.connected_count(),
+            remote_devices=len(remote_gateway.list_devices()),
             images=self._image_account(),
             mcp=[{"name": server.label, "ok": server.connection is not None, "tools": len(server.tools), "error": server.error}
                  for server in mcp.servers()],
@@ -313,6 +405,9 @@ class Bridge:
             levels=[{"name": name, "text": text} for name, text in policy.LEVELS.items()],
             whisper=config.WHISPER_MODEL_SIZE,
             whisper_models=[{"name": name, "text": text} for name, text in config.WHISPER_MODELS.items()],
+            voice=config.VOICE_NAME,
+            voices=config.available_piper_voices(),
+            voice_speed=config.VOICE_SPEED,
             commands=[{"name": c.names[0], "usage": c.usage, "text": c.help, "group": c.group} for c in COMMANDS],
             feedback=self._feedback(),
             reasons=[{"name": name, "text": text} for name, text in feedback.REASONS.items()],
@@ -389,70 +484,233 @@ class Bridge:
 
     # ---- recebimento
 
+    def dispatch_remote(self, message: Dict[str, Any]) -> None:
+        """Recebe mensagens vindas do aplicativo Android pareado via WebSocket."""
+        if not isinstance(message, dict) or not message.get("type"):
+            return
+        self._handle_incoming(message)
+
+    def _handle_incoming(self, message: Dict[str, Any]) -> None:
+        kind = message["type"]
+        if kind == "message":
+            quiet = bool(message.get("quiet"))
+            raw_text = str(message.get("text") or "")
+            page_ctx = message.get("page_context")
+            if not quiet and raw_text.strip() and not raw_text.strip().startswith("/"):
+                self._last_user_query = raw_text.strip()
+                self._last_user_page_context = page_ctx
+            self._messages.put((raw_text, quiet, page_ctx, True))
+            if not quiet:
+                self._skip.set()
+        elif kind == "listen":
+            if self._busy:
+                self._skip.set()
+            self._pending_listen_page_context = message.get("page_context")
+            self._messages.put((prompt.LISTEN, False, message.get("page_context"), True))
+        elif kind == "fallback_switch":
+            self._handle_fallback_switch(message)
+        elif kind == "voice_settings":
+            if message.get("voice"):
+                config.set_piper_voice(str(message["voice"]))
+            if message.get("speed") is not None:
+                config.set_voice_speed(float(message["speed"]))
+            if message.get("whisper") in config.WHISPER_MODELS:
+                config.set_whisper_model(str(message["whisper"]))
+            self.send_state()
+            self._send_details()
+        elif kind == "skip":
+            self._skip.set()
+            if not self._busy:
+                self._messages.put(("", False, None, True))
+                self.emit("status", activity="", label="", levels=[], speaking=False)
+        elif kind == "cancel":
+            self._interrupt()
+        elif kind == "answer":
+            try:
+                answer_id = int(message.get("id") or 0)
+            except (ValueError, TypeError):
+                answer_id = 0
+            self._answers.put((answer_id, message.get("allow") is True))
+        elif kind == "browser_response":
+            try:
+                req_id = int(message.get("id") or 0)
+            except (ValueError, TypeError):
+                req_id = 0
+            with self._browser_lock:
+                waiter = self._browser_waiters.get(req_id)
+            if waiter is not None:
+                done, box = waiter
+                data = message.get("data")
+                box[0] = data if isinstance(data, dict) else {}
+                done.set()
+        elif kind == "konstela_hello":
+            self.enable_konstela()
+            if "engines" in message or "default_engine" in message:
+                from skills.konstela.skill import set_konstela_engines
+
+                set_konstela_engines(message.get("engines"), str(message.get("default_engine") or ""))
+            self.send_state()
+        elif kind == "unload":
+            if not self._busy:
+                threading.Thread(target=llm.unload, daemon=True, name="unload-modelo").start()
+        elif kind == "eyes_preview":
+            from eyes.manager import eyes
+
+            eyes.set_preview(message.get("on") is True)
+        elif kind == "brain_key":
+            threading.Thread(target=self._save_brain_key, args=(str(message.get("provider") or ""), str(message.get("key") or "")),
+                             daemon=True, name="cerebro-chave").start()
+        elif kind == "brain_model":
+            threading.Thread(target=self._set_brain_model, args=(str(message.get("provider") or ""), str(message.get("model") or "")),
+                             daemon=True, name="cerebro-modelo").start()
+        elif kind == "image_account":
+            threading.Thread(target=self._save_image_account, args=(str(message.get("account") or ""), str(message.get("token") or "")),
+                             daemon=True, name="imagens-conta").start()
+        elif kind == "eyes_ping":
+            from eyes.manager import eyes
+
+            eyes.touch()
+        elif kind == "wake":
+            llm.wake()
+        elif kind in ("complete", "details", "rate", "today", "preview"):
+            self._queries.put(message)
+        elif kind == "get_details":
+            threading.Thread(target=self.send_remote_details, daemon=True, name="remote-details").start()
+        elif kind == "switch_brain":
+            prov = str(message.get("provider") or "local").strip().lower()
+            chosen = str(message.get("model") or "").strip()
+            label = self._apply_fallback_selection(prov, chosen)
+            self.send_state()
+            self._queries.put({"type": "details"})
+            self.send_remote_details()
+            self.emit("notice", text=f"Cérebro ativo: {label}.", style="ok", quiet=True)
+        elif kind == "list_conversations":
+            q = str(message.get("query") or "")
+            self.emit("conversations_list", items=conversations.listing(q, limit=50))
+        elif kind == "open_conversation":
+            conv_id = str(message.get("id") or "").strip()
+            if conv_id:
+                self._remote_open_conversation(conv_id)
+        elif kind == "new_conversation":
+            from memory.memory import reset_history
+
+            conversations.new_conversation()
+            reset_history()
+            self.emit("clear")
+            self.send_state()
+            self.send_remote_details()
+        elif kind == "clear_conversation":
+            from memory.memory import reset_history
+
+            conversations.delete_current()
+            reset_history()
+            self.emit("clear")
+            self.send_state()
+            self.send_remote_details()
+
     def _read_loop(self) -> None:
         for line in self._in:
             try:
                 message = json.loads(line)
-                kind = message["type"]
-            except (ValueError, KeyError, TypeError):
+                if not isinstance(message, dict) or "type" not in message:
+                    continue
+            except (ValueError, TypeError):
                 continue
-            if kind == "message":
-                quiet = bool(message.get("quiet"))
-                self._messages.put((str(message.get("text") or ""), quiet))
-                if not quiet:
-                    self._skip.set()
-            elif kind == "listen":
-                self._messages.put((prompt.LISTEN, False))
-            elif kind == "skip":
-                self._skip.set()
-                if not self._busy:
-                    self._messages.put(("", False))
-            elif kind == "cancel":
-                self._interrupt()
-            elif kind == "answer":
-                try:
-                    answer_id = int(message.get("id") or 0)
-                except (ValueError, TypeError):
-                    answer_id = 0
-                self._answers.put((answer_id, message.get("allow") is True))
-            elif kind == "eyes_preview":
-                from eyes.manager import eyes
-
-                eyes.set_preview(message.get("on") is True)
-            elif kind == "brain_key":
-                threading.Thread(target=self._save_brain_key, args=(str(message.get("provider") or ""), str(message.get("key") or "")),
-                                 daemon=True, name="cerebro-chave").start()
-            elif kind == "brain_model":
-                threading.Thread(target=self._set_brain_model, args=(str(message.get("provider") or ""), str(message.get("model") or "")),
-                                 daemon=True, name="cerebro-modelo").start()
-            elif kind == "image_account":
-                threading.Thread(target=self._save_image_account, args=(str(message.get("account") or ""), str(message.get("token") or "")),
-                                 daemon=True, name="imagens-conta").start()
-            elif kind == "eyes_ping":
-                from eyes.manager import eyes
-
-                eyes.touch()
-            elif kind == "wake":
-                # A pessoa abriu a janela ou começou a digitar: há tempo de trazer o modelo para a RAM
-                llm.wake()
-            elif kind in ("complete", "details", "rate", "today", "preview"):
-                self._queries.put(message)
+            self._handle_incoming(message)
         self._close()
 
     def _close(self) -> None:
         """A janela fechou: nega o que estiver pendente, cancela o pedido atual e encerra."""
         self._closed = True
-        self._messages.put((prompt.EXIT, False))
+        from ui.remote import remote_gateway
+
+        remote_gateway.stop()
+        if self._konstela:
+            from skills.konstela.skill import attach_host
+
+            attach_host(None)
+        with self._browser_lock:
+            for done, _box in self._browser_waiters.values():
+                done.set()
+            self._browser_waiters.clear()
+        self._messages.put((prompt.EXIT, False, None, True))
         self._answers.put((0, False))
         self._interrupt()
         timer = threading.Timer(_EXIT_SECONDS, os._exit, (0,))
         timer.daemon = True
         timer.start()
 
-    def _interrupt(self) -> None:
-        if self._busy:
-            # Só um sinal na própria thread principal interrompe uma leitura de rede em andamento
+    def _apply_fallback_selection(self, prov: str, chosen: str) -> str:
+        """Troca imediatamente o modelo ativo (Ollama local ou nuvem) e limpa pausas/cache."""
+        from core import cloud
+
+        if prov in ("local", "ollama"):
+            config.set_brain("local")
+            if chosen and chosen != config.OLLAMA_MODEL:
+                config.set_model(chosen)
+                settings.save(brain="local", model=config.OLLAMA_MODEL)
+            fast_cache.clear()
+            llm.warmup_async()
+            return f"Ollama local ({config.OLLAMA_MODEL})"
+        info = cloud.provider(prov)
+        if not info:
+            return config.model_label()
+        if chosen:
+            cloud.set_model(info.name, chosen)
+        config.set_brain(info.name, chosen)
+        cloud.resume(info.name)
+        fast_cache.clear()
+        return f"{info.label} ({cloud.model(info.name)})"
+
+    def _handle_fallback_switch(self, message: Dict[str, Any]) -> None:
+        """Troca para o modelo clicado no card de fallback, interrompe o turno atual e reinicia a consulta."""
+        prov = str(message.get("provider") or "").strip().lower()
+        chosen = str(message.get("model") or "").strip()
+        if not prov:
+            return
+        retry = message.get("retry", True) is not False
+        target_label = self._apply_fallback_selection(prov, chosen)
+        self.send_state()
+        self._queries.put({"type": "details"})
+
+        retry_query = str(message.get("text") or self._last_user_query or "").strip()
+        page_ctx = message.get("page_context") if "page_context" in message else self._last_user_page_context
+        if not (retry and retry_query):
+            self.emit("notice", text=f"Modelo alterado para {target_label}.", style="ok")
+            return
+
+        # Barge-in na voz e interrupção limpa do processamento em andamento antes de reprocessar no novo modelo
+        self._skip.set()
+        interrupted = False
+        with self._interrupt_lock:
+            self._messages.put((retry_query, False, page_ctx, False))
+            if self._busy and self._can_interrupt and not self._interrupted_this_turn:
+                self._interrupted_this_turn = True
+                self._suppress_abort_notice = True
+                self._drop_aborted_history = True
+                interrupted = True
+        msg_txt = (
+            f"Trocado para {target_label}. Interrompendo processamento anterior e reiniciando…"
+            if interrupted
+            else f"Trocado para {target_label}. Reiniciando processamento…"
+        )
+        self.emit("notice", text=msg_txt, style="ok")
+        if interrupted:
             signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+
+    def _interrupt(self) -> None:
+        with self._interrupt_lock:
+            if not (self._busy and self._can_interrupt and not self._interrupted_this_turn):
+                # Fora de um turno ocupado, pode estar ouvindo o microfone em Interaction.read() -> listen()
+                if not self._busy:
+                    self._cancel_listen = True
+                    self._skip.set()
+                    self._messages.put(("", False, None, True))
+                    self.emit("status", activity="", label="", levels=[], speaking=False)
+                return
+            self._interrupted_this_turn = True
+        # Só um sinal na própria thread principal interrompe uma leitura de rede em andamento
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
 
     def _query_loop(self) -> None:
         """Consultas que podem demorar, como a lista de modelos, sem atrasar o botão de cancelar."""
@@ -483,8 +741,8 @@ class Bridge:
             self._send_details()
 
     def _send_preview(self, url: str) -> None:
-        """Preview de um link da conversa: só busca se o recurso estiver ligado; o fetch confere o destino."""
-        if not config.LINK_PREVIEW or not url:
+        """Preview de um link da conversa: busca quando ligado (ou no painel do Konstela); o fetch confere o destino."""
+        if (not config.LINK_PREVIEW and not self._konstela) or not url:
             return
         from skills.browser.preview import fetch_preview
 
@@ -503,14 +761,61 @@ class Bridge:
 
     # ---- no lugar da barra de digitação, pela thread principal
 
+    @staticmethod
+    def _apply_page_context(page_ctx: Any) -> None:
+        """Anexa (ou registra passivamente) o contexto da aba aberta do Konstela."""
+        if not isinstance(page_ctx, dict) or page_ctx.get("clear"):
+            active_context.attached = False
+            doc = active_context.get_active_document()
+            if doc and doc.get("type") in ("web", "text"):
+                active_context.clear()
+            return
+        url = str(page_ctx.get("url") or "").strip()
+        title = str(page_ctx.get("title") or "").strip()
+        selection = str(page_ctx.get("selection") or "").strip()
+        text = str(page_ctx.get("text") or "").strip()
+        if not text and not selection:
+            active_context.attached = False
+            return
+        body = (f"[Trecho selecionado]\n{selection}\n\n{text}" if selection else text)[:16_000]
+        label = title or url or "página aberta"
+        if url:
+            body = f"URL: {url}\nTítulo: {label}\n\n{body}"
+        if page_ctx.get("attach") is True:
+            active_context.attach(label, body)
+        else:
+            active_context.attached = False
+            active_context.set_active_document(label, url, "web", body)
+
+    def consume_suppress_user_echo(self) -> bool:
+        val, self._suppress_user_echo = self._suppress_user_echo, False
+        return val
+
+    def consume_suppress_abort_notice(self) -> bool:
+        val, self._suppress_abort_notice = self._suppress_abort_notice, False
+        return val
+
+    def consume_drop_aborted_history(self) -> bool:
+        val, self._drop_aborted_history = self._drop_aborted_history, False
+        return val
+
+    def consume_cancel_listen(self) -> bool:
+        val, self._cancel_listen = self._cancel_listen, False
+        return val
+
     def get(self, timeout: Optional[float]) -> Optional[str]:
         """Próxima mensagem (vazia se só pediram para concluir a fala), ou None se o prazo acabar."""
         if self._closed:
             return prompt.EXIT
         try:
-            text, self._quiet = self._messages.get(timeout=timeout) if timeout != 0 else self._messages.get_nowait()
+            text, self._quiet, page_ctx, echo_user = (
+                self._messages.get(timeout=timeout) if timeout != 0 else self._messages.get_nowait()
+            )
         except queue.Empty:
             return None
+        self._suppress_user_echo = not echo_user
+        if self._konstela and text not in (prompt.EXIT, ""):
+            self._apply_page_context(page_ctx)
         if text == prompt.LISTEN and config.LISTEN_ENABLED:
             # O microfone já está em uso: o botão equivale a Enter
             return ""
@@ -520,12 +825,25 @@ class Bridge:
     def working(self) -> Iterator[None]:
         """Marca o período em que o assistente está ocupado com um pedido."""
         self._skip.clear()
-        self._busy = True
+        self._cancel_listen = False
+        with self._interrupt_lock:
+            self._busy = True
+            self._can_interrupt = True
+            self._interrupted_this_turn = False
+            self._suppress_abort_notice = False
+            self._drop_aborted_history = False
         self.emit("busy", value=True)
         try:
             yield
         finally:
-            self._busy = False
+            if self._konstela and active_context.attached:
+                active_context.attached = False
+            with self._interrupt_lock:
+                self._can_interrupt = False
+                self._interrupted_this_turn = False
+                self._suppress_abort_notice = False
+                self._drop_aborted_history = False
+                self._busy = False
             self._keep_mode()
             self.emit("busy", value=False)
             self.send_state()
@@ -556,6 +874,65 @@ class Bridge:
         if forget:
             self.emit("forget")
 
+    def confirm_remote_pair(self, device_name: str, pin: str) -> bool:
+        """Pede confirmação no computador (estilo KDE Connect) para parear um aparelho Android."""
+        formatted = f"{pin[:3]}-{pin[3:]}" if len(pin) == 6 else pin
+        return self.confirm(
+            f"Parear celular '{device_name}'?",
+            f"PIN de verificação: {formatted}\nAutorize apenas se o mesmo código aparecer no celular.",
+        )
+
+    def notify_remote_paired(self, device_name: str, via: str = "QR Code") -> None:
+        """Avisa na janela que um aparelho Android foi pareado e atualiza detalhes."""
+        self.emit("notice", text=f"Celular '{device_name}' pareado via {via}.", style="ok")
+        self._send_details()
+
+    def send_remote_details(self) -> None:
+        """Envia modelos, cérebros e conversas para o app Android conectado."""
+        from core import cloud
+
+        self.emit(
+            "remote_details",
+            brain=cloud.active() or "local",
+            local_model=config.OLLAMA_MODEL,
+            local_models=list(config.get_model_sizes().keys()),
+            brains=[
+                {
+                    "name": info.name,
+                    "label": info.label,
+                    "company": info.company,
+                    "model": cloud.model(info.name),
+                    "models": cloud.models(info.name),
+                    "configured": bool(cloud.key(info.name)),
+                    "paused": cloud.paused(info.name),
+                }
+                for info in cloud.PROVIDERS.values()
+            ],
+            conversations=conversations.listing(limit=40),
+        )
+
+    def _remote_open_conversation(self, conv_id: str) -> None:
+        from memory.memory import HISTORY
+
+        try:
+            data = conversations.open_conversation(conv_id, HISTORY)
+        except (OSError, ValueError) as exc:
+            self.emit("notice", text=str(exc), style="error")
+            return
+        self.emit("clear")
+        for turn in data.get("turns", []):
+            role = turn.get("role")
+            content = str(turn.get("content") or "")
+            if not content:
+                continue
+            if role == "user":
+                self.emit("user", text=content)
+            elif role == "assistant":
+                self.emit("reply", note="")
+                self.emit("text", delta=content)
+        self.send_state()
+        self.send_remote_details()
+
     def confirm(self, label: str, detail: str) -> bool:
         """Pergunta na janela se uma ação está autorizada. Só vale a resposta a esta pergunta."""
         self._ask_id += 1
@@ -573,7 +950,7 @@ class Bridge:
         return allowed
 
 
-def start() -> Bridge:
+def start(*, konstela: bool = False) -> Bridge:
     """Reserva a entrada e a saída padrão para a conversa com a janela e começa a atendê-la."""
     source, target = os.dup(0), os.dup(1)
     # Bibliotecas e programas chamados daqui não podem ler as mensagens nem escrever no meio delas
@@ -581,7 +958,7 @@ def start() -> Bridge:
     os.dup2(null, 0)
     os.close(null)
     os.dup2(2, 1)
-    bridge = Bridge(source, target)
+    bridge = Bridge(source, target, konstela=konstela)
     bridge.start()
     prompt.use(bridge)
     return bridge

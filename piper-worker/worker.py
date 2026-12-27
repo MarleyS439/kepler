@@ -37,11 +37,14 @@ def load(path: str, threads: int) -> PiperVoice:
 def main() -> None:
     """Atende um pedido por linha."""
     voice = load(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 2)
-    style = SynthesisConfig(length_scale=0.95, noise_scale=0.667, noise_w_scale=0.8)
+    default_scale = 0.95
     print("pronto", flush=True)
     for line in sys.stdin:
         try:
             request = json.loads(line)
+            scale = float(request.get("length_scale") or default_scale)
+            scale = max(0.6, min(1.6, scale))
+            style = SynthesisConfig(length_scale=scale, noise_scale=0.667, noise_w_scale=0.8)
             with wave.open(request["path"], "wb") as wav:
                 voice.synthesize_wav(request["text"], wav, syn_config=style)
             print("ok", flush=True)

@@ -41,6 +41,8 @@ from skills.eyes.skill import EyesSkill
 from skills.song.skill import SongSkill
 from skills.image.skill import ImageSkill
 from skills.plot.skill import PlotSkill
+from skills.konstela.skill import KonstelaSkill
+from skills.android.skill import AndroidSkill
 
 
 # Partes das descrições de parâmetros que não ajudam o modelo a preencher o valor
@@ -112,6 +114,8 @@ class SkillRegistry:
             Any: Resultado da execução ou mensagem amigável de erro/bloqueio.
         """
         from config import config
+        if config.KONSTELA_MODE and skill_name not in config.KONSTELA_SKILLS:
+            return "No modo navegador do Konstela, apenas ações do navegador e pesquisa na web estão ativas."
         if config.OFFLINE_MODE and skill_name in config.ONLINE_SKILLS:
             return (
                 f"Aviso: A ferramenta '{skill_name}' está desativada no momento "
@@ -173,6 +177,8 @@ class SkillRegistry:
         from actions.intent_router import intent_router
 
         available_names = [name for name, skill in self._skills.items() if policy.own_level(name) != policy.OFF and skill.available()]
+        if config.KONSTELA_MODE:
+            available_names = [name for name in available_names if name in config.KONSTELA_SKILLS]
         if query:
             target_skills = intent_router.filter_skills(query, available_names, is_offline=config.OFFLINE_MODE)
         else:
@@ -202,7 +208,7 @@ class SkillRegistry:
         # Opcionais que quase nunca mudam: a skill usa o padrão, e o modelo lê menos a cada pedido
         required = set(parameters.get("required", []))
         for name in config.TOOL_HIDDEN_PARAMS.get(skill.name, ()):
-            if name not in required:
+            if name not in required and not (config.KONSTELA_MODE and skill.name == "browser" and name == "engine"):
                 properties.pop(name, None)
         for value in properties.values():
             if "description" in value:
@@ -251,6 +257,8 @@ class SkillRegistry:
         self.register(ImageSkill())
         self.register(PlotSkill())
         self.register(MapsSkill())
+        self.register(KonstelaSkill())
+        self.register(AndroidSkill())
 
 
 # Instância singleton global do registro de ferramentas

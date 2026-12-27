@@ -65,15 +65,22 @@ def render_call(name: str, args: Dict[str, Any]) -> str:
 _COMPACT_TOOL_CHARS = 380
 
 
-def to_model_messages(history: List[Dict[str, Any]], compact_old_tools: bool = True) -> List[Dict[str, str]]:
+def to_model_messages(
+    history: List[Dict[str, Any]],
+    compact_old_tools: bool = True,
+    compact_chars: int = _COMPACT_TOOL_CHARS,
+    current_turn_start: int = 0,
+) -> List[Dict[str, str]]:
     """Converte o histórico interno para mensagens de texto simples, aceitas por qualquer modelo."""
     last_tool_index = max((i for i, msg in enumerate(history) if msg.get("role") == "tool"), default=-1)
     messages = []
     for i, msg in enumerate(history):
         role, content = msg["role"], msg.get("content") or ""
         if role == "tool":
-            if compact_old_tools and i < last_tool_index and len(content) > _COMPACT_TOOL_CHARS + 120:
-                content = content[:_COMPACT_TOOL_CHARS] + "\n... [saída anterior resumida]"
+            # Turnos de pedidos anteriores são compactados com força para não desviar o foco de um pedido novo
+            limit = min(compact_chars, 200) if i < current_turn_start else compact_chars
+            if compact_old_tools and i < last_tool_index and len(content) > limit + 120:
+                content = content[:limit] + "\n... [saída anterior resumida]"
             role, content = "user", f"<tool_response>\n{content}\n</tool_response>"
         for name, args in msg.get("tool_calls", ()):
             content = f"{content}\n{render_call(name, args)}".strip()
@@ -125,10 +132,15 @@ def parse_arguments(raw: Any) -> Dict[str, Any]:
 def _as_tool_call(obj: Any) -> Optional[ToolCall]:
     if not isinstance(obj, dict):
         return None
-    name = obj.get("name") or obj.get("tool") or obj.get("action")
-    args = next((obj[k] for k in ("arguments", "params", "parameters") if k in obj), None)
-    if not isinstance(name, str) or (args is None and len(obj) > 3):
+    name_key = next((k for k in ("name", "tool", "action") if isinstance(obj.get(k), str)), None)
+    if not name_key:
         return None
+    name = obj[name_key]
+    args = next((obj[k] for k in ("arguments", "args", "input", "params", "parameters") if k in obj), None)
+    if args is None:
+        # Aceita argumentos planos escritos no mesmo nível do JSON (ex: {"name": "terminal", "command": "ls"})
+        extra = {k: v for k, v in obj.items() if k != name_key}
+        return name, extra
     return name, parse_arguments(args or {})
 
 
@@ -197,7 +209,9 @@ def strip_tool_calls(text: str) -> str:
         return ""
     text = re.sub(r"<(tool_call|think)>[\s\S]*?(?:</\1>|$)", "", text)
     text = re.sub(r"\s*<lembr\w{0,3}>[\s\S]*?(?:</lembr\w{0,3}>|$)", "", text, flags=re.I)
-    return _OPENER_RE.sub("", _scan(text)[1]).strip()
+    cleaned = _scan(text)[1]
+    cleaned = re.sub(r"```(?:json|tool_call)?\s*```", "", cleaned, flags=re.I)
+    return _OPENER_RE.sub("", cleaned).strip()
 
 
 class ToolTextFilter:

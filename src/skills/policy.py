@@ -71,6 +71,9 @@ CATALOG: Dict[str, Info] = {
         ("recognize", "Ouvir e dizer que música está tocando"),)),
     "clipboard": Info("Área de transferência", "edit-paste", "Dia a dia", "", (("read", "Ler o que está copiado"), ("write", "Copiar textos"))),
     "notify": Info("Notificações", "notifications", "Dia a dia", ""),
+    "android": Info("Android Remoto", "smartphone", "Dia a dia", "", (
+        ("open_url", "Abrir link no celular"), ("clipboard", "Copiar texto para o celular"),
+        ("notify", "Enviar notificação para o celular"), ("status", "Ver celulares conectados"))),
     "eyes": Info("Kepler Eyes", "camera-web", "Computador", "", (
         ("look", "Dizer o que a câmera está vendo"), ("identify", "Dizer o que você mostra ou segura"), ("describe", "Descrever a cena com o modelo visual"),
         ("activity", "Dizer o que a pessoa está fazendo"), ("ask", "Responder perguntas sobre a imagem (cabelo, roupa, gesto)"),
@@ -92,6 +95,15 @@ CATALOG: Dict[str, Info] = {
         ("list", "Listar as abertas"), ("check", "Ver quem usa uma porta"), ("connections", "Ver conexões"))),
     "docker": Info("Docker", "utilities-system-monitor", "Computador", "Parar e reiniciar containers", (
         ("ps list", "Listar containers"), ("stats", "Ver o consumo"), ("start", "Iniciar"), ("stop", "Parar"), ("restart", "Reiniciar"))),
+    "konstela": Info("Konstela", "internet-web-browser", "Navegador", "", (
+        ("navigate", "Abrir sites HTTPS seguros no Konstela"), ("search", "Pesquisar nos buscadores do Konstela"),
+        ("play", "Tocar música ou vídeo no YouTube pelo Konstela"),
+        ("inspect", "Inspecionar elementos interativos da página"), ("type", "Preencher buscas e filtros não-sensíveis"),
+        ("select", "Selecionar opções de filtros ou ordenação"), ("click", "Clicar em links ou botões da página"),
+        ("links", "Listar links da aba"), ("copy_link", "Copiar URL da página ou de um link"),
+        ("tab", "Gerenciar abas, zoom e favoritos"), ("scroll", "Rolar a página"),
+        ("read_page", "Ler o texto da aba atual"), ("read_screen", "Capturar e ler a janela aberta"),
+        ("engines", "Listar os buscadores configurados"))),
 }
 
 

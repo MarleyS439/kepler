@@ -37,24 +37,60 @@ _COMPOUND_RE = re.compile(
 )
 
 # Pedidos que já são, em si, uma pesquisa: dispensam perguntar ao modelo qual ferramenta usar
+_SEARCH_ENGINES_PAT = (
+    r"(?:"
+    r"(?:na|pela)\s+(?:internet|web)|online|"
+    r"(?:no|pelo|via|usando(?:\s+o)?)\s+(?P<eng>google|duckduckgo|duck\s+duck\s+go|ddg|bing|brave|yahoo|youtube|github|archwiki|aur|principais\s+buscadores|todos\s+os\s+buscadores|varios\s+buscadores)|"
+    r"(?:na|pela|usando(?:\s+a)?)\s+(?P<eng2>wikipedia|wikip[eé]dia)"
+    r")"
+)
 _SEARCH_RES = (
     re.compile(
-        r"(?:pesquis\w+|busqu\w+|busca(?:r)?|procur\w+)\s+(?:(?:na|pela) (?:internet|web)|no google|online)?\s*"
+        rf"(?:pesquis\w+|busqu\w+|busca(?:r)?|procur\w+)\s+(?:{_SEARCH_ENGINES_PAT}\s*)?"
         r"(?:sobre|por|a respeito de)?\s*(?P<query>.{3,150})", re.IGNORECASE
     ),
     re.compile(r"(?P<query>quem (?:foi|é|e|era|ganhou|venceu) (?!voc).{3,100})", re.IGNORECASE),
     re.compile(r"(?:qual (?:é |e )?(?:a |o )?)?(?P<query>(?:cotação|cotacao|preço|preco) d[aeo] .{2,80})", re.IGNORECASE),
 )
 _LOCAL_RE = re.compile(r"\b(?:arquivo|pasta|diret[oó]rio|documento|pdf|planilha|nota|e depois|e salv\w+|e cri\w+)\w*\b|[~*]|/\w", re.IGNORECASE)
+_ENGINE_MAP = {
+    "google": "google",
+    "duckduckgo": "duckduckgo",
+    "duck duck go": "duckduckgo",
+    "ddg": "duckduckgo",
+    "bing": "bing",
+    "brave": "brave",
+    "yahoo": "yahoo",
+    "youtube": "youtube",
+    "github": "github",
+    "archwiki": "archwiki",
+    "aur": "aur",
+    "wikipedia": "wikipedia",
+    "wikipédia": "wikipedia",
+    "principais buscadores": "mix",
+    "todos os buscadores": "mix",
+    "varios buscadores": "mix",
+}
 
 
-def planned_search(query: str, offered: Set[str]) -> Optional[str]:
-    """Extrai o termo de uma pesquisa explícita na internet, ou None se a intenção não for evidente."""
+def planned_search_spec(query: str, offered: Set[str]) -> Optional[tuple]:
+    """Extrai (termo, motor) de uma pesquisa explícita na internet, ou None."""
     if "browser" not in offered or _LOCAL_RE.search(query):
         return None
     text = query.strip().rstrip("?!. ")
     match = next((m for m in (pattern.fullmatch(text) for pattern in _SEARCH_RES) if m), None)
-    return match["query"].strip() if match else None
+    if not match:
+        return None
+    groups = match.groupdict()
+    raw_eng = (groups.get("eng") or groups.get("eng2") or "").strip().lower()
+    engine = _ENGINE_MAP.get(raw_eng, "auto")
+    return match["query"].strip(), engine
+
+
+def planned_search(query: str, offered: Set[str]) -> Optional[str]:
+    """Extrai o termo de uma pesquisa explícita na internet, ou None se a intenção não for evidente."""
+    spec = planned_search_spec(query, offered)
+    return spec[0] if spec else None
 
 # Depois de ler o documento, o pedido ainda inclui outra ação
 _THEN_ACT_RE = re.compile(r"\b(?:e|depois) (?:me |entao |ja )?(?:abr|cri|salv|grav|escrev|envi|mand|copi|anot|ger|edit|alter|adicion|avis|pesquis)\w*")
@@ -74,6 +110,52 @@ _UNSURE_RE = re.compile(
 def is_unsure(answer: str) -> bool:
     """Indica se a resposta é, na prática, um "não sei"."""
     return bool(_UNSURE_RE.search(normalize_input(answer[:250])))
+
+
+_SECURITY_BLOCK_RE = re.compile(
+    r"\b(?:bloquead[ao] por (?:seguranca|privacidade)|conclua essa etapa (?:manualmente|voce mesmo))\b"
+)
+_DEFLECT_RE = re.compile(
+    r"\b(?:voce|vc) (?:pode|precisa|deve|consegue) (?:tentar )?(?:pesquisar|buscar|procurar|acessar|entrar|abrir|clicar|verificar|conferir|consultar|olhar|navegar|visitar|digitar|selecionar|filtrar|ir|usar|fazer)\b"
+    r"|\b(?:tente|tenta|experimente|sugiro que|recomendo (?:que )?|basta|vale) (?:voce )?(?:tentar )?(?:pesquisar|buscar|procurar|acessar|entrar|abrir|clicar|verificar|conferir|consultar|olhar|navegar|visitar|digitar|selecionar|filtrar|fazer)\b"
+    r"|\b(?:para (?:isso|encontrar|ver|saber|obter|comprar|conferir)(?:\s+\w+){0,2}|se preferir|nesse caso)[,:]?\s*(?:voce pode\s+)?(?:acesse|acessar|visite|visitar|abra|abrir|entre n[ao]|va para|clique em|pesquise|pesquisar|busque|buscar|procure|procurar)\b"
+    r"|\bnao (?:consigo|posso|tenho acesso) (?:a )?(?:acessar|navegar|clicar|pesquisar|buscar|ver em tempo real|abrir)\b"
+)
+
+
+def is_deflecting_to_user(answer: str) -> bool:
+    """Indica se o modelo está empurrando a tarefa para o usuário em vez de executar com ferramentas."""
+    norm = normalize_input(answer or "")
+    if not norm or _SECURITY_BLOCK_RE.search(norm):
+        return False
+    return bool(_DEFLECT_RE.search(norm))
+
+
+KONSTELA_ACTION_RETRY = (
+    "PARE de mandar o usuário tentar, pesquisar, acessar, clicar ou verificar sozinho. "
+    "Quem executa a tarefa é VOCÊ agora usando as ferramentas `konstela` e `browser`. "
+    "Chame imediatamente a ferramenta necessária (`konstela` `navigate`/`search`/`inspect`/`type`/`select`/`click`/`play`/`read_page`/`read_screen`, "
+    "ou `browser` `search`/`visit`) e conclua o pedido."
+)
+
+_INTERACTIVE_GOAL_RE = re.compile(
+    r"\b(?:compr\w*|produt\w*|tv|televis\w*|notebook\w*|celular\w*|smartphone\w*|preco\w*|modelo\w*|"
+    r"melhor\w*|barat\w*|ofert\w*|loja\w*|site\w*|entr\w*|acess\w*|naveg\w*|interag\w*|"
+    r"cliqu\w*|escolh\w*|selecion\w*|filtr\w*|orden\w*|compar\w*|avancad\w*|busc\w*|pesquis\w*)\b"
+)
+
+
+def is_interactive_browser_goal(query: str) -> bool:
+    """Indica pedido que exige explorar/abrir sites reais em vez de responder só com snippets de busca."""
+    norm = normalize_input(query or "")
+    return bool(_INTERACTIVE_GOAL_RE.search(norm))
+
+
+KONSTELA_BROWSE_CONTINUE = (
+    "Você ainda só fez uma busca inicial e não abriu nem interagiu com nenhum site para cumprir o objetivo. "
+    "Escolha um link relevante dos resultados e chame `konstela(action='navigate', url=...)` agora mesmo para abrir o site na tela, "
+    "ou use `inspect`/`type`/`select`/`click` para avançar na busca e trazer opções/preços reais."
+)
 
 # "Executando 'identify'...", "Executado 'generate':", "Executando consulta ao status do computador..."
 _PRETEND_RE = re.compile(

@@ -71,9 +71,10 @@ class BrowserSkill(Skill):
             str: Resumo funcional para busca na web, leitura headless e abertura no navegador visual.
         """
         return (
-            "Pesquisa e navega na internet priorizando Google com fallback automático para DuckDuckGo, Bing e Yahoo. "
-            "Ações: 'search' para pesquisar e listar resultados, 'visit' para ler texto da página sem abrir janela, "
-            "ou 'open' para abrir o site ou link da última pesquisa diretamente no navegador gráfico padrão do usuário."
+            "Pesquisa e navega na internet usando múltiplos motores (Google, DuckDuckGo, Bing, Brave e Yahoo) "
+            "com fallback automático. Ações: 'search' pesquisa na web (use engine='mix' para combinar os principais, "
+            "ou 'google'/'duckduckgo'/'bing'/'brave'), 'visit' lê texto da página sem abrir janela, ou 'open' abre "
+            "o site no navegador."
         )
 
     @property
@@ -109,8 +110,8 @@ class BrowserSkill(Skill):
                 },
                 "engine": {
                     "type": "string",
-                    "enum": ["auto", "mix", "google", "duckduckgo", "bing", "yahoo"],
-                    "description": "Motor de busca: 'auto'/'mix' (combina Google + DuckDuckGo em paralelo com fallback Bing/Yahoo) ou motor específico.",
+                    "enum": ["auto", "mix", "all", "google", "duckduckgo", "bing", "brave", "yahoo"],
+                    "description": "Motor de busca: 'auto'/'mix'/'all' (combina Google + DuckDuckGo + Bing + Brave em paralelo) ou motor específico.",
                 },
                 "lang": {
                     "type": "string",
@@ -233,6 +234,13 @@ class BrowserSkill(Skill):
                 return f"🛡️ Bloqueio de Segurança: URL bloqueada ({validated})."
 
         try:
+            from skills.konstela.skill import current_host
+
+            host = current_host()
+            if host is not None:
+                host.send_action("navigate", url=target_url, newTab=True, private=False)
+                title_info = f"'{target_title}'" if target_title else target_url
+                return f"🌐 Aberto no Konstela: {title_info} ({target_url})"
             subprocess.Popen(
                 ["xdg-open", target_url],
                 stdout=subprocess.DEVNULL,
@@ -372,17 +380,23 @@ class BrowserSkill(Skill):
         if not query:
             return "Erro: Nenhum termo de busca fornecido."
 
+        engine_aliases = {
+            "ddg": "duckduckgo", "duck": "duckduckgo", "d": "duckduckgo",
+            "g": "google", "b": "bing", "br": "brave", "all": "mix",
+        }
+        engine = engine_aliases.get((engine or "auto").strip().lower(), (engine or "auto").strip().lower())
         engine_map = {
             "google": ("Google", self._search_google),
             "duckduckgo": ("DuckDuckGo", self._search_duckduckgo),
             "bing": ("Bing", self._search_bing),
+            "brave": ("Brave Search", self._search_brave),
             "yahoo": ("Yahoo", self._search_yahoo),
         }
 
         results: List[Dict[str, str]] = []
         engine_used = ""
 
-        if engine in ("auto", "mix"):
+        if engine == "auto":
             batches: List[tuple] = []
             names = ("Google", "DuckDuckGo")
             found = _run_parallel(
@@ -393,8 +407,31 @@ class BrowserSkill(Skill):
 
             # Poucos resultados: consulta os buscadores reserva ao mesmo tempo e usa os que responderem
             if sum(len(b[1]) for b in batches) < 2:
-                names = ("DDGS", "Bing", "Yahoo")
-                searches = (self._search_ddgs, self._search_bing, self._search_yahoo)
+                names = ("DDGS", "Bing", "Brave Search", "Yahoo")
+                searches = (self._search_ddgs, self._search_bing, self._search_brave, self._search_yahoo)
+                found = _run_parallel([lambda f=f: f(query, lang) for f in searches], deadline=5.0, grace=0.7)
+                batches.extend([(eng_name, res) for eng_name, res in zip(names, found) if res][:2])
+
+            if batches:
+                results = self._merge_mix_results(batches)
+                engine_used = " + ".join(b[0] for b in batches)
+        elif engine == "mix":
+            batches = []
+            names = ("Google", "DuckDuckGo", "Bing", "Brave Search")
+            found = _run_parallel(
+                [
+                    lambda: self._search_google(query, lang),
+                    lambda: self._search_duckduckgo(query, lang),
+                    lambda: self._search_bing(query, lang),
+                    lambda: self._search_brave(query, lang),
+                ],
+                deadline=3.5, grace=1.2,
+            )
+            batches.extend((eng_name, res) for eng_name, res in zip(names, found) if res)
+
+            if sum(len(b[1]) for b in batches) < 2:
+                names = ("DDGS", "Yahoo")
+                searches = (self._search_ddgs, self._search_yahoo)
                 found = _run_parallel([lambda f=f: f(query, lang) for f in searches], deadline=5.0, grace=0.7)
                 batches.extend([(eng_name, res) for eng_name, res in zip(names, found) if res][:2])
 
@@ -402,7 +439,9 @@ class BrowserSkill(Skill):
                 results = self._merge_mix_results(batches)
                 engine_used = " + ".join(b[0] for b in batches)
         else:
-            priority_order = ["google", "duckduckgo", "bing", "yahoo"]
+            priority_order = ["google", "duckduckgo", "bing", "brave", "yahoo"]
+            if engine not in engine_map:
+                engine = "google"
             order = [engine] + [e for e in priority_order if e != engine]
             for key in order:
                 eng_name, eng_func = engine_map[key]
@@ -420,6 +459,19 @@ class BrowserSkill(Skill):
 
         self._last_search_results = results
         note_found_urls(item.get("url", "") for item in results)
+        try:
+            from skills.konstela.skill import current_host
+            from ui import events
+
+            if current_host() is not None:
+                events.emit(
+                    "search_results",
+                    query=query,
+                    engine=engine_used,
+                    results=[{"title": r["title"], "snippet": r.get("snippet", ""), "url": r.get("url", "")} for r in results[:4]],
+                )
+        except Exception:
+            pass
 
         formatted = [f"Busca '{query}' ({engine_used}):"]
         for idx, r in enumerate(results[:4], 1):
@@ -575,6 +627,37 @@ class BrowserSkill(Skill):
                 link = a.get("href") if a else ""
                 items.append({"title": title, "snippet": snippet, "url": link})
         return items
+
+    def _search_brave(self, query: str, lang: str = "pt") -> List[Dict[str, str]]:
+        """Busca resultados via Brave Search."""
+        url = f"https://search.brave.com/search?q={urllib.parse.quote_plus(query)}"
+        headers = {
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0",
+            "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7" if lang == "pt" else "en-US,en;q=0.9",
+        }
+        try:
+            r = requests.get(url, headers=headers, timeout=7)
+            if r.status_code != 200:
+                return []
+            soup = BeautifulSoup(r.text, "html.parser")
+            items = []
+            for card in soup.select("#results .snippet, div[data-type='web']")[:8]:
+                a = card.select_one("a[href^='http']")
+                title_el = card.select_one(".title, .snippet-title") or a
+                desc_el = card.select_one(".snippet-description, .snippet-content, p")
+                if not a or not title_el:
+                    continue
+                href = (a.get("href") or "").strip()
+                if not href.startswith("http"):
+                    continue
+                items.append({
+                    "title": title_el.get_text(" ", strip=True),
+                    "snippet": desc_el.get_text(" ", strip=True) if desc_el else "",
+                    "url": href,
+                })
+            return items
+        except Exception:
+            return []
 
     def _search_google(self, query: str, lang: str = "pt") -> List[Dict[str, str]]:
         """Busca básica de fallback via Google Search."""

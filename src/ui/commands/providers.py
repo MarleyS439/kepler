@@ -294,3 +294,70 @@ def _connect_nextcloud(address: str) -> "nextcloud.Account":
         activity.stop()
     nextcloud.save_account(account)
     return account
+
+
+def _remote(arg: str) -> None:
+    """Liga, desliga, lista dispositivos ou exibe PIN e QR Code único de pareamento para o app Android."""
+    from ui import events
+    from ui.remote import local_ips, pairing_uri, remote_gateway, render_qr_ascii, render_qr_png
+
+    parts = arg.strip().split(maxsplit=1)
+    word = normalize_input(parts[0]) if parts else ""
+    rest = parts[1].strip() if len(parts) > 1 else ""
+    if word in ("off", "desligar", "parar", "stop", "0", "nao"):
+        rt.config.set_remote(False)
+        remote_gateway.stop()
+        rt.notice("Acesso remoto Android desligado.")
+        return
+    if word in ("devices", "dispositivos", "lista"):
+        devs = remote_gateway.list_devices()
+        if not devs:
+            rt.notice("Nenhum aparelho Android pareado ainda.", "dim2", "·")
+            return
+        for d in devs:
+            rt.console.print(Text(f"  • {d['name']} ({d['id']}) · pareado em {d['paired_at'][:16].replace('T', ' ')}", "dim2"))
+        return
+    if word in ("unpair", "desparear", "remover") and rest:
+        if remote_gateway.unpair_device(rest):
+            rt.notice(f"Dispositivo '{rest}' removido.")
+        else:
+            rt.notice(f"Não encontrei dispositivo '{rest}'.", "warn", "·")
+        return
+    if word in ("rotate", "novo", "trocar", "renovar", "token"):
+        remote_gateway.rotate_token()
+        rt.config.set_remote(True)
+        port = remote_gateway.start()
+        rt.notice(f"Novo token e sessão de pareamento gerados. Gateway ativo na porta {port}:")
+    elif word in ("on", "ligar", "iniciar", "start", "pair", "parear", "1", "sim") or not word:
+        if word or not rt.config.REMOTE_ENABLED:
+            rt.config.set_remote(True)
+        port = remote_gateway.start()
+        rt.notice(f"Gateway Android ativo (conectados: {remote_gateway.connected_count()}).")
+    else:
+        rt.notice("Use /remote [on|off|pair|rotate|devices|unpair <nome>].", "warn", "·")
+        return
+    # Gera sessão e QR Code únicos a cada pareamento (estilo KDE Connect)
+    session = remote_gateway.new_pairing_session()
+    ips = local_ips()
+    for ip in ips:
+        rt.console.print(Text(f"  ws://{ip}:{port}/ws", "accent"))
+    rt.console.print(Text(f"  PIN de pareamento (3 min): {session.pin_formatted}", "accent"))
+    uri = pairing_uri(ips[0], port, session)
+    if events.active():
+        qr_png = render_qr_png(uri)
+        if qr_png:
+            events.emit(
+                "tool",
+                name="android",
+                title=f"QR Code de pareamento Android · PIN {session.pin_formatted}",
+                detail=f"ws://{ips[0]}:{port}/ws · PIN {session.pin_formatted}",
+                ok=True,
+                seconds=0.0,
+                image=qr_png,
+            )
+            return
+    qr = render_qr_ascii(uri)
+    if qr:
+        rt.console.print(Text("\n  Escaneie no app Android (aba Parear → Ler QR Code):", "dim2"))
+        for line in qr.splitlines():
+            rt.console.print(Text(f"  {line}"), no_wrap=True, overflow="ignore")

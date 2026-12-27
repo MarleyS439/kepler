@@ -24,7 +24,7 @@ from .conversation import (
 from .modes import (
     _code, _model, _model_names, _offline, _performance, _place, _preview, _set_mode, _thinking, _transcription, _wake,
 )
-from .providers import _brain, _eyes, _images, _key, _ktasks, _mcp, _nextcloud
+from .providers import _brain, _eyes, _images, _key, _ktasks, _mcp, _nextcloud, _remote
 from .rated import _rate, _ratings
 from .skills import _skill_arguments, _skills
 from .system import _about, _help, _name, _status, _theme

@@ -175,6 +175,19 @@ class RobustIntentRouter:
         elif camera and not screen and "desktop" in scores:
             scores["desktop"] = 0
 
+        # No Konstela, captura/leitura de tela usa a janela aberta (não Spectacle), e navegação na web combina 'konstela' e 'browser'
+        if "konstela" in scores:
+            explicit_desktop = bool(re.search(r"\b(?:monitor|monitores|desktop|area de trabalho|spectacle|externo)\b", norm_q))
+            if screen and not camera and not explicit_desktop:
+                scores["desktop"] = 0
+                if not re.search(r"(\~|\/|\.(?:png|jpg|jpeg|webp|bmp)\b)", norm_q):
+                    scores["vision"] = 0
+                scores["konstela"] = max(scores["konstela"], 6)
+            if not is_offline and re.search(r"\b(?:pesquis\w*|busc\w*|procur\w*|naveg\w*|abr[aeir]+|entr[aeir]+|acess\w*|site|link|cliqu\w*)\b", norm_q):
+                scores["konstela"] = max(scores["konstela"], 4)
+                if "browser" in scores:
+                    scores["browser"] = max(scores["browser"], 3)
+
         positive_skills = [(s, score) for s, score in scores.items() if score > 0]
 
         # 1. Padrões Conversacionais Puros (economiza tokens e evita tool-calling desnecessário)
@@ -207,7 +220,9 @@ class RobustIntentRouter:
         max_score = positive_skills[0][1]
 
         selected = [s for s, score in positive_skills if score >= max(2, int(max_score * 0.5))]
-        is_compound = bool(re.search(r"\b(e\s+depois|depois|tambem|alem\s+disso|entao)\b|,", norm_q))
+        is_compound = bool(re.search(r"\b(e\s+depois|depois|tambem|alem\s+disso|entao)\b|,", norm_q)) or (
+            " e " in norm_q and len(positive_skills) >= 2
+        )
         limit = 5 if is_compound else 3
         return selected[:limit]
 

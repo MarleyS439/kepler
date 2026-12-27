@@ -18,8 +18,9 @@ from config import config
 from core import llm
 from core.code_cache import code_cache, locate_code_hints
 from core.agent_rules import (
-    CHART_HINT, CHART_RETRY, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
-    chart_request, has_plot_code, is_unsure as is_unsure, planned_search, pretends_tool_use, wants_detail,
+    CHART_HINT, CHART_RETRY, KONSTELA_ACTION_RETRY, KONSTELA_BROWSE_CONTINUE, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
+    chart_request, has_plot_code, is_deflecting_to_user, is_interactive_browser_goal, is_unsure as is_unsure,
+    planned_search as planned_search, planned_search_spec, pretends_tool_use, wants_detail,
 )
 from core.agent_types import AgentOutput, Reply
 from core.tool_calls import (
@@ -107,17 +108,17 @@ class Agent:
         HISTORY.append({"role": "user", "content": query})
         try:
             choices, self._choices = self._choices, []
-            document = finder.pick(query, choices)
+            document = None if config.KONSTELA_MODE else finder.pick(query, choices)
             attached = active_context.attached
             if document or attached or not self._answer_instantly(query, out, reply):
-                request = None if document or attached else finder.parse_request(query)
+                request = None if (config.KONSTELA_MODE or document or attached) else finder.parse_request(query)
                 if request and (request.only_find or len(request.files) != 1):
                     self._answer_files(request, out, reply)
                     reply.seconds = time.monotonic() - started
                     return reply
                 fit_history()
                 self._converse(query, out, reply, started, document or (request.files[0] if request else None))
-                if not _is_fresh_code(query):
+                if not config.KONSTELA_MODE and not _is_fresh_code(query):
                     fast_cache.store_if_safe(query, reply.text, reply.tools)
         except llm.LLMError as exc:
             reply.error = True
@@ -126,7 +127,12 @@ class Agent:
             self._drop_current_turn()
             out.text(reply.text)
         except KeyboardInterrupt:
-            HISTORY.append({"role": "assistant", "content": (reply.text + " [interrompido pelo usuário]").strip()})
+            from ui import prompt
+
+            if prompt.consume_drop_aborted_history():
+                self._drop_current_turn()
+            else:
+                HISTORY.append({"role": "assistant", "content": (reply.text + " [interrompido pelo usuário]").strip()})
             raise
         reply.seconds = time.monotonic() - started
         return reply
@@ -165,7 +171,7 @@ class Agent:
         # Alguns comandos diretos consultam a internet e levam alguns segundos
         out.thinking("Pensando")
         source, answer = "instantâneo", handle_deterministic_command(query)
-        if not answer and not _is_fresh_code(query):
+        if not answer and not config.KONSTELA_MODE and not _is_fresh_code(query):
             source, answer = "cache", fast_cache.get(query)
         if not answer:
             return False
@@ -208,15 +214,22 @@ class Agent:
                 "(Responda com base no documento acima. Se a resposta não estiver nele, diga isso.)"
             )
             reply.outside = True
-            if active_context.has_action_intent(query):
+            # Em Resumir / Ler tela (attached=True) sem intenção de ação externa, responde em streaming direto sem carregar schemas de ferramentas
+            if active_context.has_action_intent(query) or (config.KONSTELA_MODE and not active_context.attached):
                 tools = registry.to_ollama_tools(query=query)
         else:
-            # Etapa visível: a memória é consultada antes de o modelo ser chamado
-            out.thinking("Consultando a memória")
-            tools = registry.to_ollama_tools(query=query)
+            if config.KONSTELA_MODE:
+                # Novo assunto independente: limpa contexto passivo de página anterior para não misturar objetivos
+                if active_context.get_active_document() and not active_context.attached:
+                    active_context.clear()
+                tools = registry.to_ollama_tools()
+            else:
+                # Etapa visível: a memória é consultada antes de o modelo ser chamado
+                out.thinking("Consultando a memória")
+                tools = registry.to_ollama_tools(query=query)
         if document:
             reply.outside = True
-        elif not _is_fresh_code(query):
+        elif not config.KONSTELA_MODE and not _is_fresh_code(query):
             question = self._recall(query, question, reply, out)
             if reply.from_memory and not active_context.has_action_intent(query):
                 # "qual o IP do meu servidor?" com o IP anotado: oferecer a ferramenta de rede só faria o modelo
@@ -263,7 +276,7 @@ class Agent:
         chart = chart and any(t["function"]["name"] == "plot" for t in tools)
         offered = {t["function"]["name"] for t in tools}
         writes = bool(offered & {"filesystem", "clipboard", "document"})
-        brief = None if config.CODE_MODE or document or writes or active_context.is_query_related(query) or wants_detail(query) else SHORT_ANSWER_CHARS
+        brief = None if config.CODE_MODE or config.KONSTELA_MODE or document or writes or active_context.is_query_related(query) or wants_detail(query) else SHORT_ANSWER_CHARS
         executed: Set[Tuple[str, str]] = set()
 
         if document:
@@ -284,33 +297,82 @@ class Agent:
                 HISTORY.append({"role": "assistant", "content": reply.text})
                 return
 
-        search = None if (document or native_search) else planned_search(query, offered)
-        if search:
-            args = {"action": "search", "query": search}
-            executed.add(("browser", json.dumps(args, sort_keys=True, ensure_ascii=False)))
-            HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("browser", args)]})
-            self._execute("browser", args, out, reply)
-            # Com o resultado em mãos, basta responder: sem schemas, o modelo lê menos texto
-            tools = []
+        search_spec = None if (document or native_search) else planned_search_spec(query, offered)
+        if search_spec:
+            search_q, search_eng = search_spec
+            if search_eng in ("youtube", "wikipedia", "github", "archwiki", "aur") and "konstela" in offered:
+                args = {"action": "search", "query": search_q, "engine": search_eng}
+                executed.add(("konstela", json.dumps(args, sort_keys=True, ensure_ascii=False)))
+                HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("konstela", args)]})
+                search_result = self._execute("konstela", args, out, reply)
+            else:
+                args = {"action": "search", "query": search_q}
+                if search_eng != "auto":
+                    args["engine"] = search_eng
+                executed.add(("browser", json.dumps(args, sort_keys=True, ensure_ascii=False)))
+                HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("browser", args)]})
+                search_result = self._execute("browser", args, out, reply)
+            # No modo Konstela, mantém browser/konstela para entrar nos sites e interagir na tela
+            wants_browse = "konstela" in offered or "[TRECHO DE " not in search_result
+            if wants_browse:
+                tools = [t for t in tools if t["function"]["name"] in ("konstela", "browser")]
+            else:
+                # Com o resultado em mãos, basta responder: sem schemas, o modelo lê menos texto
+                tools = []
 
-        max_turns = CODE_MAX_TURNS if config.CODE_MODE else MAX_TURNS
+        max_turns = CODE_MAX_TURNS if config.CODE_MODE else (10 if config.KONSTELA_MODE else MAX_TURNS)
+        compact_limit = 1400 if config.KONSTELA_MODE else 380
         for turn in range(max_turns):
             last_turn = turn == max_turns - 1
+            if native_search and not cloud.answering():
+                # O serviço na nuvem pausou (ex.: 429) e o local assumiu: devolve 'browser' para busca local
+                native_search = False
+                cloud_active = False
+                if "browser" not in offered:
+                    browser_tools = [t for t in registry.to_ollama_tools() if t["function"]["name"] == "browser"]
+                    if browser_tools:
+                        tools = list(tools) + browser_tools
+                        offered = {t["function"]["name"] for t in tools}
+                        extra_tool_names = [n for n in extra_tool_names if n != "browser"]
             # As ferramentas entram logo antes da pergunta, e não no início: assim toda a conversa
             # anterior continua aproveitada do cache do modelo.
             turn_tools = [] if last_turn else tools
-            messages = to_model_messages(HISTORY)
+            messages = to_model_messages(HISTORY, compact_chars=compact_limit, current_turn_start=turn_start)
             messages[turn_start]["content"] = question
+            if config.KONSTELA_MODE and turn == 0 and not active_context.attached:
+                messages.insert(
+                    turn_start,
+                    {
+                        "role": "system",
+                        "content": (
+                            f"[OBJETIVO ATUAL: {query}]\n"
+                            "Execute exclusivamente este pedido atual. Ignore produtos, lojas ou pesquisas de pedidos anteriores."
+                        ),
+                    },
+                )
             if turn_tools:
                 messages.insert(turn_start, {"role": "system", "content": render_tools(turn_tools, extra_tool_names)})
             hinted = chart and turn == 0 and bool(turn_tools)
             if hinted:
                 messages.insert(len(messages) - 1, {"role": "system", "content": CHART_HINT})
+            elif config.KONSTELA_MODE and turn == 0 and search_spec and turn_tools and is_interactive_browser_goal(query):
+                messages.insert(len(messages) - 1, {"role": "system", "content": KONSTELA_BROWSE_CONTINUE})
             _add_senses(messages, turn_start)
             step = ("Lendo o documento" if document else "Escolhendo o caminho" if turn_tools else "Pensando na resposta") if turn == 0 else "Analisando o resultado"
             out.thinking(step)
             if hinted:
                 content, calls = self._generate_chart(messages, turn_tools, out, reply, started, brief)
+            elif config.KONSTELA_MODE and turn_tools and not last_turn:
+                content, calls = self._generate_konstela(
+                    messages, turn_tools, out, reply, started, brief,
+                    need_site=is_interactive_browser_goal(query) and not any(
+                        m.get("role") == "assistant" and any(
+                            tc[0] == "konstela" and tc[1].get("action") in ("navigate", "click", "inspect", "type", "select")
+                            for tc in (m.get("tool_calls") or ())
+                        )
+                        for m in HISTORY[turn_start:]
+                    ),
+                )
             else:
                 tokens_limit = WRITING_TOKENS if (writes or config.CODE_MODE) else 700
                 content, calls = self._generate(messages, turn_tools, out, reply, started, tokens_limit, brief)
@@ -345,8 +407,10 @@ class Agent:
                 out.text(separator + answer)
                 break
 
-        if not reply.tools and reply.text and is_unsure(reply.text) and not native_search and self._can_search():
-            # O modelo admitiu que não sabe: a resposta vem de uma pesquisa, na sequência do que ele disse
+        if not reply.tools and reply.text and (is_unsure(reply.text) or (config.KONSTELA_MODE and is_deflecting_to_user(reply.text))) and not native_search and self._can_search():
+            # O modelo admitiu que não sabe ou tentou empurrar a pesquisa ao usuário: pesquisa e responde com os dados
+            if config.KONSTELA_MODE and is_deflecting_to_user(reply.text):
+                reply.text = ""
             self._search_fallback(query, question, out, reply, started, brief)
 
         if not reply.tools and pretends_tool_use(reply.text):
@@ -527,6 +591,50 @@ class Agent:
         ]
         out.thinking("Desenhando o gráfico")
         return self._generate(retry, tools, out, reply, started, 700, brief)
+
+    def _generate_konstela(
+        self,
+        messages: List[Dict[str, Any]],
+        tools: List[Dict[str, Any]],
+        out: AgentOutput,
+        reply: Reply,
+        started: float,
+        brief: Optional[int],
+        need_site: bool = False,
+    ) -> Tuple[str, List[ToolCall]]:
+        """
+        No Konstela, impede respostas passivas ("você pode tentar / pesquisar / acessar") e evita parar só em
+        snippets genéricos de buscador quando o objetivo pede entrar em um site e escolher na tela.
+        """
+        held = _HeldOutput(out)
+        before = len(reply.text)
+        content, calls = self._generate(messages, tools, held, reply, started, 700, brief)  # type: ignore[arg-type]
+        if calls:
+            held.release()
+            return content, calls
+        wrong = reply.text[before:] or content
+        only_searched = bool(need_site and reply.tools and all(t == "browser" for t in reply.tools))
+        deflected = is_deflecting_to_user(wrong) or is_unsure(wrong) or pretends_tool_use(wrong)
+        if not deflected and not only_searched:
+            held.release()
+            return content, calls
+        reply.text = reply.text[:before]
+        hint = KONSTELA_BROWSE_CONTINUE if (only_searched and not deflected) else KONSTELA_ACTION_RETRY
+        retry = messages + [
+            {"role": "assistant", "content": content or wrong},
+            {"role": "user", "content": hint},
+        ]
+        out.thinking("Navegando no site" if only_searched else "Executando no navegador")
+        retry_held = _HeldOutput(out)
+        retry_before = len(reply.text)
+        retry_content, retry_calls = self._generate(retry, tools, retry_held, reply, started, 700, brief)  # type: ignore[arg-type]
+        retry_wrong = reply.text[retry_before:] or retry_content
+        if retry_calls or not (is_deflecting_to_user(retry_wrong) and not reply.tools and self._can_search()):
+            retry_held.release()
+            return retry_content, retry_calls
+        # Ainda tentou empurrar sem chamar ferramenta: limpa o rascunho para o fallback executar a busca real
+        reply.text = reply.text[:retry_before]
+        return retry_wrong, []
 
     @classmethod
     def _execute_batch(cls, calls: List[ToolCall], out: AgentOutput, reply: Reply) -> List[str]:

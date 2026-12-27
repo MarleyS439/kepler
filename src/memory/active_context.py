@@ -149,9 +149,13 @@ class ActiveDocumentManager:
         acharem o trecho sem reabrir o arquivo. Texto de tela (OCR) fica de fora: pode ser de qualquer página.
         Desligar o "guardar conversas" desliga isso também.
         """
-        if not path or doc_type == "ocr" or not full_text.strip():
+        if not path or doc_type in ("ocr", "web") or not full_text.strip():
             return
         try:
+            from config import config
+
+            if config.KONSTELA_MODE:
+                return
             from memory import conversations
             from memory.recall import recall
 
