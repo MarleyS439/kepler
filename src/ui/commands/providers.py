@@ -294,3 +294,32 @@ def _connect_nextcloud(address: str) -> "nextcloud.Account":
         activity.stop()
     nextcloud.save_account(account)
     return account
+
+
+def _remote(arg: str) -> None:
+    """Liga, desliga ou exibe os dados de pareamento do gateway WebSocket para o app Android."""
+    from ui.remote import local_ips, remote_gateway
+
+    word = normalize_input(arg)
+    if word in ("off", "desligar", "parar", "stop", "0", "nao"):
+        rt.config.set_remote(False)
+        remote_gateway.stop()
+        rt.notice("Acesso remoto Android desligado.")
+        return
+    if word in ("rotate", "novo", "trocar", "renovar", "token"):
+        token = remote_gateway.rotate_token()
+        rt.config.set_remote(True)
+        port = remote_gateway.start()
+        rt.notice(f"Novo token gerado. Gateway ativo na porta {port}:")
+    elif word in ("on", "ligar", "iniciar", "start", "1", "sim") or not word:
+        if word or not rt.config.REMOTE_ENABLED:
+            rt.config.set_remote(True)
+        port = remote_gateway.start()
+        token = remote_gateway.token
+        rt.notice(f"Gateway Android ativo (conectados: {remote_gateway.connected_count()}).")
+    else:
+        rt.notice("Use /remote [on|off|rotate].", "warn", "·")
+        return
+    for ip in local_ips():
+        rt.console.print(Text(f"  ws://{ip}:{port}/ws", "accent"))
+    rt.console.print(Text(f"  Token: {token}", "dim2"))

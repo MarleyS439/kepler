@@ -364,6 +364,16 @@ def set_ktasks(enabled: bool) -> None:
     settings.save(ktasks=enabled)
 
 
+REMOTE_ENABLED: bool = bool(settings.load().get("remote_enabled", False))
+
+
+def set_remote(enabled: bool) -> None:
+    """Liga ou desliga o gateway WebSocket remoto para o aplicativo Android."""
+    global REMOTE_ENABLED
+    REMOTE_ENABLED = bool(enabled)
+    settings.save(remote_enabled=REMOTE_ENABLED)
+
+
 def set_web_fallback(enabled: bool) -> None:
     """Liga ou desliga a busca de socorro quando o modelo não sabe, e guarda a escolha."""
     global WEB_FALLBACK
@@ -514,6 +524,7 @@ TOOL_BRIEFS: Dict[str, str] = {
     "song": "Reconhece a música que está tocando (no computador ou no ambiente) ouvindo uns segundos: use para 'que música é essa?', 'quem canta essa?'.",
     "plot": "Gráfico interativo na conversa: 'function' desenha funções de x (expression, x_min, x_max; derivative e integral mostram a derivada e a área), 'data' faz barras com values e labels, 'scene' desenha em 3D (scene, uma linha por item: 'sphere: r=2', 'cube: size=2', 'cone: r=1, h=2', 'pyramid: h=2', 'icosahedron', 'z = x^2 - y^2'), 'calculate' faz contas (expression com as variáveis antes: 'a=3; b=10; (a+b)/sqrt(a)'). Use para plotar, para mostrar exemplos de cálculo e para toda conta: nunca faça a conta de cabeça nem escreva código.",
     "media": "Música e vídeo em reprodução: 'play', 'pause', 'next', 'previous', 'stop' e 'status' (o que está tocando).",
+    "android": "Celular Android conectado: 'open_url' abre link no celular, 'clipboard' copia 'value' para o celular, 'notify' envia notificação e 'status' checa conexão.",
     "konstela": (
         "Opera o Konstela: 'navigate' abre URL HTTPS e lê página/elementos, 'search' pesquisa nos buscadores do "
         "Konstela (engine: mix/ddg/google/bing/brave/yt/w/gh/aw/aur), 'play' busca e inicia música/vídeo no YouTube, "

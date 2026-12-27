@@ -71,6 +71,9 @@ CATALOG: Dict[str, Info] = {
         ("recognize", "Ouvir e dizer que música está tocando"),)),
     "clipboard": Info("Área de transferência", "edit-paste", "Dia a dia", "", (("read", "Ler o que está copiado"), ("write", "Copiar textos"))),
     "notify": Info("Notificações", "notifications", "Dia a dia", ""),
+    "android": Info("Android Remoto", "smartphone", "Dia a dia", "", (
+        ("open_url", "Abrir link no celular"), ("clipboard", "Copiar texto para o celular"),
+        ("notify", "Enviar notificação para o celular"), ("status", "Ver celulares conectados"))),
     "eyes": Info("Kepler Eyes", "camera-web", "Computador", "", (
         ("look", "Dizer o que a câmera está vendo"), ("identify", "Dizer o que você mostra ou segura"), ("describe", "Descrever a cena com o modelo visual"),
         ("activity", "Dizer o que a pessoa está fazendo"), ("ask", "Responder perguntas sobre a imagem (cabelo, roupa, gesto)"),

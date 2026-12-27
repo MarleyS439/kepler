@@ -42,6 +42,7 @@ from skills.song.skill import SongSkill
 from skills.image.skill import ImageSkill
 from skills.plot.skill import PlotSkill
 from skills.konstela.skill import KonstelaSkill
+from skills.android.skill import AndroidSkill
 
 
 # Partes das descrições de parâmetros que não ajudam o modelo a preencher o valor
@@ -257,6 +258,7 @@ class SkillRegistry:
         self.register(PlotSkill())
         self.register(MapsSkill())
         self.register(KonstelaSkill())
+        self.register(AndroidSkill())
 
 
 # Instância singleton global do registro de ferramentas

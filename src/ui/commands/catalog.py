@@ -20,7 +20,7 @@ from .conversation import (
 from .modes import (
     _code, _model, _model_names, _offline, _performance, _place, _preview, _set_mode, _thinking, _transcription, _wake,
 )
-from .providers import _brain, _eyes, _images, _key, _ktasks, _mcp, _nextcloud
+from .providers import _brain, _eyes, _images, _key, _ktasks, _mcp, _nextcloud, _remote
 from .rated import _rate, _ratings
 from .skills import _skill_arguments, _skills
 from .system import _about, _help, _name, _status, _theme
@@ -132,6 +132,11 @@ COMMANDS: Tuple[Command, ...] = (
             lambda: (_choice("on", "on", "ligar os olhos", "turn eyes on"),
                      _choice("off", "off", "desligar os olhos", "turn eyes off")),
             pattern=r"((?:lig|abr|ativ|deslig|fech|desativ)\w*) (?:os (?:seus |teus )?olhos|o kepler eyes|kepler eyes)"),
+    Command(("/remote",), _t("pareamento WebSocket com o aplicativo Android do Kepler",
+                             "WebSocket pairing with the Kepler Android app"), _remote, _GROUP_MODE, "[on|off|rotate]",
+            lambda: (_choice("on", "on", "ligar e mostrar URL/token", "turn on and show URL/token"),
+                     _choice("off", "off", "desligar o gateway remoto", "turn remote gateway off"),
+                     _choice("rotate", "rotate", "gerar novo token de pareamento", "generate a new pairing token"))),
     Command(("/ktasks",), _t("integração com o KTasks: tarefas, rotina e agenda do dia",
                              "KTasks integration: tasks, routine and today's schedule"), _ktasks, _GROUP_MODE, "[on|off]",
             lambda: (_choice("on", "on", "ligar a integração", "enable the integration"),
