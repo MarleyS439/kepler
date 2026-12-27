@@ -93,11 +93,13 @@ CATALOG: Dict[str, Info] = {
     "docker": Info("Docker", "utilities-system-monitor", "Computador", "Parar e reiniciar containers", (
         ("ps list", "Listar containers"), ("stats", "Ver o consumo"), ("start", "Iniciar"), ("stop", "Parar"), ("restart", "Reiniciar"))),
     "konstela": Info("Konstela", "internet-web-browser", "Navegador", "", (
-        ("navigate", "Abrir sites no Konstela"), ("search", "Pesquisar no navegador"),
-        ("click", "Clicar em links ou botões da página"), ("links", "Listar links da aba"),
-        ("copy_link", "Copiar URL da página ou de um link"),
+        ("navigate", "Abrir sites HTTPS seguros no Konstela"), ("search", "Pesquisar nos buscadores do Konstela"),
+        ("inspect", "Inspecionar elementos interativos da página"), ("type", "Preencher buscas e filtros não-sensíveis"),
+        ("select", "Selecionar opções de filtros ou ordenação"), ("click", "Clicar em links ou botões da página"),
+        ("links", "Listar links da aba"), ("copy_link", "Copiar URL da página ou de um link"),
         ("tab", "Gerenciar abas, zoom e favoritos"), ("scroll", "Rolar a página"),
-        ("read_page", "Ler o texto da aba atual"), ("read_screen", "Capturar e ler a janela aberta"))),
+        ("read_page", "Ler o texto da aba atual"), ("read_screen", "Capturar e ler a janela aberta"),
+        ("engines", "Listar os buscadores configurados"))),
 }
 
 

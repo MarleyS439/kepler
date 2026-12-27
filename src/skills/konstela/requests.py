@@ -39,6 +39,8 @@ _SCROLL_ACTIONS: Tuple[Tuple[re.Pattern, str], ...] = (
 _SWITCH_TAB_RE = re.compile(r"^(?:ir|trocar|mudar|vai|muda|abre?)\s+(?:para\s+)?(?:a\s+)?aba\s+(?P<target>.+)$")
 _FIND_IN_PAGE_RE = re.compile(r"^(?:procur(?:a|e|ar)|ach(?:a|e|ar)|busc(?:a|ue|ar))\s+na\s+pagina\s+(?:por\s+)?(?P<q>.+)$")
 _LIST_LINKS_RE = re.compile(r"^(?:list(?:a|e|ar)|quais(?:\s+sao)?|mostr(?:a|e|ar))\s+(?:os\s+)?links(?:\s+(?:da|na)\s+pagina)?$")
+_INSPECT_RE = re.compile(r"^(?:inspecion(?:a|e|ar)|ver|list(?:a|e|ar)|mostr(?:a|e|ar))\s+(?:os\s+)?(?:elementos|botoes|campos)(?:\s+(?:da|na)\s+pagina)?$")
+_ENGINES_RE = re.compile(r"^(?:quais(?:\s+sao)?|list(?:a|e|ar)|mostr(?:a|e|ar))\s+(?:os\s+)?(?:buscadores|motores(?:\s+de\s+(?:busca|pesquisa))?)(?:\s+do\s+konstela)?$")
 _COPY_LINK_RE = re.compile(r"^copi(?:a|e|ar)\s+(?:o\s+)?(?:link|url|endereco)(?:\s+(?:(?P<idx>\d+)|(?:da|dessa|desta)\s+(?:pagina|aba)))?$")
 _CLICK_LINK_RE = re.compile(r"^(?:abr(?:a|e|ir)|cliqu(?:e|ar)|clica)\s+(?:no\s+|o\s+)?link\s+(?P<idx>\d+)(?:\s+(?P<new>em\s+nova\s+aba))?$")
 _READ_SCREEN_RE = re.compile(
@@ -79,6 +81,12 @@ def handle(text: str, run: _Run) -> Optional[str]:
 
     if _LIST_LINKS_RE.fullmatch(folded):
         return run("konstela", action="links")
+
+    if _INSPECT_RE.fullmatch(folded):
+        return run("konstela", action="inspect")
+
+    if _ENGINES_RE.fullmatch(folded):
+        return run("konstela", action="engines")
 
     m = _COPY_LINK_RE.fullmatch(folded)
     if m:

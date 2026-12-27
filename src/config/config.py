@@ -453,7 +453,12 @@ TOOL_BRIEFS: Dict[str, str] = {
     "song": "Reconhece a música que está tocando (no computador ou no ambiente) ouvindo uns segundos: use para 'que música é essa?', 'quem canta essa?'.",
     "plot": "Gráfico interativo na conversa: 'function' desenha funções de x (expression, x_min, x_max; derivative e integral mostram a derivada e a área), 'data' faz barras com values e labels, 'scene' desenha em 3D (scene, uma linha por item: 'sphere: r=2', 'cube: size=2', 'cone: r=1, h=2', 'pyramid: h=2', 'icosahedron', 'z = x^2 - y^2'), 'calculate' faz contas (expression com as variáveis antes: 'a=3; b=10; (a+b)/sqrt(a)'). Use para plotar, para mostrar exemplos de cálculo e para toda conta: nunca faça a conta de cabeça nem escreva código.",
     "media": "Música e vídeo em reprodução: 'play', 'pause', 'next', 'previous', 'stop' e 'status' (o que está tocando).",
-    "konstela": "Opera o Konstela: 'navigate' abre url e lê a página/links, 'search' pesquisa no navegador, 'click' clica em link/botão (query ou index; aceita new_tab), 'links' lista links da aba, 'copy_link' copia URL da página ou de um link, 'tab' controla abas (op: new/close/next/prev/reload/back/forward/stop/list/switch/bookmark/fullscreen/find/zoom_in/zoom_out/zoom_reset), 'scroll' rola (down/up/top/bottom), 'read_page' lê texto e links da aba atual, 'read_screen' captura a janela atual.",
+    "konstela": (
+        "Opera o Konstela: 'navigate' abre URL HTTPS e lê página/elementos, 'search' pesquisa nos buscadores do "
+        "Konstela (engine: mix/ddg/google/bing/brave/yt/w/gh/aw/aur), 'inspect' lista botões/inputs/filtros [E1..En] "
+        "da tela, 'type' preenche busca/filtro não-sensível e envia, 'select' escolhe opção em <select>, "
+        "'click' clica em link/botão (query ou index), 'links', 'copy_link', 'tab', 'scroll', 'read_page', 'read_screen', 'engines'."
+    ),
 }
 
 
@@ -489,14 +494,17 @@ def build_system_prompt(is_offline: bool = False) -> str:
             "REGRAS DO NAVEGADOR:\n"
             "- Você opera apenas o navegador Konstela e a pesquisa na web usando exclusivamente as ferramentas "
             "`konstela` e `browser`.\n"
-            "- Para buscar informações reais (produtos, preços, modelos, notícias, fatos), use `browser` (`search` "
-            "e `visit` nos links relevantes) e traga dados concretos das páginas lidas — nunca responda apenas "
-            "listando nomes de lojas ou links genéricos de busca sem conteúdo.\n"
-            "- Se os resultados iniciais forem só links genéricos sem os dados pedidos, visite uma página (`browser` "
-            "`visit` ou `konstela` `navigate`) ou refine a busca antes de responder.\n"
-            "- Você JÁ pode capturar e ler a janela/tela aberta (`konstela` `read_screen`), ler o texto e os links "
-            "da aba ativa (`read_page`, `links`), abrir sites (`navigate`), clicar em links/botões (`click`), copiar "
-            "links (`copy_link`), rolar (`scroll`) e controlar abas (`tab`).\n"
+            "- Você age autonomamente na tela como um operador web: para buscar qualquer assunto ou produto em lojas e "
+            "sites, use `browser` (`search` com `engine='mix'` para combinar Google, DuckDuckGo, Bing e Brave, ou o motor "
+            "que o usuário pedir) ou `konstela` (`search` com `ddg`, `google`, `bing`, `brave`, `yt`, `w`, `gh`, `aw`, `aur`).\n"
+            "- Para navegar e interagir com sites (ex.: lojas para pesquisar produtos, preços e filtros): use `konstela` "
+            "`navigate` ou `inspect` para ver os elementos `[E1]`, `[E2]`..., `type` para digitar na barra de busca/filtro "
+            "do site, `select` para ordenar/filtrar opções, `click` para abrir produtos ou abas, `scroll`, `read_page` e "
+            "`read_screen` para conferir o que está visível. Encadeie quantos passos forem necessários até obter dados reais.\n"
+            "- Nunca responda apenas listando nomes de lojas ou links genéricos sem conteúdo real das páginas lidas.\n"
+            "- SEGURANÇA E PRIVACIDADE OBRIGATÓRIAS: nunca tente acessar sites bloqueados, não-HTTPS ou com alerta de "
+            "segurança do Konstela; nunca preencha senhas, CPF, CNPJ, cartões, e-mail, telefone, endereço ou dados pessoais; "
+            "nunca finalize compras, pagamentos ou exclusões de conta — se chegar nessa etapa, pare e peça ao usuário.\n"
             "- Nunca use nem sugira comandos de terminal, arquivos locais, Docker, aplicativos ou outras ações fora "
             "do navegador.\n"
             "- Nunca invente links, preços ou resultados; só afirme que executou algo se a ferramenta confirmou. "

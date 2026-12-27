@@ -207,7 +207,7 @@ class SkillRegistry:
         # Opcionais que quase nunca mudam: a skill usa o padrão, e o modelo lê menos a cada pedido
         required = set(parameters.get("required", []))
         for name in config.TOOL_HIDDEN_PARAMS.get(skill.name, ()):
-            if name not in required:
+            if name not in required and not (config.KONSTELA_MODE and skill.name == "browser" and name == "engine"):
                 properties.pop(name, None)
         for value in properties.values():
             if "description" in value:

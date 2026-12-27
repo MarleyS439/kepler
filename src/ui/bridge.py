@@ -476,6 +476,10 @@ class Bridge:
                     done.set()
             elif kind == "konstela_hello":
                 self.enable_konstela()
+                if "engines" in message or "default_engine" in message:
+                    from skills.konstela.skill import set_konstela_engines
+
+                    set_konstela_engines(message.get("engines"), str(message.get("default_engine") or ""))
                 self.send_state()
             elif kind == "unload":
                 if not self._busy:

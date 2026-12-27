@@ -210,6 +210,9 @@ class KonstelaIntegrationTests(unittest.TestCase):
         self.assertIn("https://example.org/downloads", res_copy)
 
     def test_bridge_browser_request_response_roundtrip(self) -> None:
+        from config import config
+
+        prev_speak, prev_listen = config.SPEAK_ENABLED, config.LISTEN_ENABLED
         in_r, in_w = os.pipe()
         out_r, out_w = os.pipe()
         bridge = Bridge(in_r, out_w, konstela=True)
@@ -251,6 +254,93 @@ class KonstelaIntegrationTests(unittest.TestCase):
             bridge._in.close()
             bridge._out.close()
             out_reader.close()
+            config.SPEAK_ENABLED, config.LISTEN_ENABLED = prev_speak, prev_listen
+
+    def test_autonomous_interaction_and_privacy_security_guards(self) -> None:
+        from core.agent_rules import planned_search_spec
+        from skills.konstela.skill import konstela_engines, set_konstela_engines
+
+        host = _FakeHost()
+        attach_host(host)
+        skill = KonstelaSkill()
+
+        # Navegação exige HTTPS
+        insecure = skill.execute(action="navigate", url="http://loja-insegura.example.com")
+        self.assertIn("bloqueada", insecure.lower())
+        self.assertEqual(host.actions, [])
+
+        # Bloqueio por filtro do Konstela antes de abrir
+        host.responses["check_url"] = {"blocked": True, "reason": "Site bloqueado pelos filtros de proteção do Konstela."}
+        filtered = skill.execute(action="navigate", url="https://example.com")
+        self.assertIn("filtros de proteção", filtered.lower())
+        self.assertEqual(host.actions, [])
+        host.responses.pop("check_url", None)
+
+        # Inspecionar elementos e preencher campo de busca (permitido) vs dado pessoal (bloqueado)
+        host.responses["inspect_page"] = {
+            "url": "https://loja.example.com",
+            "title": "Loja Exemplo",
+            "text": "Produtos",
+            "elements": [
+                {"index": 1, "kind": "input", "label": "Buscar produtos"},
+                {"index": 2, "kind": "select", "label": "Ordenar por", "options": ["Relevância", "Menor preço"]},
+                {"index": 3, "kind": "button", "label": "Finalizar compra", "blocked": True},
+            ],
+        }
+        insp = skill.execute(action="inspect")
+        self.assertIn("[E1] input: Buscar produtos", insp)
+        self.assertIn("[E2] select: Ordenar por", insp)
+
+        blocked_cpf = skill.execute(action="type", index=1, value="123.456.789-00")
+        self.assertIn("privacidade", blocked_cpf.lower())
+        blocked_email = skill.execute(action="type", index=1, value="pessoa@example.com")
+        self.assertIn("privacidade", blocked_email.lower())
+        blocked_checkout = skill.execute(action="click", query="Finalizar compra")
+        self.assertIn("bloqueada por segurança", blocked_checkout.lower())
+
+        host.responses["fill_element"] = {
+            "filled": "Buscar produtos",
+            "url": "https://loja.example.com/busca?q=notebook",
+            "title": "Busca notebook",
+            "text": "Notebook X R$ 3.200",
+            "elements": [],
+        }
+        filled = skill.execute(action="type", index=1, value="notebook")
+        self.assertIn("Notebook X", filled)
+
+        host.responses["select_option"] = {
+            "selected": "Menor preço",
+            "url": "https://loja.example.com/busca?q=notebook&sort=price",
+            "title": "Ordenado",
+            "text": "Notebook Barato R$ 2.500",
+            "elements": [],
+        }
+        selected = skill.execute(action="select", index=2, value="Menor preço")
+        self.assertIn("Menor preço", selected)
+
+        # Buscadores do Konstela sincronizados e roteamento multi-motor
+        set_konstela_engines([
+            {"id": "ddg", "name": "DuckDuckGo", "keyword": "d", "url": "https://duckduckgo.com/?q=%s"},
+            {"id": "google", "name": "Google", "keyword": "g", "url": "https://www.google.com/search?q=%s"},
+            {"id": "bing", "name": "Bing", "keyword": "b", "url": "https://www.bing.com/search?q=%s"},
+            {"id": "brave", "name": "Brave Search", "keyword": "br", "url": "https://search.brave.com/search?q=%s"},
+            {"id": "youtube", "name": "YouTube", "keyword": "yt", "url": "https://www.youtube.com/results?search_query=%s"},
+        ], "ddg")
+        self.assertEqual(len(konstela_engines()), 5)
+        self.assertIn("Brave Search", skill.execute(action="engines"))
+
+        host.responses["search_tab"] = {
+            "url": "https://www.youtube.com/results?search_query=notebook",
+            "title": "YouTube",
+            "text": "Review Notebook",
+            "elements": [],
+        }
+        yt_out = skill.execute(action="search", query="notebook", engine="yt")
+        self.assertIn("Review Notebook", yt_out)
+
+        self.assertEqual(planned_search_spec("pesquise no bing sobre notebooks", {"browser", "konstela"}), ("notebooks", "bing"))
+        self.assertEqual(planned_search_spec("busque no duckduckgo teclados", {"browser", "konstela"}), ("teclados", "duckduckgo"))
+        self.assertEqual(planned_search_spec("pesquise no brave python", {"browser", "konstela"}), ("python", "brave"))
 
 
 if __name__ == "__main__":

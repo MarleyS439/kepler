@@ -19,7 +19,8 @@ from core import llm
 from core.code_cache import code_cache, locate_code_hints
 from core.agent_rules import (
     CHART_HINT, CHART_RETRY, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
-    chart_request, has_plot_code, is_unsure as is_unsure, planned_search, pretends_tool_use, wants_detail,
+    chart_request, has_plot_code, is_unsure as is_unsure, planned_search as planned_search,
+    planned_search_spec, pretends_tool_use, wants_detail,
 )
 from core.agent_types import AgentOutput, Reply
 from core.tool_calls import (
@@ -287,18 +288,27 @@ class Agent:
                 HISTORY.append({"role": "assistant", "content": reply.text})
                 return
 
-        search = None if (document or native_search) else planned_search(query, offered)
-        if search:
-            args = {"action": "search", "query": search}
-            executed.add(("browser", json.dumps(args, sort_keys=True, ensure_ascii=False)))
-            HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("browser", args)]})
-            search_result = self._execute("browser", args, out, reply)
+        search_spec = None if (document or native_search) else planned_search_spec(query, offered)
+        if search_spec:
+            search_q, search_eng = search_spec
+            if search_eng in ("youtube", "wikipedia", "github", "archwiki", "aur") and "konstela" in offered:
+                args = {"action": "search", "query": search_q, "engine": search_eng}
+                executed.add(("konstela", json.dumps(args, sort_keys=True, ensure_ascii=False)))
+                HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("konstela", args)]})
+                search_result = self._execute("konstela", args, out, reply)
+            else:
+                args = {"action": "search", "query": search_q}
+                if search_eng != "auto":
+                    args["engine"] = search_eng
+                executed.add(("browser", json.dumps(args, sort_keys=True, ensure_ascii=False)))
+                HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("browser", args)]})
+                search_result = self._execute("browser", args, out, reply)
             # No modo Konstela ou quando a busca não trouxe trechos lidos de páginas, mantém browser/konstela
-            # para o modelo visitar um resultado e responder com conteúdo real em vez de só links de busca
+            # para o modelo visitar/interagir e responder com conteúdo real em vez de só links de busca
             wants_browse = "konstela" in offered and (
                 "[TRECHO DE " not in search_result
                 or bool(re.search(
-                    r"\b(?:abr[ae]|entre|entrar|acess\w*|naveg\w*|v[aá]\s+para|cliqu\w*|site|p[aá]gina|aba|leia|ler|resum\w*|melhor|pre[cç]o|modelo|compar\w*)\b",
+                    r"\b(?:abr[ae]|entre|entrar|acess\w*|naveg\w*|v[aá]\s+para|cliqu\w*|interag\w*|digit\w*|preench\w*|filtr\w*|orden\w*|compr\w*|loja|produto|site|p[aá]gina|aba|leia|ler|resum\w*|melhor|pre[cç]o|modelo|compar\w*)\b",
                     query, re.IGNORECASE,
                 ))
             )

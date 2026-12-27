@@ -37,24 +37,60 @@ _COMPOUND_RE = re.compile(
 )
 
 # Pedidos que já são, em si, uma pesquisa: dispensam perguntar ao modelo qual ferramenta usar
+_SEARCH_ENGINES_PAT = (
+    r"(?:"
+    r"(?:na|pela)\s+(?:internet|web)|online|"
+    r"(?:no|pelo|via|usando(?:\s+o)?)\s+(?P<eng>google|duckduckgo|duck\s+duck\s+go|ddg|bing|brave|yahoo|youtube|github|archwiki|aur|principais\s+buscadores|todos\s+os\s+buscadores|varios\s+buscadores)|"
+    r"(?:na|pela|usando(?:\s+a)?)\s+(?P<eng2>wikipedia|wikip[eé]dia)"
+    r")"
+)
 _SEARCH_RES = (
     re.compile(
-        r"(?:pesquis\w+|busqu\w+|busca(?:r)?|procur\w+)\s+(?:(?:na|pela) (?:internet|web)|no google|online)?\s*"
+        rf"(?:pesquis\w+|busqu\w+|busca(?:r)?|procur\w+)\s+(?:{_SEARCH_ENGINES_PAT}\s*)?"
         r"(?:sobre|por|a respeito de)?\s*(?P<query>.{3,150})", re.IGNORECASE
     ),
     re.compile(r"(?P<query>quem (?:foi|é|e|era|ganhou|venceu) (?!voc).{3,100})", re.IGNORECASE),
     re.compile(r"(?:qual (?:é |e )?(?:a |o )?)?(?P<query>(?:cotação|cotacao|preço|preco) d[aeo] .{2,80})", re.IGNORECASE),
 )
 _LOCAL_RE = re.compile(r"\b(?:arquivo|pasta|diret[oó]rio|documento|pdf|planilha|nota|e depois|e salv\w+|e cri\w+)\w*\b|[~*]|/\w", re.IGNORECASE)
+_ENGINE_MAP = {
+    "google": "google",
+    "duckduckgo": "duckduckgo",
+    "duck duck go": "duckduckgo",
+    "ddg": "duckduckgo",
+    "bing": "bing",
+    "brave": "brave",
+    "yahoo": "yahoo",
+    "youtube": "youtube",
+    "github": "github",
+    "archwiki": "archwiki",
+    "aur": "aur",
+    "wikipedia": "wikipedia",
+    "wikipédia": "wikipedia",
+    "principais buscadores": "mix",
+    "todos os buscadores": "mix",
+    "varios buscadores": "mix",
+}
 
 
-def planned_search(query: str, offered: Set[str]) -> Optional[str]:
-    """Extrai o termo de uma pesquisa explícita na internet, ou None se a intenção não for evidente."""
+def planned_search_spec(query: str, offered: Set[str]) -> Optional[tuple]:
+    """Extrai (termo, motor) de uma pesquisa explícita na internet, ou None."""
     if "browser" not in offered or _LOCAL_RE.search(query):
         return None
     text = query.strip().rstrip("?!. ")
     match = next((m for m in (pattern.fullmatch(text) for pattern in _SEARCH_RES) if m), None)
-    return match["query"].strip() if match else None
+    if not match:
+        return None
+    groups = match.groupdict()
+    raw_eng = (groups.get("eng") or groups.get("eng2") or "").strip().lower()
+    engine = _ENGINE_MAP.get(raw_eng, "auto")
+    return match["query"].strip(), engine
+
+
+def planned_search(query: str, offered: Set[str]) -> Optional[str]:
+    """Extrai o termo de uma pesquisa explícita na internet, ou None se a intenção não for evidente."""
+    spec = planned_search_spec(query, offered)
+    return spec[0] if spec else None
 
 # Depois de ler o documento, o pedido ainda inclui outra ação
 _THEN_ACT_RE = re.compile(r"\b(?:e|depois) (?:me |entao |ja )?(?:abr|cri|salv|grav|escrev|envi|mand|copi|anot|ger|edit|alter|adicion|avis|pesquis)\w*")
