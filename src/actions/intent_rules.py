@@ -273,6 +273,11 @@ SKILL_RULES: Dict[str, Dict[str, Any]] = {
         ],
         "weight": 3,
     },
+    "konstela": {
+        "keywords": {"konstela", "skydive", "navegador", "aba", "abas"},
+        "patterns": [re.compile(r"\b(konstela|skydive|modo\s+skydive)\b|\b(no|pelo|via|na|com o|abre o|abrir o|foca o|focar o)\s+konstela\b")],
+        "weight": 8,
+    },
     "image": {
         "keywords": {"imagem", "imagens", "desenhe", "desenha", "desenho", "ilustracao", "ilustre", "wallpaper", "logo", "pinte", "pintura", "gere", "gerar"},
         "patterns": [re.compile(r"\b(gere|gera|crie|cria|faca|faz|desenhe|desenha) (uma? )?(imagem|foto|figura|ilustracao|desenho|arte|logo)\b")],
@@ -356,6 +361,7 @@ SKILL_PROFILES: Dict[str, str] = {
     "vision": "imagem foto print screenshot captura tela ocr figura png jpg webp descrever analisar",
     "memory": "lembrete lembrar anotar nota guardar recado",
     "nextcloud": "nextcloud tarefa pendencia agenda calendario evento compromisso reuniao marcar agendar",
+    "konstela": "konstela navegador skydive modo visual aba abas abrir site youtube pesquisar loja preco comparar foco janela",
     "image": "imagem gerar criar desenhar desenho ilustracao foto arte wallpaper logo pintura estilo",
     "song": "musica cancao reconhecer identificar shazam quem canta tocando ouvir nome artista banda",
     "eyes": "camera webcam olhos ver vendo enxergar objeto frente segurando mostrando cena descrever ler",

@@ -243,11 +243,11 @@ class KonstelaSkill(Skill):
         return "konstela"
 
     def available(self) -> bool:
-        return _HOST is not None
+        return _HOST is not None or _konstela_bin() is not None
 
     @property
     def unavailable_reason(self) -> str:
-        return "O Kepler não está conectado a uma janela do Konstela."
+        return "O navegador Konstela não foi encontrado no sistema."
 
     @property
     def description(self) -> str:

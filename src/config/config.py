@@ -565,13 +565,29 @@ def _konstela_connected() -> bool:
     return current_host() is not None
 
 
+def _konstela_installed() -> bool:
+    try:
+        from skills.konstela.skill import _konstela_bin
+    except Exception:
+        return False
+    return _konstela_bin() is not None
+
+
 def _web_rule() -> str:
-    """Regra de navegação: só cita o Konstela quando ele está conectado, senão o modelo chama uma ferramenta que não existe."""
+    """Regra de navegação: cita Konstela completo quando conectado ao painel, ou visual standalone quando instalado."""
     if _konstela_connected():
         return (
             "- NAVEGAÇÃO WEB: para pesquisas rápidas de fatos, clima ou notícias, use `browser` (headless). Para abrir, "
             "mostrar na tela, tocar música/vídeo no YouTube ou navegar interativamente, use `konstela` (`navigate`, "
             "`search`, `play`, `focus`, `stay`).\n"
+        )
+    if _konstela_installed():
+        return (
+            "- NAVEGAÇÃO WEB: o navegador Konstela está instalado neste computador. Para pesquisas rápidas de fatos, "
+            "clima ou notícias, use `browser` ('search'). Para abrir sites visualmente, pesquisar no Konstela, tocar "
+            "música/vídeo no YouTube ou focar a janela (inclusive se o usuário citar 'konstela' ou 'skydive'), use "
+            "`konstela` (`navigate`, `search`, `play`, `focus`, `stay`). Ações de DOM ao vivo (`inspect`, `click`, "
+            "`type`, `select`) exigem o painel lateral do Kepler aberto dentro do Konstela.\n"
         )
     return (
         "- NAVEGAÇÃO WEB: para pesquisas rápidas use `browser` 'search'. Para abrir um site na tela use `browser` 'open' "
