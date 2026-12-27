@@ -134,14 +134,8 @@ def is_deflecting_to_user(answer: str) -> bool:
 KONSTELA_ACTION_RETRY = (
     "PARE de mandar o usuário tentar, pesquisar, acessar, clicar ou verificar sozinho. "
     "Quem executa a tarefa é VOCÊ agora usando as ferramentas `konstela` e `browser`. "
-    "Trace mentalmente as etapas e chame imediatamente a ferramenta da próxima etapa (`browser` `search`/`visit`, ou "
-    "`konstela` `play`/`navigate`/`search`/`inspect`/`type`/`select`/`click`/`read_page`/`read_screen`) até concluir."
-)
-
-KONSTELA_PLAN_HINT = (
-    "MODO OPERADOR POR ETAPAS: antes de responder, divida a tarefa em etapas curtas (ex.: 1. Buscar/abrir fonte -> "
-    "2. Inspecionar/clicar/filtrar -> 3. Conferir dados/mídia e responder). Execute a Etapa 1 chamando a ferramenta "
-    "adequada agora mesmo (`konstela` ou `browser`). Para música/vídeo, use `konstela(action='play', query=...)`."
+    "Chame imediatamente a ferramenta necessária (`browser` `search`/`visit`, ou "
+    "`konstela` `play`/`navigate`/`search`/`inspect`/`type`/`select`/`click`/`read_page`/`read_screen`) e conclua o pedido."
 )
 
 # "Executando 'identify'...", "Executado 'generate':", "Executando consulta ao status do computador..."

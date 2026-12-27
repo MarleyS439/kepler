@@ -18,7 +18,7 @@ from config import config
 from core import llm
 from core.code_cache import code_cache, locate_code_hints
 from core.agent_rules import (
-    CHART_HINT, CHART_RETRY, KONSTELA_ACTION_RETRY, KONSTELA_PLAN_HINT, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
+    CHART_HINT, CHART_RETRY, KONSTELA_ACTION_RETRY, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
     chart_request, has_plot_code, is_deflecting_to_user, is_unsure as is_unsure,
     planned_search as planned_search, planned_search_spec, pretends_tool_use, wants_detail,
 )
@@ -331,13 +331,8 @@ class Agent:
             hinted = chart and turn == 0 and bool(turn_tools)
             if hinted:
                 messages.insert(len(messages) - 1, {"role": "system", "content": CHART_HINT})
-            elif config.KONSTELA_MODE and turn == 0 and bool(turn_tools):
-                messages.insert(len(messages) - 1, {"role": "system", "content": KONSTELA_PLAN_HINT})
             _add_senses(messages, turn_start)
-            if config.KONSTELA_MODE and turn_tools:
-                step = "Traçando plano e iniciando etapa 1" if turn == 0 else f"Etapa {turn + 1}: planejando próximo passo"
-            else:
-                step = ("Lendo o documento" if document else "Escolhendo o caminho" if turn_tools else "Pensando na resposta") if turn == 0 else "Analisando o resultado"
+            step = ("Lendo o documento" if document else "Escolhendo o caminho" if turn_tools else "Pensando na resposta") if turn == 0 else "Analisando o resultado"
             out.thinking(step)
             if hinted:
                 content, calls = self._generate_chart(messages, turn_tools, out, reply, started, brief)
