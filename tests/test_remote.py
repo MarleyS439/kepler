@@ -17,7 +17,7 @@ if str(SRC_DIR) not in sys.path:
 
 from skills.android.skill import AndroidSkill  # noqa: E402
 from ui.bridge import Bridge  # noqa: E402
-from ui.remote import RemoteGateway, pairing_uri, remote_gateway, render_qr_ascii  # noqa: E402
+from ui.remote import RemoteGateway, pairing_uri, remote_gateway, render_qr_ascii, render_qr_png  # noqa: E402
 
 
 def _ws_send_text(sock: socket.socket, text: str) -> None:
@@ -142,6 +142,9 @@ class RemoteGatewayTest(unittest.TestCase):
         qr = render_qr_ascii(uri)
         if qr:
             self.assertGreater(len(qr.splitlines()), 10)
+        png = render_qr_png(uri)
+        if png:
+            self.assertTrue(Path(png).is_file())
 
 
 if __name__ == "__main__":

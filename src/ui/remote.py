@@ -21,7 +21,7 @@ import threading
 from typing import Any, Dict, List, Optional, Set
 from urllib.parse import parse_qs, quote, urlparse
 
-from config.paths import BASE_DIR
+from config.paths import BASE_DIR, SCRATCH_DIR
 from core import wallet
 
 _WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -105,6 +105,22 @@ def render_qr_ascii(data: str) -> str:
             check=False,
         )
         return proc.stdout.rstrip("\n") if proc.returncode == 0 and proc.stdout.strip() else ""
+    except OSError:
+        return ""
+
+
+def render_qr_png(data: str) -> str:
+    """Gera imagem PNG nítida do QR Code para exibição direta na interface gráfica."""
+    try:
+        SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
+        out_path = SCRATCH_DIR / "remote_qr.png"
+        proc = subprocess.run(
+            ["qrencode", "-t", "PNG", "-s", "8", "-m", "2", "-o", str(out_path), data],
+            capture_output=True,
+            timeout=2.5,
+            check=False,
+        )
+        return str(out_path) if proc.returncode == 0 and out_path.is_file() else ""
     except OSError:
         return ""
 

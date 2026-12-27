@@ -298,7 +298,8 @@ def _connect_nextcloud(address: str) -> "nextcloud.Account":
 
 def _remote(arg: str) -> None:
     """Liga, desliga ou exibe os dados e o QR Code de pareamento do gateway WebSocket para o app Android."""
-    from ui.remote import local_ips, pairing_uri, remote_gateway, render_qr_ascii
+    from ui import events
+    from ui.remote import local_ips, pairing_uri, remote_gateway, render_qr_ascii, render_qr_png
 
     word = normalize_input(arg)
     if word in ("off", "desligar", "parar", "stop", "0", "nao"):
@@ -324,8 +325,22 @@ def _remote(arg: str) -> None:
     for ip in ips:
         rt.console.print(Text(f"  ws://{ip}:{port}/ws", "accent"))
     rt.console.print(Text(f"  Token: {token}", "dim2"))
-    qr = render_qr_ascii(pairing_uri(ips[0], port, token))
+    uri = pairing_uri(ips[0], port, token)
+    if events.active():
+        qr_png = render_qr_png(uri)
+        if qr_png:
+            events.emit(
+                "tool",
+                name="android",
+                title="QR Code de pareamento Android",
+                detail=f"ws://{ips[0]}:{port}/ws",
+                ok=True,
+                seconds=0.0,
+                image=qr_png,
+            )
+            return
+    qr = render_qr_ascii(uri)
     if qr:
         rt.console.print(Text("\n  Escaneie no app Android (aba Parear → Ler QR Code):", "dim2"))
         for line in qr.splitlines():
-            rt.console.print(Text(f"  {line}"))
+            rt.console.print(Text(f"  {line}"), no_wrap=True, overflow="ignore")
