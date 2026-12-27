@@ -38,6 +38,9 @@ _SCROLL_ACTIONS: Tuple[Tuple[re.Pattern, str], ...] = (
 
 _SWITCH_TAB_RE = re.compile(r"^(?:ir|trocar|mudar|vai|muda|abre?)\s+(?:para\s+)?(?:a\s+)?aba\s+(?P<target>.+)$")
 _FIND_IN_PAGE_RE = re.compile(r"^(?:procur(?:a|e|ar)|ach(?:a|e|ar)|busc(?:a|ue|ar))\s+na\s+pagina\s+(?:por\s+)?(?P<q>.+)$")
+_LIST_LINKS_RE = re.compile(r"^(?:list(?:a|e|ar)|quais(?:\s+sao)?|mostr(?:a|e|ar))\s+(?:os\s+)?links(?:\s+(?:da|na)\s+pagina)?$")
+_COPY_LINK_RE = re.compile(r"^copi(?:a|e|ar)\s+(?:o\s+)?(?:link|url|endereco)(?:\s+(?:(?P<idx>\d+)|(?:da|dessa|desta)\s+(?:pagina|aba)))?$")
+_CLICK_LINK_RE = re.compile(r"^(?:abr(?:a|e|ir)|cliqu(?:e|ar)|clica)\s+(?:no\s+|o\s+)?link\s+(?P<idx>\d+)(?:\s+(?P<new>em\s+nova\s+aba))?$")
 _READ_SCREEN_RE = re.compile(
     r"^(?:"
     r"(?:l[eê](?:ia)?|ler|descrev(?:a|e|er)|o\s+que\s+(?:tem|ha|aparece))\s+(?:n?a\s+(?:tela|janela|aba)|aqui\s+na\s+tela)(?:\s+agora)?"
@@ -73,6 +76,18 @@ def handle(text: str, run: _Run) -> Optional[str]:
     m = _FIND_IN_PAGE_RE.fullmatch(folded)
     if m:
         return run("konstela", action="tab", op="find", query=m.group("q").strip())
+
+    if _LIST_LINKS_RE.fullmatch(folded):
+        return run("konstela", action="links")
+
+    m = _COPY_LINK_RE.fullmatch(folded)
+    if m:
+        idx = m.group("idx")
+        return run("konstela", action="copy_link", **({"index": int(idx)} if idx else {}))
+
+    m = _CLICK_LINK_RE.fullmatch(folded)
+    if m:
+        return run("konstela", action="click", index=int(m.group("idx")), new_tab=bool(m.group("new")))
 
     if _READ_SCREEN_RE.fullmatch(folded):
         return run("konstela", action="read_screen")

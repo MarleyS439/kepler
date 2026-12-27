@@ -155,6 +155,20 @@ class KonstelaIntegrationTests(unittest.TestCase):
         clicked = skill.execute(action="click", query="Downloads")
         self.assertIn("Versão 1.0", clicked)
 
+        links_out = skill.execute(action="links")
+        self.assertIn("https://example.org/downloads", links_out)
+
+        copied_link = skill.execute(action="copy_link", index=1)
+        self.assertIn("https://example.org/downloads", copied_link)
+        self.assertEqual(host.actions[-1], ("copy_text", {"text": "https://example.org/downloads"}))
+
+        copied_page = skill.execute(action="copy_link")
+        self.assertIn("https://example.org", copied_page)
+        self.assertEqual(host.actions[-1], ("copy_text", {"text": "https://example.org"}))
+
+        res_copy = handle_deterministic_command("copiar link 1")
+        self.assertIn("https://example.org/downloads", res_copy)
+
     def test_bridge_browser_request_response_roundtrip(self) -> None:
         in_r, in_w = os.pipe()
         out_r, out_w = os.pipe()

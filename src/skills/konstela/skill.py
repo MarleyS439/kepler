@@ -148,10 +148,11 @@ class KonstelaSkill(Skill):
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["navigate", "search", "click", "tab", "scroll", "read_page", "read_screen"],
+                    "enum": ["navigate", "search", "click", "links", "copy_link", "tab", "scroll", "read_page", "read_screen"],
                     "description": (
                         "Ação: 'navigate' abre URL e retorna conteúdo/links, 'search' pesquisa no navegador e lê resultados, "
-                        "'click' clica em um link/botão da página atual por texto ou index, 'tab' controla abas, "
+                        "'click' clica em um link/botão da página atual por texto ou index, 'links' lista os links da aba atual, "
+                        "'copy_link' copia o endereço da página ou de um link específico, 'tab' controla abas, "
                         "'scroll' rola a página, 'read_page' extrai texto e links da aba atual, "
                         "'read_screen' captura e interpreta visualmente a janela/aba aberta."
                     ),
@@ -193,6 +194,10 @@ class KonstelaSkill(Skill):
             return self._search(host, kwargs)
         if action == "click":
             return self._click(host, kwargs)
+        if action == "links":
+            return self._list_links(host)
+        if action == "copy_link":
+            return self._copy_link(host, kwargs)
         if action == "tab":
             return self._tab(host, kwargs)
         if action == "scroll":
@@ -252,6 +257,10 @@ class KonstelaSkill(Skill):
                 pass
         if not payload:
             return "Informe o texto ou número do link/botão que deseja clicar."
+        if kwargs.get("new_tab") is True:
+            payload["newTab"] = True
+        if kwargs.get("private") is True:
+            payload["private"] = True
         resp = host.request("click_element", **payload)
         if not resp:
             return "Não consegui interagir com o elemento na página atual."
@@ -261,6 +270,52 @@ class KonstelaSkill(Skill):
             return _format_page_response(resp, prefix="Após clicar", max_chars=5000)
         clicked = str(resp.get("clicked") or query or index)
         return f"Cliquei em '{clicked}' na página."
+
+    @staticmethod
+    def _list_links(host: KonstelaHost) -> str:
+        resp = host.request("get_page")
+        if not resp:
+            return "Não consegui ler os links da aba atual."
+        if resp.get("error"):
+            return str(resp["error"])
+        links = [item for item in (resp.get("links") or []) if isinstance(item, dict) and item.get("href")]
+        if not links:
+            return "Nenhum link clicável foi encontrado nesta página."
+        note_found_urls(str(item["href"]) for item in links)
+        lines = [f"{idx}. {str(item.get('text') or item['href']).strip()} — {item['href']}" for idx, item in enumerate(links[:20], 1)]
+        return "Links da página atual:\n" + "\n".join(lines)
+
+    @staticmethod
+    def _copy_link(host: KonstelaHost, kwargs: Dict[str, Any]) -> str:
+        resp = host.request("get_page")
+        if not resp:
+            return "Não consegui acessar a aba atual para copiar o link."
+        if resp.get("error"):
+            return str(resp["error"])
+        links = [item for item in (resp.get("links") or []) if isinstance(item, dict) and item.get("href")]
+        index = kwargs.get("index")
+        query = str(kwargs.get("query") or "").strip().lower()
+        target = ""
+        if index is not None:
+            try:
+                idx = int(index) - 1
+                if 0 <= idx < len(links):
+                    target = str(links[idx]["href"])
+            except (TypeError, ValueError):
+                pass
+        if not target and query:
+            for item in links:
+                label = str(item.get("text") or "").lower()
+                href = str(item.get("href") or "").lower()
+                if query in label or query in href:
+                    target = str(item["href"])
+                    break
+        if not target and index is None and not query:
+            target = str(resp.get("url") or "").strip()
+        if not target:
+            return "Não encontrei um link correspondente para copiar."
+        host.send_action("copy_text", text=target)
+        return f"Link copiado para a área de transferência: {target}"
 
     @staticmethod
     def _tab(host: KonstelaHost, kwargs: Dict[str, Any]) -> str:
