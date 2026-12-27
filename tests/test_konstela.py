@@ -407,6 +407,17 @@ class KonstelaIntegrationTests(unittest.TestCase):
         res2 = handle_deterministic_command("coloca uma música")
         self.assertIn("Tocando no YouTube", res2)
 
+    def test_speech_normalizer_handles_markdown_links_and_brl_prices(self) -> None:
+        from actions.speech_normalizer import normalize_for_speech
+
+        raw = "Oferta na [Loja Exemplo](https://loja.example.com/p/1): R$ 1.299,90 (✓ 16 GB).\nLink: https://loja.example.com/p/1"
+        spoken = normalize_for_speech(raw)
+        self.assertIn("Loja Exemplo", spoken)
+        self.assertNotIn("no site loja.example.com", spoken)
+        self.assertIn("1299 reais e 90 centavos", spoken)
+        self.assertIn("16 gigabytes", spoken)
+        self.assertNotIn("✓", spoken)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -59,15 +59,17 @@ def listen() -> Optional[Union[str, np.ndarray]]:
     try:
         # Mede o ruído ambiente para ajustar o limiar de fala
         time.sleep(0.2)
-        baseline = float(np.mean([rms(f) for f in frames[-4:]])) if frames else 600.0
-        threshold = max(500.0, baseline * 1.35)
+        baseline = float(np.mean([rms(f) for f in frames[-4:]])) if frames else 400.0
+        threshold = max(260.0, baseline * 1.45)
 
         while time.monotonic() - started < MAX_SECONDS:
             typed = prompt.poll(0.04)
             if typed:
                 return typed
             if typed is not None:
-                break  # Enter conclui a fala
+                if has_spoken:
+                    status_line(Text("  ✓ fala capturada", "accent"), activity="working", label="Entendendo sua fala…", levels=[], speaking=False)
+                break  # Enter / clique conclui a fala
             if not frames:
                 continue
 
@@ -82,8 +84,9 @@ def listen() -> Optional[Union[str, np.ndarray]]:
                 has_spoken, silence_start = True, None
             elif has_spoken:
                 silence_start = silence_start or now
-                # Depois de uma fala de verdade, uma pausa curta basta para concluir
-                if now - silence_start >= (0.75 if now - started >= 1.2 else 1.15):
+                # Depois de uma fala de verdade, uma pausa curta basta para concluir e dar feedback imediato
+                if now - silence_start >= (0.70 if now - started >= 1.1 else 1.05):
+                    status_line(Text("  ✓ fala capturada", "accent"), activity="working", label="Entendendo sua fala…", levels=[], speaking=False)
                     break
 
             line_text = Text("  ● ", "error" if has_spoken else "dim2")
@@ -93,7 +96,8 @@ def listen() -> Optional[Union[str, np.ndarray]]:
     finally:
         stream.stop()
         stream.close()
-        clear_line()
+        if not has_spoken:
+            clear_line()
 
     if len(frames) < 8 or not has_spoken:
         return None
@@ -115,6 +119,7 @@ def transcribe(audio: np.ndarray) -> str:
     else:
         activity.start("Entendendo")
     try:
+        browser_hint = "Konstela, Google, DuckDuckGo, Bing, Brave, YouTube, Amazon, Mercado Livre, " if config.KONSTELA_MODE else ""
         segments, _ = config.whisper.get().transcribe(
             audio.flatten(),
             language=config.WHISPER_LANG,
@@ -126,7 +131,7 @@ def transcribe(audio: np.ndarray) -> str:
             condition_on_previous_text=False,
             # Os nomes dos documentos recentes ajudam a reconhecê-los quando a pessoa pede um deles
             initial_prompt=(
-                f"{names}{config.ASSISTANT_NAME}, {config.DISTRO}, Ollama, Python, PDF, Excel, terminal, script, Konsole, "
+                f"{names}{browser_hint}{config.ASSISTANT_NAME}, {config.DISTRO}, Ollama, Python, PDF, Excel, terminal, script, Konsole, "
                 "Piper, RA, Markdown, bash, zsh, Linux, RAM, CPU."
             ),
         )

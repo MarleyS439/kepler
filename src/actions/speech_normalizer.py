@@ -48,13 +48,18 @@ def normalize_for_speech(text: str) -> str:
     # 1. Remove blocos de código completos (```linguagem ... ```)
     s = re.sub(r"```(?:\w+)?\s*\n([\s\S]+?)```", r"Código: \1", s)
 
-    # 2. Remove backticks de código inline (`codigo`)
+    # 2. Remove backticks de código inline (`codigo`) e links markdown [texto](url) ANTES de tratar URLs
     s = re.sub(r"`([^`]+)`", r"\1", s)
+    s = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", s)
 
-    # 3. Converte URLs para domínio amigável (ex: https://g1.globo.com/noticia -> "no site g1.globo.com")
-    s = re.sub(r"https?:\/\/(?:www\.)?([a-zA-Z0-9_\-\.]+)(?:\/[^\s]*)?", r"no site \1", s)
+    # 3. Remove linhas que são apenas URLs cruas ("Link: https://...") e converte URLs soltas em domínio
+    s = re.sub(r"(?im)^\s*(?:[-*+]\s*)?(?:link|url|fonte|acesso|endereço|endereco)\s*:\s*https?://\S+\s*$", "", s)
+    s = re.sub(r"https?:\/\/(?:www\.)?([a-zA-Z0-9_\-\.]+)(?:\/[^\s)\]]*)?", r"no site \1", s)
 
-    # 4. Remove títulos e marcadores markdown (#, ##, ###, >, ---)
+    # 4. Remove tabelas markdown e marcadores (#, ##, ###, >, ---)
+    s = re.sub(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*$", "", s, flags=re.MULTILINE)
+    s = re.sub(r"^\s*\|\s*|\s*\|\s*$", "", s, flags=re.MULTILINE)
+    s = re.sub(r"\s*\|\s*", ", ", s)
     s = re.sub(r"^#{1,6}\s+", "", s, flags=re.MULTILINE)
     s = re.sub(r"^\s*>\s*", "", s, flags=re.MULTILINE)
     s = re.sub(r"^\s*[-*+]\s+", "", s, flags=re.MULTILINE)
@@ -67,14 +72,27 @@ def normalize_for_speech(text: str) -> str:
     s = re.sub(r"__([^_]+)__", r"\1", s)
     s = re.sub(r"_([^_]+)_", r"\1", s)
 
-    # 6. Converte unidades técnicas e temperaturas para fala natural
+    # 6. Preços em reais / dólares e unidades técnicas para fala natural
+    def _brl(m: re.Match) -> str:
+        reais = m.group(1).replace(".", "")
+        cents = m.group(2)
+        if not cents or cents == "00":
+            return f"{reais} reais"
+        return f"{reais} reais e {int(cents)} centavos"
+
+    s = re.sub(r"R\$\s*(\d+(?:\.\d{3})*)(?:,(\d{2}))?\b", _brl, s)
+    s = re.sub(r"US\$\s*(\d+(?:[.,]\d+)?)\b", r"\1 dólares", s)
     s = re.sub(r"(\d+(?:[.,]\d+)?)\s*°\s*C\b", r"\1 graus célsius", s, flags=re.IGNORECASE)
     s = re.sub(r"(\d+(?:[.,]\d+)?)\s*°\s*F\b", r"\1 graus fahrenheit", s, flags=re.IGNORECASE)
     s = re.sub(r"(\d+(?:[.,]\d+)?)\s*%", r"\1 por cento", s)
     s = re.sub(r"(\d+(?:[.,]\d+)?)\s*km\/h\b", r"\1 quilômetros por hora", s, flags=re.IGNORECASE)
     s = re.sub(r"(\d+(?:[.,]\d+)?)\s*ms\b", r"\1 milissegundos", s, flags=re.IGNORECASE)
-    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*MB\b", r"\1 megabytes", s, flags=re.IGNORECASE)
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*TB\b", r"\1 terabytes", s, flags=re.IGNORECASE)
     s = re.sub(r"(\d+(?:[.,]\d+)?)\s*GB\b", r"\1 gigabytes", s, flags=re.IGNORECASE)
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*MB\b", r"\1 megabytes", s, flags=re.IGNORECASE)
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*GHz\b", r"\1 gigahertz", s, flags=re.IGNORECASE)
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*MHz\b", r"\1 megahertz", s, flags=re.IGNORECASE)
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*mAh\b", r"\1 miliamperes hora", s, flags=re.IGNORECASE)
 
     # 7a. IPs são ditos com "ponto" e o ponto de milhar não é dito ("1.520" -> "1520")
     s = re.sub(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b", r"\1 ponto \2 ponto \3 ponto \4", s)
@@ -84,12 +102,11 @@ def normalize_for_speech(text: str) -> str:
     # 7b. Converte decimais para fonética natural ("18.7" -> "18 vírgula 7")
     s = re.sub(r"(\d+)\.(\d+)", r"\1 vírgula \2", s)
 
-    # 8. Remove emojis e caracteres fora do padrão latino que causam glitch sonoro
-    s = re.sub(r"[\U00010000-\U0010ffff]", "", s)
+    # 8. Remove emojis e símbolos decorativos que causam leitura estranha no TTS
+    s = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f]", "", s)
 
-    # 9. Limpa parênteses técnicos e colchetes vazios
+    # 9. Limpa parênteses e colchetes vazios
     s = re.sub(r"\[\s*\]|\(\s*\)", "", s)
-    s = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", s)  # Links markdown [texto](url) -> texto
 
     # 10. Suprime pontuações repetidas (ex: "...", "???", "!!!")
     s = re.sub(r"\.{2,}", ".", s)

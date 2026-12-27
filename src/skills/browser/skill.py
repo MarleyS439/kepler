@@ -396,8 +396,27 @@ class BrowserSkill(Skill):
         results: List[Dict[str, str]] = []
         engine_used = ""
 
-        if engine in ("auto", "mix"):
+        if engine == "auto":
             batches: List[tuple] = []
+            names = ("Google", "DuckDuckGo")
+            found = _run_parallel(
+                [lambda: self._search_google(query, lang), lambda: self._search_duckduckgo(query, lang)],
+                deadline=3.0, grace=1.0,
+            )
+            batches.extend((eng_name, res) for eng_name, res in zip(names, found) if res)
+
+            # Poucos resultados: consulta os buscadores reserva ao mesmo tempo e usa os que responderem
+            if sum(len(b[1]) for b in batches) < 2:
+                names = ("DDGS", "Bing", "Brave Search", "Yahoo")
+                searches = (self._search_ddgs, self._search_bing, self._search_brave, self._search_yahoo)
+                found = _run_parallel([lambda f=f: f(query, lang) for f in searches], deadline=5.0, grace=0.7)
+                batches.extend([(eng_name, res) for eng_name, res in zip(names, found) if res][:2])
+
+            if batches:
+                results = self._merge_mix_results(batches)
+                engine_used = " + ".join(b[0] for b in batches)
+        elif engine == "mix":
+            batches = []
             names = ("Google", "DuckDuckGo", "Bing", "Brave Search")
             found = _run_parallel(
                 [
@@ -410,7 +429,6 @@ class BrowserSkill(Skill):
             )
             batches.extend((eng_name, res) for eng_name, res in zip(names, found) if res)
 
-            # Poucos resultados: consulta os buscadores reserva ao mesmo tempo e usa os que responderem
             if sum(len(b[1]) for b in batches) < 2:
                 names = ("DDGS", "Yahoo")
                 searches = (self._search_ddgs, self._search_yahoo)

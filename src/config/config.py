@@ -522,6 +522,11 @@ def build_system_prompt(is_offline: bool = False) -> str:
         )
         if is_offline:
             prompt += "\n- Modo OFFLINE ativo: pesquisas na web estão bloqueadas até /online."
+        if SPEAK_ENABLED:
+            prompt += (
+                "\n- MODO DE VOZ ATIVO: fale em frases naturais, claras e objetivas como um assistente de voz "
+                "(sem ditar URLs nem listas mecânicas; links e detalhes ficam visíveis na tela)."
+            )
         return prompt
     prompt = (
         f"Você é {ASSISTANT_NAME}, assistente pessoal no computador ({DISTRO}) do usuário. "
