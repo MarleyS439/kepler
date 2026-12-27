@@ -65,6 +65,30 @@ class McpToolSkill(Skill):
         schema.setdefault("type", "object")
         if not isinstance(schema.get("properties"), dict):
             schema["properties"] = {}
+        # Servidores MCP (ex.: Lunacy) podem exportar schemas com 15k+ chars em $defs e estourar o num_ctx local.
+        raw_len = len(json.dumps(schema, ensure_ascii=False, separators=(",", ":")))
+        if raw_len > 1200:
+            compact_props: Dict[str, Any] = {}
+            for pname, pspec in schema["properties"].items():
+                if isinstance(pspec, dict):
+                    entry: Dict[str, Any] = {"type": pspec.get("type", "object")}
+                    desc = str(pspec.get("description") or "").strip()
+                    if pname == "request" and self._name == "mcp_lunacy_layers":
+                        desc = (
+                            "Objeto com 'operation' (create_svg, selected, get, area, create, update, delete). "
+                            "Para criar tela/design, passe {'operation':'create_svg','svg':'<svg ...>','x':0,'y':0}."
+                        )
+                    elif pname == "request" and self.server.name.lower() == "lunacy":
+                        desc = "Objeto JSON com 'operation' e os campos da operação (ver descrição da tool)."
+                    if desc:
+                        entry["description"] = desc[:220]
+                    compact_props[pname] = entry
+                else:
+                    compact_props[pname] = {"type": "object"}
+            compact: Dict[str, Any] = {"type": "object", "properties": compact_props}
+            if isinstance(schema.get("required"), list):
+                compact["required"] = schema["required"]
+            return compact
         return schema
 
     def available(self) -> bool:
@@ -84,6 +108,17 @@ class McpToolSkill(Skill):
     def execute(self, **kwargs: Any) -> str:
         from skills import policy
         from skills.guardrails import audit_log, confirm_user_action
+
+        # Modelos pequenos (3B/4B) às vezes serializam 'request' como string JSON ou passam 'svg' na raiz
+        if isinstance(kwargs.get("request"), str):
+            try:
+                parsed = json.loads(kwargs["request"])
+                if isinstance(parsed, dict):
+                    kwargs["request"] = parsed
+            except ValueError:
+                pass
+        if self._name == "mcp_lunacy_layers" and "request" not in kwargs and isinstance(kwargs.get("svg"), str):
+            kwargs = {"request": {"operation": "create_svg", "svg": kwargs["svg"], "x": kwargs.get("x", 0), "y": kwargs.get("y", 0)}}
 
         # "perguntar" e "desligada" já foram tratados pelo registro; sem escolha, só o que lê roda direto
         if not self.read_only and not policy.chosen(self.name):
