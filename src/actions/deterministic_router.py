@@ -434,10 +434,12 @@ def handle_deterministic_command(query: str) -> Optional[str]:
     tasks_run = ktasks.router_for(text, _run)
     from skills.eyes import requests as eyes_requests
     from skills.image import requests as image_requests
+    from skills.konstela import requests as konstela_requests
     from skills.plot import requests as plot_requests
     from skills.song import requests as song_requests
 
-    answer = (_pending_search(text, folded) or agenda.answer_pending(text, tasks_run) or eyes_requests.handle(text, _run)
+    answer = (_pending_search(text, folded) or agenda.answer_pending(text, tasks_run) or konstela_requests.handle(text, _run)
+              or eyes_requests.handle(text, _run)
               or song_requests.handle(text, _run)
               # Antes das imagens: "desenhe o gráfico de x²" é gráfico, não ilustração
               or plot_requests.handle(text, _run) or algebra.solve(folded) or image_requests.handle(text, _run)

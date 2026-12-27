@@ -76,6 +76,7 @@ Use aspas se a pergunta tiver ?, *, ' ou outros símbolos que o seu shell interp
         help="copia as respostas avaliadas como ruins para os casos da avaliação, para você dizer o que esperava",
     )
     parser.add_argument("--bridge", action="store_true", help=argparse.SUPPRESS)  # Usado pela janela: ver src/ui/bridge.py
+    parser.add_argument("--konstela", action="store_true", help=argparse.SUPPRESS)  # Painel embutido no navegador Konstela
     parser.add_argument("-w", "--wake", "--wakeword", dest="wakeword", action="store_true", help="espera você chamar pelo nome")
     parser.add_argument("--no-code", action="store_true", help="desativa o modo kp code no terminal")
     parser.add_argument("--anexar", metavar="ARQUIVO", help="abre a conversa (texto) já com o conteúdo do arquivo anexado como contexto")
@@ -281,15 +282,17 @@ def run_evaluation(models: List[str]) -> int:
     return 0
 
 
-def serve_window() -> None:
-    """Atende a janela (src/desktop), que conversa com este processo pela entrada e saída padrão."""
+def serve_window(*, konstela: bool = False) -> None:
+    """Atende a janela (src/desktop ou Konstela), que conversa com este processo pela entrada e saída padrão."""
     from core import llm
     from ui import bridge
 
     from skills.mcp import skill as mcp
 
-    window = bridge.start()
-    warm_audio()
+    window = bridge.start(konstela=konstela)
+    # No painel do navegador priorizamos baixo uso de memória: o áudio só sobe quando o microfone for usado
+    if not konstela:
+        warm_audio()
     mcp.start_all()
     try:
         conversation_loop()
@@ -304,7 +307,7 @@ def main() -> None:
     args = parse_args()
     configure(args)
     if args.bridge:
-        serve_window()
+        serve_window(konstela=bool(getattr(args, "konstela", False)))
         return
     if args.importar_avaliacoes:
         from core import evaluation

@@ -72,21 +72,39 @@ class _Blocks(io.TextIOBase):
             events.emit("block", text="\n".join(line.rstrip() for line in text.strip("\n").split("\n")))
 
 
+class _KonstelaHost:
+    """Ponte RPC entre a skill 'konstela' e o processo do navegador."""
+
+    def __init__(self, bridge: "Bridge") -> None:
+        self._bridge = bridge
+
+    def send_action(self, action: str, **payload: Any) -> None:
+        self._bridge.emit("browser_action", action=action, **payload)
+
+    def request(self, kind: str, **payload: Any) -> Optional[Dict[str, Any]]:
+        return self._bridge.request_browser(kind, **payload)
+
+
 class Bridge:
     """Ligação com a janela."""
 
-    def __init__(self, source: int, target: int) -> None:
+    def __init__(self, source: int, target: int, *, konstela: bool = False) -> None:
         """
         Args:
             source: Descritor de onde chegam as mensagens da janela.
             target: Descritor para onde vão os eventos.
+            konstela: Ativa a ponte bidirecional para o painel lateral do Konstela.
         """
         self._in = os.fdopen(source, "r", encoding="utf-8", errors="replace")
         self._out = os.fdopen(target, "w", encoding="utf-8")
         self._write_lock = threading.Lock()
-        self._messages: "queue.Queue[Tuple[str, bool]]" = queue.Queue()
+        self._messages: "queue.Queue[Tuple[str, bool, Any]]" = queue.Queue()
         self._answers: "queue.Queue[Tuple[int, bool]]" = queue.Queue()
         self._queries: "queue.Queue[Dict[str, Any]]" = queue.Queue()
+        self._browser_lock = threading.Lock()
+        self._browser_req_id = 0
+        self._browser_waiters: Dict[int, Tuple[threading.Event, List[Optional[Dict[str, Any]]]]] = {}
+        self._konstela = False
         self._skip = threading.Event()
         self._completer = AssistantCompleter()
         self._ask_id = 0
@@ -99,10 +117,37 @@ class Bridge:
         self._mode = saved.get("desktop_mode") if saved.get("desktop_mode") in _MODES else "texto"
         self._wake = bool(saved.get("desktop_wake"))
         config.set_mode(self._mode)
-        if self._wake:
+        if self._wake and not konstela:
             config.set_wakeword(True)
         # O pedido atual veio de um botão das configurações: não entra na conversa
         self._quiet = False
+        if konstela:
+            self.enable_konstela()
+
+    def enable_konstela(self) -> None:
+        """Ativa o controle do navegador Konstela nesta sessão."""
+        if self._konstela:
+            return
+        self._konstela = True
+        from skills.konstela.skill import attach_host
+
+        attach_host(_KonstelaHost(self))
+
+    def request_browser(self, kind: str, timeout: float = 12.0, **payload: Any) -> Optional[Dict[str, Any]]:
+        """Pede dados síncronos ao Konstela (texto da aba, captura de tela, abas abertas)."""
+        if self._closed or not self._konstela:
+            return None
+        done = threading.Event()
+        box: List[Optional[Dict[str, Any]]] = [None]
+        with self._browser_lock:
+            self._browser_req_id += 1
+            req_id = self._browser_req_id
+            self._browser_waiters[req_id] = (done, box)
+        self.emit("browser_request", id=req_id, kind=kind, **payload)
+        done.wait(timeout=timeout)
+        with self._browser_lock:
+            self._browser_waiters.pop(req_id, None)
+        return box[0]
 
     def start(self) -> None:
         """Passa a receber mensagens e envia o estado inicial."""
@@ -223,7 +268,7 @@ class Bridge:
         eyes.frame_listener = lambda frame: self.emit("eyes_frame", **{k: v for k, v in frame.items() if k != "type"})
         eyes.stopped_listener = lambda reason: self.emit("notice", text=reason, style="warn")
 
-    def emit(self, kind: str, **data: Any) -> None:
+    def emit(self, kind: str, /, **data: Any) -> None:
         """Envia um evento, por qualquer thread."""
         if kind == "state_refresh":
             # Pedido interno de atualizar o estado da janela: envia imediatamente, sem passar para a janela
@@ -398,15 +443,15 @@ class Bridge:
                 continue
             if kind == "message":
                 quiet = bool(message.get("quiet"))
-                self._messages.put((str(message.get("text") or ""), quiet))
+                self._messages.put((str(message.get("text") or ""), quiet, message.get("page_context")))
                 if not quiet:
                     self._skip.set()
             elif kind == "listen":
-                self._messages.put((prompt.LISTEN, False))
+                self._messages.put((prompt.LISTEN, False, message.get("page_context")))
             elif kind == "skip":
                 self._skip.set()
                 if not self._busy:
-                    self._messages.put(("", False))
+                    self._messages.put(("", False, None))
             elif kind == "cancel":
                 self._interrupt()
             elif kind == "answer":
@@ -415,6 +460,24 @@ class Bridge:
                 except (ValueError, TypeError):
                     answer_id = 0
                 self._answers.put((answer_id, message.get("allow") is True))
+            elif kind == "browser_response":
+                try:
+                    req_id = int(message.get("id") or 0)
+                except (ValueError, TypeError):
+                    req_id = 0
+                with self._browser_lock:
+                    waiter = self._browser_waiters.get(req_id)
+                if waiter is not None:
+                    done, box = waiter
+                    data = message.get("data")
+                    box[0] = data if isinstance(data, dict) else {}
+                    done.set()
+            elif kind == "konstela_hello":
+                self.enable_konstela()
+                self.send_state()
+            elif kind == "unload":
+                if not self._busy:
+                    threading.Thread(target=llm.unload, daemon=True, name="unload-modelo").start()
             elif kind == "eyes_preview":
                 from eyes.manager import eyes
 
@@ -442,7 +505,15 @@ class Bridge:
     def _close(self) -> None:
         """A janela fechou: nega o que estiver pendente, cancela o pedido atual e encerra."""
         self._closed = True
-        self._messages.put((prompt.EXIT, False))
+        if self._konstela:
+            from skills.konstela.skill import attach_host
+
+            attach_host(None)
+        with self._browser_lock:
+            for done, _box in self._browser_waiters.values():
+                done.set()
+            self._browser_waiters.clear()
+        self._messages.put((prompt.EXIT, False, None))
         self._answers.put((0, False))
         self._interrupt()
         timer = threading.Timer(_EXIT_SECONDS, os._exit, (0,))
@@ -503,14 +574,41 @@ class Bridge:
 
     # ---- no lugar da barra de digitação, pela thread principal
 
+    @staticmethod
+    def _apply_page_context(page_ctx: Any) -> None:
+        """Anexa (ou limpa) o contexto da aba aberta do Konstela para esta resposta."""
+        if not isinstance(page_ctx, dict) or page_ctx.get("clear"):
+            if active_context.attached:
+                active_context.attached = False
+                active_context.clear()
+            return
+        url = str(page_ctx.get("url") or "").strip()
+        title = str(page_ctx.get("title") or "").strip()
+        selection = str(page_ctx.get("selection") or "").strip()
+        text = str(page_ctx.get("text") or "").strip()
+        if not text and not selection:
+            if active_context.attached:
+                active_context.attached = False
+                active_context.clear()
+            return
+        body = (f"[Trecho selecionado]\n{selection}\n\n{text}" if selection else text)[:16_000]
+        label = title or url or "página aberta"
+        if url:
+            body = f"URL: {url}\nTítulo: {label}\n\n{body}"
+        active_context.attach(label, body)
+
     def get(self, timeout: Optional[float]) -> Optional[str]:
         """Próxima mensagem (vazia se só pediram para concluir a fala), ou None se o prazo acabar."""
         if self._closed:
             return prompt.EXIT
         try:
-            text, self._quiet = self._messages.get(timeout=timeout) if timeout != 0 else self._messages.get_nowait()
+            text, self._quiet, page_ctx = (
+                self._messages.get(timeout=timeout) if timeout != 0 else self._messages.get_nowait()
+            )
         except queue.Empty:
             return None
+        if self._konstela and text not in (prompt.EXIT, ""):
+            self._apply_page_context(page_ctx)
         if text == prompt.LISTEN and config.LISTEN_ENABLED:
             # O microfone já está em uso: o botão equivale a Enter
             return ""
@@ -573,7 +671,7 @@ class Bridge:
         return allowed
 
 
-def start() -> Bridge:
+def start(*, konstela: bool = False) -> Bridge:
     """Reserva a entrada e a saída padrão para a conversa com a janela e começa a atendê-la."""
     source, target = os.dup(0), os.dup(1)
     # Bibliotecas e programas chamados daqui não podem ler as mensagens nem escrever no meio delas
@@ -581,7 +679,7 @@ def start() -> Bridge:
     os.dup2(null, 0)
     os.close(null)
     os.dup2(2, 1)
-    bridge = Bridge(source, target)
+    bridge = Bridge(source, target, konstela=konstela)
     bridge.start()
     prompt.use(bridge)
     return bridge

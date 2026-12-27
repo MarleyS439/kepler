@@ -233,6 +233,13 @@ class BrowserSkill(Skill):
                 return f"🛡️ Bloqueio de Segurança: URL bloqueada ({validated})."
 
         try:
+            from skills.konstela.skill import current_host
+
+            host = current_host()
+            if host is not None:
+                host.send_action("navigate", url=target_url, newTab=True, private=False)
+                title_info = f"'{target_title}'" if target_title else target_url
+                return f"🌐 Aberto no Konstela: {title_info} ({target_url})"
             subprocess.Popen(
                 ["xdg-open", target_url],
                 stdout=subprocess.DEVNULL,
@@ -420,6 +427,19 @@ class BrowserSkill(Skill):
 
         self._last_search_results = results
         note_found_urls(item.get("url", "") for item in results)
+        try:
+            from skills.konstela.skill import current_host
+            from ui import events
+
+            if current_host() is not None:
+                events.emit(
+                    "search_results",
+                    query=query,
+                    engine=engine_used,
+                    results=[{"title": r["title"], "snippet": r.get("snippet", ""), "url": r.get("url", "")} for r in results[:4]],
+                )
+        except Exception:
+            pass
 
         formatted = [f"Busca '{query}' ({engine_used}):"]
         for idx, r in enumerate(results[:4], 1):

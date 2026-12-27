@@ -92,6 +92,10 @@ CATALOG: Dict[str, Info] = {
         ("list", "Listar as abertas"), ("check", "Ver quem usa uma porta"), ("connections", "Ver conexões"))),
     "docker": Info("Docker", "utilities-system-monitor", "Computador", "Parar e reiniciar containers", (
         ("ps list", "Listar containers"), ("stats", "Ver o consumo"), ("start", "Iniciar"), ("stop", "Parar"), ("restart", "Reiniciar"))),
+    "konstela": Info("Konstela", "internet-web-browser", "Navegador", "", (
+        ("navigate", "Abrir sites no Konstela"), ("search", "Pesquisar no navegador"),
+        ("tab", "Gerenciar abas, zoom e favoritos"), ("scroll", "Rolar a página"),
+        ("read_page", "Ler o texto da aba atual"), ("read_screen", "Capturar e ler a tela da aba"))),
 }
 
 
