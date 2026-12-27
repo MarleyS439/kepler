@@ -39,11 +39,17 @@ class KonstelaIntegrationTests(unittest.TestCase):
         active_context.clear()
 
     def test_skill_available_only_when_host_attached(self) -> None:
+        from config.config import build_system_prompt
+
         skill = KonstelaSkill()
         self.assertFalse(skill.available())
+        self.assertNotIn("MODO NAVEGADOR KONSTELA", build_system_prompt())
         host = _FakeHost()
         attach_host(host)
         self.assertTrue(skill.available())
+        prompt = build_system_prompt()
+        self.assertIn("MODO NAVEGADOR KONSTELA", prompt)
+        self.assertIn("read_screen", prompt)
         attach_host(None)
         self.assertFalse(skill.available())
 

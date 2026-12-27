@@ -548,6 +548,18 @@ def build_system_prompt(is_offline: bool = False) -> str:
             "- Formate código em blocos ``` com a linguagem e cite caminhos de arquivos e números de linha exatos, "
             "indo direto ao ponto sem rodeios."
         )
+    from skills.konstela.skill import current_host
+
+    if current_host() is not None:
+        prompt += (
+            "\n\nMODO NAVEGADOR KONSTELA (você está rodando dentro do painel lateral do navegador Konstela):\n"
+            "- Você JÁ tem acesso direto à janela aberta, às abas e à web pela ferramenta `konstela`: pode ler e capturar "
+            "a tela/janela atual (`read_screen`), ler o texto e os links da aba aberta (`read_page`, `links`), pesquisar "
+            "na web diretamente pelo Konstela (`search`) ou pela ferramenta `browser`, navegar para sites (`navigate`), "
+            "clicar em links/botões (`click`), copiar links (`copy_link`), rolar a página (`scroll`) e controlar abas (`tab`).\n"
+            "- Quando o usuário pedir para ler a tela, resumir ou verificar a página aberta, ou pesquisar/navegar na web, "
+            "use as ferramentas (`konstela` / `browser`) diretamente sem hesitar — nunca diga que não vê a tela ou que não pode navegar."
+        )
     if is_offline:
         prompt += (
             "\n- Você está OFFLINE: sem pesquisa, mapas, clima, Nextcloud ou Gemini. Se pedirem isso, avise que /online reativa."

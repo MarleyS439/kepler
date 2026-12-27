@@ -48,9 +48,10 @@ def attach_host(host: Optional[KonstelaHost]) -> None:
                 "pesquisar", "pesquise", "buscar", "busque", "navegar", "navegue", "navega",
                 "entrar", "entre", "entra", "acessar", "acesse", "clicar", "clique", "clica",
                 "print", "screenshot", "captura", "capturar", "capture",
+                "web", "internet", "copiar", "copia", "copie", "ver", "veja", "olhar", "olha", "olhe",
             },
             "konstela navegador aba abas pagina tela janela leitura captura print screenshot zoom rolar "
-            "voltar avancar recarregar favorito resumir navegar clicar link links pesquisar buscar site",
+            "voltar avancar recarregar favorito resumir navegar clicar link links pesquisar buscar site web internet",
             weight=4,
         )
     else:

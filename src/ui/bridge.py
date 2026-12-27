@@ -129,9 +129,11 @@ class Bridge:
         if self._konstela:
             return
         self._konstela = True
+        from memory.memory import refresh_system_prompt
         from skills.konstela.skill import attach_host
 
         attach_host(_KonstelaHost(self))
+        refresh_system_prompt()
 
     def request_browser(self, kind: str, timeout: float = 12.0, **payload: Any) -> Optional[Dict[str, Any]]:
         """Pede dados síncronos ao Konstela (texto da aba, captura de tela, abas abertas)."""
