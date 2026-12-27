@@ -238,7 +238,6 @@ class Agent:
 
         from core import cloud
 
-        cloud_active = bool(cloud.answering())
         native_search = cloud.has_native_search()
 
         if config.CODE_MODE and not document:
@@ -327,7 +326,6 @@ class Agent:
             if native_search and not cloud.answering():
                 # O serviço na nuvem pausou (ex.: 429) e o local assumiu: devolve 'browser' para busca local
                 native_search = False
-                cloud_active = False
                 if "browser" not in offered:
                     browser_tools = [t for t in registry.to_ollama_tools() if t["function"]["name"] == "browser"]
                     if browser_tools:
