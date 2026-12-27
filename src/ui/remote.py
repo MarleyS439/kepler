@@ -16,9 +16,10 @@ import os
 import secrets
 import socket
 import struct
+import subprocess
 import threading
 from typing import Any, Dict, List, Optional, Set
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from config.paths import BASE_DIR
 from core import wallet
@@ -85,6 +86,27 @@ def local_ips() -> List[str]:
     except OSError:
         pass
     return ips or ["127.0.0.1"]
+
+
+def pairing_uri(ip: str, port: int, token: str) -> str:
+    """URI compacto para pareamento via QR Code pelo aplicativo Android."""
+    ws_url = f"ws://{ip}:{port}/ws"
+    return f"kepler://pair?url={quote(ws_url, safe='')}&token={quote(token, safe='')}"
+
+
+def render_qr_ascii(data: str) -> str:
+    """Gera QR Code em blocos UTF-8 usando qrencode, ou vazio se indisponível."""
+    try:
+        proc = subprocess.run(
+            ["qrencode", "-t", "UTF8", "-m", "1", "-o", "-", data],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+        return proc.stdout.rstrip("\n") if proc.returncode == 0 and proc.stdout.strip() else ""
+    except OSError:
+        return ""
 
 
 def _ws_accept(client_key: str) -> str:

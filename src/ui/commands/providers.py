@@ -297,8 +297,8 @@ def _connect_nextcloud(address: str) -> "nextcloud.Account":
 
 
 def _remote(arg: str) -> None:
-    """Liga, desliga ou exibe os dados de pareamento do gateway WebSocket para o app Android."""
-    from ui.remote import local_ips, remote_gateway
+    """Liga, desliga ou exibe os dados e o QR Code de pareamento do gateway WebSocket para o app Android."""
+    from ui.remote import local_ips, pairing_uri, remote_gateway, render_qr_ascii
 
     word = normalize_input(arg)
     if word in ("off", "desligar", "parar", "stop", "0", "nao"):
@@ -320,6 +320,12 @@ def _remote(arg: str) -> None:
     else:
         rt.notice("Use /remote [on|off|rotate].", "warn", "·")
         return
-    for ip in local_ips():
+    ips = local_ips()
+    for ip in ips:
         rt.console.print(Text(f"  ws://{ip}:{port}/ws", "accent"))
     rt.console.print(Text(f"  Token: {token}", "dim2"))
+    qr = render_qr_ascii(pairing_uri(ips[0], port, token))
+    if qr:
+        rt.console.print(Text("\n  Escaneie no app Android (aba Parear → Ler QR Code):", "dim2"))
+        for line in qr.splitlines():
+            rt.console.print(Text(f"  {line}"))

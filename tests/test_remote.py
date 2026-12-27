@@ -17,7 +17,7 @@ if str(SRC_DIR) not in sys.path:
 
 from skills.android.skill import AndroidSkill  # noqa: E402
 from ui.bridge import Bridge  # noqa: E402
-from ui.remote import RemoteGateway, remote_gateway  # noqa: E402
+from ui.remote import RemoteGateway, pairing_uri, remote_gateway, render_qr_ascii  # noqa: E402
 
 
 def _ws_send_text(sock: socket.socket, text: str) -> None:
@@ -133,6 +133,15 @@ class RemoteGatewayTest(unittest.TestCase):
             out = skill.execute(action="open_url", value="https://kde.org")
         send_mock.assert_called_once_with("open_url", "https://kde.org", title="")
         self.assertIn("Aberto no celular", out)
+
+    def test_pairing_uri_and_qr_generation(self) -> None:
+        uri = pairing_uri("192.168.1.10", 8765, "tok_abc")
+        self.assertIn("kepler://pair?", uri)
+        self.assertIn("ws%3A%2F%2F192.168.1.10%3A8765%2Fws", uri)
+        self.assertIn("token=tok_abc", uri)
+        qr = render_qr_ascii(uri)
+        if qr:
+            self.assertGreater(len(qr.splitlines()), 10)
 
 
 if __name__ == "__main__":
