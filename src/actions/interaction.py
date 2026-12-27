@@ -139,13 +139,14 @@ class TerminalOutput(AgentOutput):
             self.speech.finish()
             self._show_wave(self.speech)
 
-    def abort(self) -> None:
+    def abort(self, *, quiet: bool = False) -> None:
         """Interrompe tudo após Ctrl+C."""
         if self.speech:
             self.speech.stop()
         activity.stop()
         self._close_text()
-        notice("Interrompido.", "warn", "·")
+        if not quiet:
+            notice("Interrompido.", "warn", "·")
 
     @staticmethod
     def _show_wave(speech: SpeechSession) -> None:
@@ -229,7 +230,8 @@ class Interaction:
     def _typed(line: str) -> str:
         """Registra na conversa o que foi digitado: a barra se esvazia ao enviar."""
         text = sanitize_typed(line)
-        if text:
+        suppress = prompt.consume_suppress_user_echo()
+        if text and not suppress:
             user_line(text)
         return text
 
@@ -254,9 +256,10 @@ class Interaction:
             output.finish(reply, ref)
             return reply.text
         except KeyboardInterrupt:
-            if reply is None:
+            quiet_abort = prompt.consume_suppress_abort_notice()
+            if reply is None and not quiet_abort:
                 feedback.record(text, Reply(seconds=time.monotonic() - started), by_voice, interrupted=True)
-            output.abort()
+            output.abort(quiet=quiet_abort)
             return ""
 
     @staticmethod

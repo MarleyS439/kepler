@@ -72,6 +72,8 @@ _keys: Dict[str, Optional[str]] = {}
 _models: Dict[str, List[str]] = {}
 # Até quando cada serviço fica de lado depois de falhar, e por quê
 _paused: Dict[str, Tuple[float, str]] = {}
+# Até quando um modelo específico de um provedor falhou (ex.: 429 só em gemini-2.5-flash)
+_model_paused: Dict[Tuple[str, str], Tuple[float, str]] = {}
 # Modelos que o serviço disse que saíram do ar, nesta sessão: a lista de modelos da conta ainda pode mostrá-los
 _gone: Dict[str, set] = {}
 
@@ -172,6 +174,138 @@ def resume(name: str) -> None:
     _paused.pop(name, None)
 
 
+def pause_model(name: str, chosen: str, reason: str, seconds: float = PAUSE_SECONDS) -> None:
+    """Registra falha/cota de um modelo específico na sessão para não sugeri-lo logo em seguida."""
+    if name and chosen:
+        _model_paused[(name, chosen)] = (time.monotonic() + seconds, reason)
+
+
+def model_paused(name: str, chosen: str) -> str:
+    """Motivo da pausa do modelo específico, ou vazio se liberado."""
+    until, reason = _model_paused.get((name, chosen), (0.0, ""))
+    if time.monotonic() >= until:
+        _model_paused.pop((name, chosen), None)
+        return ""
+    return reason
+
+
+def is_quota_error(reason: str) -> bool:
+    """Identifica falhas de cota/limite de taxa para priorizar alternativas com cota separada."""
+    low = (reason or "").lower()
+    return any(tok in low for tok in ("429", "cota", "limite", "esperar", "quota", "resource_exhausted", "rate_limit", "rate limit", "too many"))
+
+
+_NOISE_MODEL_WORDS = ("gemma", "-exp", "experimental", "-thinking", "deep-research", "robotics", "computer-use", "learnlm")
+
+
+def _fallback_score(name: str, model_id: str, quota_err: bool) -> Tuple[int, int, int, str]:
+    """Ordena alternativas de fallback na nuvem (menor tupla = melhor opção)."""
+    low = model_id.lower()
+    preferred = PROVIDERS[name].preferred
+    pref_idx = preferred.index(model_id) if model_id in preferred else 99
+    is_lite = any(tok in low for tok in ("flash-lite", "-lite", "-mini", "haiku"))
+    is_fast = any(tok in low for tok in ("flash", "haiku", "mini", "sonnet"))
+    is_preview = "preview" in low or bool(re.search(r"-\d{3}$", low))
+    ver = 0
+    m_ver = re.search(r"(\d+(?:\.\d+)?)", low)
+    if m_ver:
+        try:
+            ver = -int(float(m_ver.group(1)) * 10)
+        except ValueError:
+            ver = 0
+    if quota_err:
+        # Em erro de cota/limite, modelos leves/rápidos costumam ter cota maior e separada
+        tier = 0 if is_lite else (1 if is_fast else 2)
+        return (tier, ver, 1 if is_preview else 0, model_id)
+    return (0 if pref_idx < 99 else 1, pref_idx, ver + (1 if is_preview else 0), model_id)
+
+
+def fallback_options(failed_provider: str, failed_model: str, local_model: str, reason: str = "") -> List[Dict[str, Any]]:
+    """
+    Monta as opções ordenadas de fallback para exibir na interface:
+    1) Ollama local sempre como fallback padrão;
+    2) Melhor alternativa na nuvem destacada (outro provedor ativo ou modelo com mais cota);
+    3) Outras alternativas compatíveis (até 3 na nuvem).
+    """
+    quota_err = is_quota_error(reason)
+    low_reason = (reason or "").lower()
+    same_provider_blocked = any(tok in low_reason for tok in ("recusou a chave", "falta a chave", "sem crédito", "billing", "credit"))
+
+    cloud_items: List[Dict[str, Any]] = []
+    seen: set = set()
+
+    # 1) Outros provedores já configurados e disponíveis têm cota totalmente independente
+    for other in configured():
+        if other == failed_provider or paused(other):
+            continue
+        other_model = model(other)
+        if not other_model or model_paused(other, other_model) or (other, other_model) in seen:
+            continue
+        seen.add((other, other_model))
+        cloud_items.append({
+            "provider": other,
+            "model": other_model,
+            "label": f"{PROVIDERS[other].label} · {other_model}",
+            "badge": "Melhor alternativa",
+            "reason": "Outro provedor configurado (cota independente) · Troca e reinicia",
+            "is_default": False,
+            "recommended": False,
+        })
+
+    # 2) Modelos alternativos no mesmo provedor (se a chave/crédito for válido)
+    if failed_provider in PROVIDERS and not same_provider_blocked:
+        pool = models(failed_provider) or list(PROVIDERS[failed_provider].preferred)
+        gone = _gone.get(failed_provider, set())
+        filtered = [
+            m for m in pool
+            if m and m != failed_model and m not in gone
+            and not model_paused(failed_provider, m)
+            and not any(noise in m.lower() for noise in _NOISE_MODEL_WORDS)
+        ]
+        filtered.sort(key=lambda m: _fallback_score(failed_provider, m, quota_err))
+        info = PROVIDERS[failed_provider]
+        for alt in filtered:
+            if (failed_provider, alt) in seen:
+                continue
+            seen.add((failed_provider, alt))
+            low_alt = alt.lower()
+            why = (
+                "Modelo leve com maior cota · Troca e reinicia"
+                if quota_err and any(tok in low_alt for tok in ("lite", "mini", "haiku", "flash"))
+                else "Modelo alternativo · Troca e reinicia"
+            )
+            cloud_items.append({
+                "provider": failed_provider,
+                "model": alt,
+                "label": f"{info.label} · {alt}",
+                "badge": "Alternativa",
+                "reason": why,
+                "is_default": False,
+                "recommended": False,
+            })
+            if len(cloud_items) >= 3:
+                break
+
+    cloud_items = cloud_items[:3]
+    if cloud_items:
+        cloud_items[0]["recommended"] = True
+        cloud_items[0]["badge"] = "Melhor alternativa"
+
+    options: List[Dict[str, Any]] = []
+    if local_model:
+        options.append({
+            "provider": "local",
+            "model": local_model,
+            "label": f"Ollama local · {local_model}",
+            "badge": "Fallback padrão",
+            "reason": "LLM local sem limite de cota · Padrão automático (clique para fixar e reiniciar)",
+            "is_default": True,
+            "recommended": not cloud_items,
+        })
+    options.extend(cloud_items)
+    return options
+
+
 def model(name: str) -> str:
     from config import config
 
@@ -186,6 +320,7 @@ def set_model(name: str, chosen: str) -> None:
     config.BRAIN_MODELS[name] = chosen
     settings.save(brain_models=config.BRAIN_MODELS)
     _paused.pop(name, None)
+    _model_paused.pop((name, chosen), None)
 
 
 def label(name: str = "") -> str:
@@ -356,10 +491,11 @@ def _raise_for(response: requests.Response, info: Provider) -> None:
         body = {}
     error = body.get("error") if isinstance(body, dict) else None
     message = (error.get("message") if isinstance(error, dict) else str(error or "")) or response.reason
+    low = message.lower()
+    if response.status_code == 429 or any(tok in low for tok in ("quota", "resource_exhausted", "rate_limit", "rate limit")):
+        raise CloudError(f"o {info.label} pediu para esperar (limite de uso ou cota): {message[:160]}")
     if response.status_code in (401, 403):
         raise CloudError(f"o {info.label} recusou a chave")
-    if response.status_code == 429:
-        raise CloudError(f"o {info.label} pediu para esperar (limite de uso ou cota): {message[:160]}")
     if response.status_code == 404 or "no longer available" in message.lower():
         suggested = re.search(r"\buse (?:models/)?([\w.-]+-[\w.-]*\d[\w.-]*)", message)
         raise ModelGone(f"o {info.label} tirou do ar o modelo escolhido: {message[:160]}", suggested[1].rstrip(".") if suggested else "")
@@ -483,6 +619,14 @@ def _gemini(info: Provider, value: str, chosen: str, messages: List[Dict[str, An
     tokens, truncated = 0, False
     with _post_optional_tools(url, {"x-goog-api-key": value}, body, info) as response:
         for event in _events(response):
+            if event.get("error"):
+                err = event["error"]
+                err_msg = (err.get("message") if isinstance(err, dict) else str(err)) or "erro no stream"
+                err_code = err.get("code") if isinstance(err, dict) else None
+                low_err = err_msg.lower()
+                if err_code == 429 or "quota" in low_err or "resource_exhausted" in low_err or "rate" in low_err:
+                    raise CloudError(f"o {info.label} pediu para esperar (limite de uso ou cota): {err_msg[:160]}")
+                raise CloudError(f"o {info.label} interrompeu a resposta: {err_msg[:160]}")
             candidate = (event.get("candidates") or [{}])[0]
             for part in (candidate.get("content") or {}).get("parts") or []:
                 if part.get("text") and not part.get("thought"):

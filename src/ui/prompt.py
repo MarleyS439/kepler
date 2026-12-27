@@ -588,6 +588,24 @@ def skip_requested() -> bool:
     return sys.stdin.isatty() and poll() is not None
 
 
+def consume_suppress_user_echo() -> bool:
+    """Evita duplicar a bolha do usuário quando uma troca de fallback reenvia o mesmo pedido."""
+    fn = getattr(_bar, "consume_suppress_user_echo", None)
+    return bool(fn()) if fn else False
+
+
+def consume_suppress_abort_notice() -> bool:
+    """Suprime o aviso genérico 'Interrompido.' quando a troca de modelo reinicia o pedido."""
+    fn = getattr(_bar, "consume_suppress_abort_notice", None)
+    return bool(fn()) if fn else False
+
+
+def consume_drop_aborted_history() -> bool:
+    """Remove o turno abortado do histórico para evitar poluição antes de reiniciar no novo modelo."""
+    fn = getattr(_bar, "consume_drop_aborted_history", None)
+    return bool(fn()) if fn else False
+
+
 def forget_secret(secret: str) -> None:
     """Esquece as linhas digitadas com um segredo (no histórico das setas e no arquivo). Sem a barra, não há o que esquecer."""
     if _bar and secret:

@@ -28,6 +28,7 @@ from config import config
 from core import feedback, llm, settings, version, wallet
 from memory import conversations, instructions, preferences
 from memory.active_context import active_context
+from memory.fast_cache import fast_cache
 from memory.memory import get_history_token_estimate
 from skills import policy
 from skills.maps import location
@@ -98,7 +99,7 @@ class Bridge:
         self._in = os.fdopen(source, "r", encoding="utf-8", errors="replace")
         self._out = os.fdopen(target, "w", encoding="utf-8")
         self._write_lock = threading.Lock()
-        self._messages: "queue.Queue[Tuple[str, bool, Any]]" = queue.Queue()
+        self._messages: "queue.Queue[Tuple[str, bool, Any, bool]]" = queue.Queue()
         self._answers: "queue.Queue[Tuple[int, bool]]" = queue.Queue()
         self._queries: "queue.Queue[Dict[str, Any]]" = queue.Queue()
         self._browser_lock = threading.Lock()
@@ -109,6 +110,15 @@ class Bridge:
         self._completer = AssistantCompleter()
         self._ask_id = 0
         self._busy = False
+        self._can_interrupt = False
+        self._interrupted_this_turn = False
+        self._interrupt_lock = threading.Lock()
+        self._suppress_user_echo = False
+        self._suppress_abort_notice = False
+        self._drop_aborted_history = False
+        self._last_user_query = ""
+        self._last_user_page_context: Any = None
+        self._pending_listen_page_context: Any = None
         self._closed = False
         # Serviços na nuvem cujos modelos estão sendo lidos em segundo plano
         self._loading_models: Set[str] = set()
@@ -146,9 +156,11 @@ class Bridge:
             req_id = self._browser_req_id
             self._browser_waiters[req_id] = (done, box)
         self.emit("browser_request", id=req_id, kind=kind, **payload)
-        done.wait(timeout=timeout)
-        with self._browser_lock:
-            self._browser_waiters.pop(req_id, None)
+        try:
+            done.wait(timeout=timeout)
+        finally:
+            with self._browser_lock:
+                self._browser_waiters.pop(req_id, None)
         return box[0]
 
     def start(self) -> None:
@@ -276,6 +288,13 @@ class Bridge:
             # Pedido interno de atualizar o estado da janela: envia imediatamente, sem passar para a janela
             self.send_state()
             return
+        if kind == "user":
+            text_u = str(data.get("text") or "").strip()
+            if text_u and not text_u.startswith("/"):
+                self._last_user_query = text_u
+                if self._pending_listen_page_context is not None:
+                    self._last_user_page_context = self._pending_listen_page_context
+                    self._pending_listen_page_context = None
         if self._quiet:
             if kind == "user":
                 return
@@ -450,14 +469,22 @@ class Bridge:
                 continue
             if kind == "message":
                 quiet = bool(message.get("quiet"))
-                self._messages.put((str(message.get("text") or ""), quiet, message.get("page_context")))
+                raw_text = str(message.get("text") or "")
+                page_ctx = message.get("page_context")
+                if not quiet and raw_text.strip() and not raw_text.strip().startswith("/"):
+                    self._last_user_query = raw_text.strip()
+                    self._last_user_page_context = page_ctx
+                self._messages.put((raw_text, quiet, page_ctx, True))
                 if not quiet:
                     self._skip.set()
             elif kind == "listen":
                 # Barge-in imediato: se o assistente ainda estiver falando, interrompe antes de gravar
                 if self._busy:
                     self._skip.set()
-                self._messages.put((prompt.LISTEN, False, message.get("page_context")))
+                self._pending_listen_page_context = message.get("page_context")
+                self._messages.put((prompt.LISTEN, False, message.get("page_context"), True))
+            elif kind == "fallback_switch":
+                self._handle_fallback_switch(message)
             elif kind == "voice_settings":
                 if message.get("voice"):
                     config.set_piper_voice(str(message["voice"]))
@@ -470,7 +497,7 @@ class Bridge:
             elif kind == "skip":
                 self._skip.set()
                 if not self._busy:
-                    self._messages.put(("", False, None))
+                    self._messages.put(("", False, None, True))
             elif kind == "cancel":
                 self._interrupt()
             elif kind == "answer":
@@ -536,17 +563,78 @@ class Bridge:
             for done, _box in self._browser_waiters.values():
                 done.set()
             self._browser_waiters.clear()
-        self._messages.put((prompt.EXIT, False, None))
+        self._messages.put((prompt.EXIT, False, None, True))
         self._answers.put((0, False))
         self._interrupt()
         timer = threading.Timer(_EXIT_SECONDS, os._exit, (0,))
         timer.daemon = True
         timer.start()
 
-    def _interrupt(self) -> None:
-        if self._busy:
-            # Só um sinal na própria thread principal interrompe uma leitura de rede em andamento
+    def _apply_fallback_selection(self, prov: str, chosen: str) -> str:
+        """Troca imediatamente o modelo ativo (Ollama local ou nuvem) e limpa pausas/cache."""
+        from core import cloud
+
+        if prov in ("local", "ollama"):
+            config.set_brain("local")
+            if chosen and chosen != config.OLLAMA_MODEL:
+                config.set_model(chosen)
+                settings.save(brain="local", model=config.OLLAMA_MODEL)
+            fast_cache.clear()
+            llm.warmup_async()
+            return f"Ollama local ({config.OLLAMA_MODEL})"
+        info = cloud.provider(prov)
+        if not info:
+            return config.model_label()
+        if chosen:
+            cloud.set_model(info.name, chosen)
+        config.set_brain(info.name, chosen)
+        cloud.resume(info.name)
+        fast_cache.clear()
+        return f"{info.label} ({cloud.model(info.name)})"
+
+    def _handle_fallback_switch(self, message: Dict[str, Any]) -> None:
+        """Troca para o modelo clicado no card de fallback, interrompe o turno atual e reinicia a consulta."""
+        prov = str(message.get("provider") or "").strip().lower()
+        chosen = str(message.get("model") or "").strip()
+        if not prov:
+            return
+        retry = message.get("retry", True) is not False
+        target_label = self._apply_fallback_selection(prov, chosen)
+        self.send_state()
+        self._queries.put({"type": "details"})
+
+        retry_query = str(message.get("text") or self._last_user_query or "").strip()
+        page_ctx = message.get("page_context") if "page_context" in message else self._last_user_page_context
+        if not (retry and retry_query):
+            self.emit("notice", text=f"Modelo alterado para {target_label}.", style="ok")
+            return
+
+        # Barge-in na voz e interrupção limpa do processamento em andamento antes de reprocessar no novo modelo
+        self._skip.set()
+        interrupted = False
+        with self._interrupt_lock:
+            self._messages.put((retry_query, False, page_ctx, False))
+            if self._busy and self._can_interrupt and not self._interrupted_this_turn:
+                self._interrupted_this_turn = True
+                self._suppress_abort_notice = True
+                self._drop_aborted_history = True
+                interrupted = True
+        msg_txt = (
+            f"Trocado para {target_label}. Interrompendo processamento anterior e reiniciando…"
+            if interrupted
+            else f"Trocado para {target_label}. Reiniciando processamento…"
+        )
+        self.emit("notice", text=msg_txt, style="ok")
+        if interrupted:
             signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+
+    def _interrupt(self) -> None:
+        with self._interrupt_lock:
+            if not (self._busy and self._can_interrupt and not self._interrupted_this_turn):
+                return
+            self._interrupted_this_turn = True
+        # Só um sinal na própria thread principal interrompe uma leitura de rede em andamento
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
 
     def _query_loop(self) -> None:
         """Consultas que podem demorar, como a lista de modelos, sem atrasar o botão de cancelar."""
@@ -623,16 +711,29 @@ class Bridge:
             active_context.attached = False
             active_context.set_active_document(label, url, "web", body)
 
+    def consume_suppress_user_echo(self) -> bool:
+        val, self._suppress_user_echo = self._suppress_user_echo, False
+        return val
+
+    def consume_suppress_abort_notice(self) -> bool:
+        val, self._suppress_abort_notice = self._suppress_abort_notice, False
+        return val
+
+    def consume_drop_aborted_history(self) -> bool:
+        val, self._drop_aborted_history = self._drop_aborted_history, False
+        return val
+
     def get(self, timeout: Optional[float]) -> Optional[str]:
         """Próxima mensagem (vazia se só pediram para concluir a fala), ou None se o prazo acabar."""
         if self._closed:
             return prompt.EXIT
         try:
-            text, self._quiet, page_ctx = (
+            text, self._quiet, page_ctx, echo_user = (
                 self._messages.get(timeout=timeout) if timeout != 0 else self._messages.get_nowait()
             )
         except queue.Empty:
             return None
+        self._suppress_user_echo = not echo_user
         if self._konstela and text not in (prompt.EXIT, ""):
             self._apply_page_context(page_ctx)
         if text == prompt.LISTEN and config.LISTEN_ENABLED:
@@ -644,14 +745,24 @@ class Bridge:
     def working(self) -> Iterator[None]:
         """Marca o período em que o assistente está ocupado com um pedido."""
         self._skip.clear()
-        self._busy = True
+        with self._interrupt_lock:
+            self._busy = True
+            self._can_interrupt = True
+            self._interrupted_this_turn = False
+            self._suppress_abort_notice = False
+            self._drop_aborted_history = False
         self.emit("busy", value=True)
         try:
             yield
         finally:
             if self._konstela and active_context.attached:
                 active_context.attached = False
-            self._busy = False
+            with self._interrupt_lock:
+                self._can_interrupt = False
+                self._interrupted_this_turn = False
+                self._suppress_abort_notice = False
+                self._drop_aborted_history = False
+                self._busy = False
             self._keep_mode()
             self.emit("busy", value=False)
             self.send_state()

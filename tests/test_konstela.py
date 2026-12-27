@@ -484,6 +484,8 @@ class KonstelaIntegrationTests(unittest.TestCase):
 
         try:
             with (
+                mock.patch("core.cloud.answering", return_value=""),
+                mock.patch("core.cloud.has_native_search", return_value=False),
                 mock.patch("skills.browser.skill.BrowserSkill._multi_search", return_value="1. Loja Exemplo\n   Link: https://example.com\n[TRECHO DE https://example.com]\nTVs"),
                 mock.patch("core.llm.stream_chat", side_effect=fake_stream),
             ):
@@ -492,6 +494,91 @@ class KonstelaIntegrationTests(unittest.TestCase):
             self.assertIn("konstela", reply.tools)
         finally:
             memory.reset_history()
+
+    def test_cloud_quota_fallback_options_prioritize_local_default_and_best_alt(self) -> None:
+        from config import config
+        from core import cloud
+
+        saved_models = dict(cloud._models)
+        saved_paused = dict(cloud._paused)
+        saved_model_paused = dict(cloud._model_paused)
+        saved_brain_models = dict(config.BRAIN_MODELS)
+        try:
+            config.BRAIN_MODELS["gemini"] = "gemini-2.5-flash"
+            cloud._models["gemini"] = ["gemma-3-27b-it", "gemini-2.5-pro", "gemini-2.5-flash-lite", "gemini-2.5-flash"]
+            cloud.pause_model("gemini", "gemini-2.5-flash", "429 quota")
+            with mock.patch.object(cloud, "configured", return_value=["gemini"]):
+                opts = cloud.fallback_options(
+                    "gemini",
+                    "gemini-2.5-flash",
+                    "qwen2.5:3b-instruct",
+                    "o Gemini pediu para esperar (limite de uso ou cota): quota exceeded",
+                )
+            self.assertGreaterEqual(len(opts), 2)
+            self.assertEqual(opts[0]["provider"], "local")
+            self.assertEqual(opts[0]["model"], "qwen2.5:3b-instruct")
+            self.assertTrue(opts[0]["is_default"])
+            # Melhor alternativa na nuvem deve priorizar gemini-2.5-flash-lite (mais cota) e excluir gemma/falhado
+            cloud_alts = [o for o in opts if o["provider"] != "local"]
+            self.assertEqual(cloud_alts[0]["model"], "gemini-2.5-flash-lite")
+            self.assertTrue(cloud_alts[0]["recommended"])
+            self.assertNotIn("gemini-2.5-flash", [o["model"] for o in cloud_alts])
+            self.assertNotIn("gemma-3-27b-it", [o["model"] for o in cloud_alts])
+        finally:
+            config.BRAIN_MODELS.clear()
+            config.BRAIN_MODELS.update(saved_brain_models)
+            cloud._models.clear()
+            cloud._models.update(saved_models)
+            cloud._paused.clear()
+            cloud._paused.update(saved_paused)
+            cloud._model_paused.clear()
+            cloud._model_paused.update(saved_model_paused)
+
+    def test_bridge_fallback_switch_cancels_active_turn_and_requeues_query(self) -> None:
+        import os
+        import signal
+        from config import config
+        from core import cloud
+        from ui.bridge import Bridge
+
+        r1, w1 = os.pipe()
+        r2, w2 = os.pipe()
+        os.close(w1)
+        os.close(r2)
+        bridge = Bridge(r1, w2, konstela=True)
+        bridge._last_user_query = "pesquise uma TV Samsung 4k"
+        bridge._last_user_page_context = {"url": "https://example.com"}
+        events_out = []
+        bridge.emit = lambda kind, **kw: events_out.append((kind, kw))
+
+        prev_brain = config.BRAIN
+        prev_models = dict(config.BRAIN_MODELS)
+        try:
+            with bridge._interrupt_lock:
+                bridge._busy = True
+                bridge._can_interrupt = True
+                bridge._interrupted_this_turn = False
+            with (
+                mock.patch("core.settings.save"),
+                mock.patch("ui.bridge.signal.pthread_kill") as sig_mock,
+            ):
+                bridge._handle_fallback_switch({"provider": "gemini", "model": "gemini-2.5-flash-lite", "retry": True})
+            sig_mock.assert_called_once()
+            self.assertEqual(sig_mock.call_args.args[1], signal.SIGINT)
+            self.assertEqual(config.BRAIN, "gemini")
+            self.assertEqual(cloud.model("gemini"), "gemini-2.5-flash-lite")
+            self.assertTrue(bridge.consume_suppress_abort_notice())
+            self.assertTrue(bridge.consume_drop_aborted_history())
+            requeued = bridge.get(0)
+            self.assertEqual(requeued, "pesquise uma TV Samsung 4k")
+            self.assertTrue(bridge.consume_suppress_user_echo())
+            self.assertTrue(any(k == "notice" and "reiniciando" in d.get("text", "").lower() for k, d in events_out))
+        finally:
+            config.BRAIN = prev_brain
+            config.BRAIN_MODELS.clear()
+            config.BRAIN_MODELS.update(prev_models)
+            bridge._in.close()
+            bridge._out.close()
 
 
 if __name__ == "__main__":

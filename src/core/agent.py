@@ -127,7 +127,12 @@ class Agent:
             self._drop_current_turn()
             out.text(reply.text)
         except KeyboardInterrupt:
-            HISTORY.append({"role": "assistant", "content": (reply.text + " [interrompido pelo usuário]").strip()})
+            from ui import prompt
+
+            if prompt.consume_drop_aborted_history():
+                self._drop_current_turn()
+            else:
+                HISTORY.append({"role": "assistant", "content": (reply.text + " [interrompido pelo usuário]").strip()})
             raise
         reply.seconds = time.monotonic() - started
         return reply
@@ -315,6 +320,16 @@ class Agent:
         compact_limit = 1400 if config.KONSTELA_MODE else 380
         for turn in range(max_turns):
             last_turn = turn == max_turns - 1
+            if native_search and not cloud.answering():
+                # O serviço na nuvem pausou (ex.: 429) e o local assumiu: devolve 'browser' para busca local
+                native_search = False
+                cloud_active = False
+                if "browser" not in offered:
+                    browser_tools = [t for t in registry.to_ollama_tools() if t["function"]["name"] == "browser"]
+                    if browser_tools:
+                        tools = list(tools) + browser_tools
+                        offered = {t["function"]["name"] for t in tools}
+                        extra_tool_names = [n for n in extra_tool_names if n != "browser"]
             # As ferramentas entram logo antes da pergunta, e não no início: assim toda a conversa
             # anterior continua aproveitada do cache do modelo.
             turn_tools = [] if last_turn else tools
