@@ -1009,6 +1009,20 @@ class CliRemoteAdapter:
                     self._gw.broadcast({"type": "text", "delta": content})
             self.send_state()
             self.send_remote_details()
+        elif kind == "delete_conversation":
+            from memory import conversations
+            from memory.memory import reset_history
+
+            conv_id = str(message.get("id") or "").strip()
+            if conv_id:
+                was_current = conv_id == conversations.current()
+                conversations.delete(conv_id)
+                if was_current:
+                    reset_history()
+                    self._gw.broadcast({"type": "clear"})
+                self._gw.broadcast({"type": "conversations_list", "items": conversations.listing(limit=40)})
+                self.send_state()
+                self.send_remote_details()
 
     def _run_prompt(self, text: str) -> None:
         from actions.interaction import TerminalOutput

@@ -1319,6 +1319,23 @@ def _tint_svg_icon(path: Path, color: QColor, alpha: float = 1.0) -> QIcon:
 
 def _icon(name: str) -> QIcon:
     path = ICONS / f"{name}.svg"
+    if name == "kepler":
+        # Usa sempre o ícone novo das pastas themes/ (em vez do kepler.svg solto antigo)
+        icon = QIcon()
+        for rel in (
+            "themes/oxygen/16x16/apps/kepler.png",
+            "themes/oxygen/22x22/apps/kepler.png",
+            "themes/oxygen/32x32/apps/kepler.png",
+            "themes/oxygen/48x48/apps/kepler.png",
+            "themes/oxygen/64x64/apps/kepler.png",
+            "themes/oxygen/128x128/apps/kepler.png",
+            "themes/oxygen/256x256/apps/kepler.png",
+        ):
+            p = ICONS / rel
+            if p.exists():
+                icon.addFile(str(p))
+        if not icon.isNull():
+            return icon
     if name.startswith("kepler-tray") and path.exists():
         # Colorimos pela paleta ativa garantindo alto contraste no painel escuro:
         # no estado ativo, clareia o Highlight se ele for escuro demais (ex.: #227a9f).

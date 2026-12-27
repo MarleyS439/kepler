@@ -668,6 +668,19 @@ class Bridge:
             self.emit("clear")
             self.send_state()
             self.send_remote_details()
+        elif kind == "delete_conversation":
+            from memory.memory import reset_history
+
+            conv_id = str(message.get("id") or "").strip()
+            if conv_id:
+                was_current = conv_id == conversations.current()
+                conversations.delete(conv_id)
+                if was_current:
+                    reset_history()
+                    self.emit("clear")
+                self.emit("conversations_list", items=conversations.listing(limit=50))
+                self.send_state()
+                self.send_remote_details()
 
     def _read_loop(self) -> None:
         for line in self._in:
