@@ -274,9 +274,14 @@ class Agent:
                 # Etapa visível: a memória é consultada antes de o modelo ser chamado
                 out.thinking("Consultando a memória")
                 tools = registry.to_ollama_tools(query=query)
+        _ASKS_ABOUT_TOOLS_RE = re.compile(
+            r"\b(?:ferramenta|ferramentas|tool|tools|habilidade|habilidades|skill|skills|recursos?)\b",
+            re.IGNORECASE,
+        )
+        asks_tools = bool(_ASKS_ABOUT_TOOLS_RE.search(query))
         if document:
             reply.outside = True
-        elif not config.KONSTELA_MODE and not _is_fresh_code(query):
+        elif not config.KONSTELA_MODE and not _is_fresh_code(query) and not asks_tools:
             question = self._recall(query, question, reply, out)
             if reply.from_memory and not active_context.has_action_intent(query):
                 # "qual o IP do meu servidor?" com o IP anotado: oferecer a ferramenta de rede só faria o modelo
@@ -303,9 +308,13 @@ class Agent:
         if native_search and tools:
             tools = [t for t in tools if t["function"]["name"] != "browser"]
 
-        extra_tool_names: List[str] = []
-        # Descoberta em 2 estágios: só adiciona a meta-tool load_tool quando há tools oferecidas
-        # e nunca cai silenciosamente para all_tools fora de turn_tools.
+        all_available_tools = registry.to_ollama_tools() if (tools or asks_tools) else []
+        present_names = {t["function"]["name"] for t in tools}
+        extra_tool_names: List[str] = [
+            t["function"]["name"] for t in all_available_tools if t["function"]["name"] not in present_names
+        ]
+        # Descoberta em 2 estágios: adiciona a meta-tool load_tool quando há tools oferecidas ou
+        # quando o usuário pergunta pelas ferramentas disponíveis; resolve_call continua restrito a turn_tools.
         load_tool_schema: Dict[str, Any] = {
             "type": "function",
             "function": {
@@ -318,7 +327,7 @@ class Agent:
                 },
             },
         }
-        if tools and not any(t["function"]["name"] == "load_tool" for t in tools):
+        if (tools or (asks_tools and extra_tool_names)) and not any(t["function"]["name"] == "load_tool" for t in tools):
             tools = list(tools) + [load_tool_schema]
 
         # Pedido de gráfico: a ferramenta plot vai junto mesmo num "faz" ou "não plotou nada", e o modelo recebe

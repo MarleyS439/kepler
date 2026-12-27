@@ -53,7 +53,10 @@ def render_tools(tools: List[Dict[str, Any]], extra_names: Optional[Iterable[str
     rendered = _INSTRUCTIONS.format(tools="\n".join(json.dumps(tool, ensure_ascii=False, separators=(",", ":")) for tool in tools))
     extras = [name for name in (extra_names or ()) if name]
     if extras:
-        rendered += f"\nOutras habilidades disponíveis no Kepler se o pedido precisar: {', '.join(sorted(extras))}."
+        rendered += (
+            "\nOutras habilidades disponíveis neste PC (chame `load_tool` com os nomes em `names` para carregar antes de usar): "
+            f"{', '.join(sorted(extras))}."
+        )
     return rendered
 
 

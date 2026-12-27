@@ -583,11 +583,9 @@ def _web_rule() -> str:
         )
     if _konstela_installed():
         return (
-            "- NAVEGAÇÃO WEB: o navegador Konstela está instalado neste computador. Para pesquisas rápidas de fatos, "
-            "clima ou notícias, use `browser` ('search'). Para abrir sites visualmente, pesquisar no Konstela, tocar "
-            "música/vídeo no YouTube ou focar a janela (inclusive se o usuário citar 'konstela' ou 'skydive'), use "
-            "`konstela` (`navigate`, `search`, `play`, `focus`, `stay`). Ações de DOM ao vivo (`inspect`, `click`, "
-            "`type`, `select`) exigem o painel lateral do Kepler aberto dentro do Konstela.\n"
+            "- NAVEGAÇÃO WEB: fatos/clima/notícias: `browser` ('search'). Abrir sites, YouTube ou modo 'skydive' "
+            "no Konstela: `konstela` (`navigate`, `search`, `play`, `focus`, `stay`). DOM ao vivo (`inspect`, "
+            "`click`, `type`) exige o painel do Kepler dentro do Konstela.\n"
         )
     return (
         "- NAVEGAÇÃO WEB: para pesquisas rápidas use `browser` 'search'. Para abrir um site na tela use `browser` 'open' "

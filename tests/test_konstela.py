@@ -44,7 +44,10 @@ class KonstelaIntegrationTests(unittest.TestCase):
         from skills.registry import registry
 
         skill = KonstelaSkill()
-        self.assertFalse(skill.available())
+        with mock.patch("skills.konstela.skill._konstela_bin", return_value=None):
+            self.assertFalse(skill.available())
+        with mock.patch("skills.konstela.skill._konstela_bin", return_value="/usr/bin/konstela"):
+            self.assertTrue(skill.available())
         self.assertFalse(config.KONSTELA_MODE)
         self.assertNotIn("REGRAS DO NAVEGADOR", build_system_prompt())
         host = _FakeHost()
@@ -62,7 +65,8 @@ class KonstelaIntegrationTests(unittest.TestCase):
         self.assertIn("navegador", blocked.lower())
 
         attach_host(None)
-        self.assertFalse(skill.available())
+        with mock.patch("skills.konstela.skill._konstela_bin", return_value=None):
+            self.assertFalse(skill.available())
         self.assertFalse(config.KONSTELA_MODE)
 
     def test_navigate_blocks_private_network_and_opens_public_url(self) -> None:

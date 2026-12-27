@@ -116,11 +116,9 @@ def _register(server: Server) -> List[str]:
         tool_words = set(re.findall(r"[a-z0-9]{3,}", tool_name_clean)) - _STOPWORDS
         tool_weight = weight
         if "lunacy" in server_words:
-            # Prioriza camadas/páginas/documentos/componentes para criação de design em vez de deixar 'session' ocupar o topo
+            # Prioriza camadas/páginas/documentos/componentes para criação de design sem roubar palavras genéricas ('tela', 'faz', 'app')
             if tool_name_clean in ("layers", "documents", "pages", "components"):
                 tool_weight = weight + 2
-                if tool_name_clean == "layers":
-                    tool_words |= {"faz", "fazer", "cria", "criar", "desenha", "desenhar", "tela", "app", "chat", "botao", "card", "texto", "retangulo"}
         described = [w for w in re.findall(r"[a-z0-9]{3,}", _plain(str(tool.get("description") or ""))) if w not in _STOPWORDS]
         RobustIntentRouter.add_dynamic(skill.name, server_words | tool_words,
                                        " ".join([*server_words, *tool_words, *tool_words, *described[:60]]),

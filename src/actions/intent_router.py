@@ -175,8 +175,10 @@ class RobustIntentRouter:
         elif camera and not screen and "desktop" in scores:
             scores["desktop"] = 0
 
-        # No Konstela, captura/leitura de tela usa a janela aberta (não Spectacle), e navegação na web combina 'konstela' e 'browser'
-        if "konstela" in scores:
+        # No Konstela (painel embutido), captura/leitura de tela usa a janela aberta (não Spectacle), e navegação na web combina 'konstela' e 'browser'
+        from config import config
+
+        if "konstela" in scores and config.KONSTELA_MODE:
             explicit_desktop = bool(re.search(r"\b(?:monitor|monitores|desktop|area de trabalho|spectacle|externo)\b", norm_q))
             if screen and not camera and not explicit_desktop:
                 scores["desktop"] = 0
