@@ -18,7 +18,7 @@ from config import config
 from core import llm
 from core.code_cache import code_cache, locate_code_hints
 from core.agent_rules import (
-    CHART_HINT, CHART_RETRY, KONSTELA_ACTION_RETRY, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
+    CHART_HINT, CHART_RETRY, KONSTELA_ACTION_RETRY, KONSTELA_PLAN_HINT, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
     chart_request, has_plot_code, is_deflecting_to_user, is_unsure as is_unsure,
     planned_search as planned_search, planned_search_spec, pretends_tool_use, wants_detail,
 )
@@ -308,7 +308,7 @@ class Agent:
             wants_browse = "konstela" in offered and (
                 "[TRECHO DE " not in search_result
                 or bool(re.search(
-                    r"\b(?:abr[ae]|entre|entrar|acess\w*|naveg\w*|v[aá]\s+para|cliqu\w*|interag\w*|digit\w*|preench\w*|filtr\w*|orden\w*|compr\w*|loja|produto|site|p[aá]gina|aba|leia|ler|resum\w*|melhor|pre[cç]o|modelo|compar\w*)\b",
+                    r"\b(?:abr[ae]|entre|entrar|acess\w*|naveg\w*|v[aá]\s+para|cliqu\w*|interag\w*|digit\w*|preench\w*|filtr\w*|orden\w*|compr\w*|loja|produto|site|p[aá]gina|aba|leia|ler|resum\w*|melhor|pre[cç]o|modelo|compar\w*|etapa\w*|plano|youtube|musica|m[uú]sica|buscador\w*|varios|v[aá]rios|principais)\b",
                     query, re.IGNORECASE,
                 ))
             )
@@ -318,7 +318,7 @@ class Agent:
                 # Com o resultado em mãos, basta responder: sem schemas, o modelo lê menos texto
                 tools = []
 
-        max_turns = CODE_MAX_TURNS if config.CODE_MODE else MAX_TURNS
+        max_turns = CODE_MAX_TURNS if config.CODE_MODE else (10 if config.KONSTELA_MODE else MAX_TURNS)
         for turn in range(max_turns):
             last_turn = turn == max_turns - 1
             # As ferramentas entram logo antes da pergunta, e não no início: assim toda a conversa
@@ -331,8 +331,13 @@ class Agent:
             hinted = chart and turn == 0 and bool(turn_tools)
             if hinted:
                 messages.insert(len(messages) - 1, {"role": "system", "content": CHART_HINT})
+            elif config.KONSTELA_MODE and turn == 0 and bool(turn_tools):
+                messages.insert(len(messages) - 1, {"role": "system", "content": KONSTELA_PLAN_HINT})
             _add_senses(messages, turn_start)
-            step = ("Lendo o documento" if document else "Escolhendo o caminho" if turn_tools else "Pensando na resposta") if turn == 0 else "Analisando o resultado"
+            if config.KONSTELA_MODE and turn_tools:
+                step = "Traçando plano e iniciando etapa 1" if turn == 0 else f"Etapa {turn + 1}: planejando próximo passo"
+            else:
+                step = ("Lendo o documento" if document else "Escolhendo o caminho" if turn_tools else "Pensando na resposta") if turn == 0 else "Analisando o resultado"
             out.thinking(step)
             if hinted:
                 content, calls = self._generate_chart(messages, turn_tools, out, reply, started, brief)

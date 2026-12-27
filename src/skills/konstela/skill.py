@@ -244,12 +244,13 @@ class KonstelaSkill(Skill):
                 "action": {
                     "type": "string",
                     "enum": [
-                        "navigate", "search", "inspect", "type", "select", "click",
+                        "navigate", "search", "play", "inspect", "type", "select", "click",
                         "links", "copy_link", "tab", "scroll", "read_page", "read_screen", "engines",
                     ],
                     "description": (
                         "Ação: 'navigate' abre URL HTTPS segura e lê conteúdo/elementos, 'search' pesquisa nos motores do Konstela "
-                        "(ex: ddg, google, bing, brave, mix/all, yt, w, gh), 'inspect' lista botões/inputs/filtros [E1..En] e conteúdo "
+                        "(ex: ddg, google, bing, brave, mix/all, yt, w, gh), 'play' busca e abre/toca música ou vídeo no YouTube, "
+                        "'inspect' lista botões/inputs/filtros [E1..En] e conteúdo "
                         "da página, 'type' digita em campo não-sensível (ex: barra de busca da loja) e envia, 'select' escolhe opção "
                         "em filtro/ordenação (<select>), 'click' clica em link/botão (sem checkout/pagamento), 'links' lista links, "
                         "'copy_link' copia URL, 'tab' controla abas, 'scroll' rola a página, 'read_page' lê a aba, "
@@ -293,6 +294,8 @@ class KonstelaSkill(Skill):
             return self._navigate(host, kwargs)
         if action == "search":
             return self._search(host, kwargs)
+        if action in ("play", "youtube"):
+            return self._play(host, kwargs)
         if action == "inspect":
             return self._inspect(host)
         if action in ("type", "fill"):
@@ -408,6 +411,22 @@ class KonstelaSkill(Skill):
             return _format_page_response(resp, prefix=f"Busca por '{query}'", max_chars=4500)
         via = f" ({raw_engine})" if raw_engine else ""
         return f"Pesquisando '{query}'{via} no Konstela."
+
+    @staticmethod
+    def _play(host: KonstelaHost, kwargs: Dict[str, Any]) -> str:
+        query = str(kwargs.get("query") or kwargs.get("url") or "").strip() or "playlist musicas mais tocadas"
+        new_tab = kwargs.get("new_tab", True) is not False
+        resp = host.request("play_youtube", query=query, newTab=new_tab)
+        if not resp:
+            host.send_action("search", query=query, engine="youtube", newTab=new_tab)
+            return f"Abrindo busca por '{query}' no YouTube pelo Konstela."
+        if resp.get("error"):
+            return str(resp["error"])
+        if resp.get("played"):
+            title = str(resp.get("played") or query).strip()
+            url = str(resp.get("url") or "").strip()
+            return f"Tocando no YouTube: {title}" + (f" ({url})" if url else "")
+        return _format_page_response(resp, prefix=f"YouTube ('{query}')", max_chars=4500)
 
     @staticmethod
     def _inspect(host: KonstelaHost) -> str:

@@ -94,6 +94,7 @@ CATALOG: Dict[str, Info] = {
         ("ps list", "Listar containers"), ("stats", "Ver o consumo"), ("start", "Iniciar"), ("stop", "Parar"), ("restart", "Reiniciar"))),
     "konstela": Info("Konstela", "internet-web-browser", "Navegador", "", (
         ("navigate", "Abrir sites HTTPS seguros no Konstela"), ("search", "Pesquisar nos buscadores do Konstela"),
+        ("play", "Tocar música ou vídeo no YouTube pelo Konstela"),
         ("inspect", "Inspecionar elementos interativos da página"), ("type", "Preencher buscas e filtros não-sensíveis"),
         ("select", "Selecionar opções de filtros ou ordenação"), ("click", "Clicar em links ou botões da página"),
         ("links", "Listar links da aba"), ("copy_link", "Copiar URL da página ou de um link"),

@@ -392,6 +392,21 @@ class KonstelaIntegrationTests(unittest.TestCase):
         finally:
             memory.reset_history()
 
+    def test_youtube_music_play_action_and_shortcuts(self) -> None:
+        host = _FakeHost()
+        host.responses["play_youtube"] = lambda p: {
+            "played": f"Vídeo {p.get('query', '')}",
+            "url": "https://www.youtube.com/watch?v=abc123",
+        }
+        attach_host(host)
+
+        res1 = handle_deterministic_command("toca Linkin Park no youtube")
+        self.assertIn("Tocando no YouTube", res1)
+        self.assertIn("linkin park", res1.lower())
+
+        res2 = handle_deterministic_command("coloca uma música")
+        self.assertIn("Tocando no YouTube", res2)
+
 
 if __name__ == "__main__":
     unittest.main()

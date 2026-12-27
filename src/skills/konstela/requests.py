@@ -41,6 +41,13 @@ _FIND_IN_PAGE_RE = re.compile(r"^(?:procur(?:a|e|ar)|ach(?:a|e|ar)|busc(?:a|ue|a
 _LIST_LINKS_RE = re.compile(r"^(?:list(?:a|e|ar)|quais(?:\s+sao)?|mostr(?:a|e|ar))\s+(?:os\s+)?links(?:\s+(?:da|na)\s+pagina)?$")
 _INSPECT_RE = re.compile(r"^(?:inspecion(?:a|e|ar)|ver|list(?:a|e|ar)|mostr(?:a|e|ar))\s+(?:os\s+)?(?:elementos|botoes|campos)(?:\s+(?:da|na)\s+pagina)?$")
 _ENGINES_RE = re.compile(r"^(?:quais(?:\s+sao)?|list(?:a|e|ar)|mostr(?:a|e|ar))\s+(?:os\s+)?(?:buscadores|motores(?:\s+de\s+(?:busca|pesquisa))?)(?:\s+do\s+konstela)?$")
+_PLAY_MEDIA_RE = re.compile(
+    r"^(?:"
+    r"(?:toc(?:a|ue|ar)|coloc(?:a|ue|ar)|bot(?:a|e|ar)|ponha|poe|põe|reproduz(?:a|ir)?|ouv(?:ir|e)|escut(?:a|e|ar))\s+(?:pra\s+mim\s+|para\s+mim\s+)?"
+    r"(?:(?:uma?\s+)?(?:musica|música|som|faixa|playlist|video|vídeo|clipe)(?:\s+(?:d[eao]|chamada|sobre|no\s+youtube))?\s*)?(?P<q1>.*?)(?:\s+no\s+youtube)?"
+    r"|(?:abr(?:a|e|ir))\s+(?:um(?:a)?\s+)?(?:musica|música|video|vídeo|clipe)\s+(?:d[eao]\s+)?(?P<q2>.+?)(?:\s+no\s+youtube)?"
+    r")$"
+)
 _COPY_LINK_RE = re.compile(r"^copi(?:a|e|ar)\s+(?:o\s+)?(?:link|url|endereco)(?:\s+(?:(?P<idx>\d+)|(?:da|dessa|desta)\s+(?:pagina|aba)))?$")
 _CLICK_LINK_RE = re.compile(r"^(?:abr(?:a|e|ir)|cliqu(?:e|ar)|clica)\s+(?:no\s+|o\s+)?link\s+(?P<idx>\d+)(?:\s+(?P<new>em\s+nova\s+aba))?$")
 _READ_SCREEN_RE = re.compile(
@@ -87,6 +94,14 @@ def handle(text: str, run: _Run) -> Optional[str]:
 
     if _ENGINES_RE.fullmatch(folded):
         return run("konstela", action="engines")
+
+    m = _PLAY_MEDIA_RE.fullmatch(folded)
+    if m:
+        q = (m.group("q1") or m.group("q2") or "").strip()
+        if not re.fullmatch(r"(?:aba|pagina|link|links|site|zoom|tela|janela|menu|configuracoes)", q):
+            if re.fullmatch(r"(?:pra mim|para mim|aqui|ai|aí|algo|uma)?", q):
+                q = "playlist musicas mais tocadas"
+            return run("konstela", action="play", query=q)
 
     m = _COPY_LINK_RE.fullmatch(folded)
     if m:

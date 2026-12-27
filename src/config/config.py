@@ -455,9 +455,10 @@ TOOL_BRIEFS: Dict[str, str] = {
     "media": "Música e vídeo em reprodução: 'play', 'pause', 'next', 'previous', 'stop' e 'status' (o que está tocando).",
     "konstela": (
         "Opera o Konstela: 'navigate' abre URL HTTPS e lê página/elementos, 'search' pesquisa nos buscadores do "
-        "Konstela (engine: mix/ddg/google/bing/brave/yt/w/gh/aw/aur), 'inspect' lista botões/inputs/filtros [E1..En] "
-        "da tela, 'type' preenche busca/filtro não-sensível e envia, 'select' escolhe opção em <select>, "
-        "'click' clica em link/botão (query ou index), 'links', 'copy_link', 'tab', 'scroll', 'read_page', 'read_screen', 'engines'."
+        "Konstela (engine: mix/ddg/google/bing/brave/yt/w/gh/aw/aur), 'play' busca e inicia música/vídeo no YouTube, "
+        "'inspect' lista botões/inputs/filtros [E1..En] da tela, 'type' preenche busca/filtro não-sensível e envia, "
+        "'select' escolhe opção em <select>, 'click' clica em link/botão (query ou index), 'links', 'copy_link', 'tab', "
+        "'scroll', 'read_page', 'read_screen', 'engines'."
     ),
 }
 
@@ -498,9 +499,14 @@ def build_system_prompt(is_offline: bool = False) -> str:
             "para o usuário executar. Em vez de sugerir, USE agora as ferramentas `konstela` e `browser` até cumprir o objetivo.\n"
             "- Você opera apenas o navegador Konstela e a pesquisa na web usando exclusivamente as ferramentas "
             "`konstela` e `browser`.\n"
-            "- Você age autonomamente na tela como um operador web: para buscar qualquer assunto ou produto em lojas e "
-            "sites, use `browser` (`search` com `engine='mix'` para combinar Google, DuckDuckGo, Bing e Brave, ou o motor "
-            "que o usuário pedir) ou `konstela` (`search` com `ddg`, `google`, `bing`, `brave`, `yt`, `w`, `gh`, `aw`, `aur`).\n"
+            "- PLANEJAMENTO EM ETAPAS: em pedidos com mais de um passo (comparar produtos, pesquisar em vários buscadores, "
+            "entrar em sites e filtrar, investigar um assunto ou tocar música/vídeo), trace primeiro um plano curto em etapas "
+            "e execute etapa por etapa com `browser` e `konstela` até concluir o objetivo.\n"
+            "- MÚSICA E VÍDEO NO YOUTUBE: se o usuário pedir música, som, clipe ou vídeo, use `konstela` com `action='play'` "
+            "(ou `search` com `engine='yt'` seguido de `click` no vídeo) para abrir e iniciar no YouTube dentro do Konstela.\n"
+            "- Para buscar qualquer assunto ou produto em lojas e sites, use `browser` (`search` com `engine='mix'` para "
+            "combinar Google, DuckDuckGo, Bing e Brave, ou o motor pedido) ou `konstela` (`search` com `ddg`, `google`, "
+            "`bing`, `brave`, `yt`, `w`, `gh`, `aw`, `aur`).\n"
             "- Para navegar e interagir com sites (ex.: lojas para pesquisar produtos, preços e filtros): use `konstela` "
             "`navigate` ou `inspect` para ver os elementos `[E1]`, `[E2]`..., `type` para digitar na barra de busca/filtro "
             "do site, `select` para ordenar/filtrar opções, `click` para abrir produtos ou abas, `scroll`, `read_page` e "
