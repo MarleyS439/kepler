@@ -344,8 +344,8 @@ _RULES: List[_Rule] = _rules(
     (r"(?:(?:to(?:ca|car|que)|pul(?:a|ar|e)|pass(?:a|ar|e)) )?(?:(?:a |para a |pra )?proxima (?:musica|faixa)|(?:a |de |essa )musica)",
      _skill("media", action="next")),
     (r"(?:(?:to(?:ca|car|que)|volt(?:a|ar|e)) )?(?:a |para a |pra )?(?:musica|faixa) anterior", _skill("media", action="previous")),
-    # "Que música é essa?" fica com o reconhecimento de música (skills/song), que pergunta ao player antes de ouvir
-    (r"o que (?:esta|ta) tocando", _skill("media", action="status")),
+    # "Que música é essa?" / "O que (é) que tá tocando?" ouvem com o SongRec antes de recorrer aos metadados do player
+    (r"o que(?: e| eh)?(?: que)? (?:esta|ta) tocando(?: agora| no pc| aqui)?", _skill("song", action="recognize")),
     # Computador
     (r"(?:(?:quanto|como (?:esta|ta)|qual|nivel|status)(?: tem| e)?(?: o nivel)? ?(?:de |da |a )*)?bateria", _battery),
     (rf"(?:(?:qual (?:e )?)?(?:como (?:esta|ta) )?(?:o )?(?:status|uso|consumo)|como (?:esta|ta)|quanto de) {_PC}", _skill("terminal", action="status")),

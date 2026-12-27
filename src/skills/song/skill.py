@@ -17,7 +17,7 @@ from skills.song import listen
 from skills.song.listen import Song, SongError
 
 # Nos navegadores o título é o do vídeo, não o da música: vale mais ouvir
-_BROWSERS = ("firefox", "chromium", "chrome", "brave", "edge", "vivaldi", "opera", "plasma-browser-integration", "kdeconnect")
+_BROWSERS = ("firefox", "chromium", "chrome", "brave", "edge", "vivaldi", "opera", "konstela", "plasma-browser-integration", "kdeconnect")
 INSTALL = "Para reconhecer músicas eu preciso do SongRec, que é gratuito. Instale com: sudo pacman -S songrec"
 
 
@@ -45,18 +45,27 @@ class SongSkill(Skill):
     def execute(self, **kwargs: Any) -> str:
         from config import config
 
-        playing = now_playing()
-        if playing:
-            return playing
         if config.OFFLINE_MODE:
+            playing = now_playing()
+            if playing:
+                return playing
             return "Para reconhecer uma música fora de um player eu preciso da internet, e o modo offline está ligado. Use /online."
         if not listen.available():
+            playing = now_playing()
+            if playing:
+                return playing
             return INSTALL
         try:
             song = hear()
         except SongError as exc:
+            playing = now_playing()
+            if playing:
+                return f"{playing} (Não consegui ouvir pelo reconhecimento de áudio: {exc})"
             return f"Erro: {exc}"
         if isinstance(song, str):
+            playing = now_playing()
+            if playing:
+                return f"{song}\nPelos metadados do player: {playing}"
             return song
         _notify(song)
         return answer(song)

@@ -42,7 +42,8 @@ class MediaSkill(Skill):
     def description(self) -> str:
         """Descrição da ferramenta para o LLM."""
         return (
-            "Controla a música ou o vídeo que JÁ está tocando (pausar, continuar, próxima, anterior) e diz o que toca. "
+            "Controla a música ou o vídeo que JÁ está tocando (pausar, continuar, próxima, anterior) e lê apenas o título do player via MPRIS. "
+            "Para OUVIR o áudio e identificar/reconhecer qual música está tocando (SongRec/Shazam), use a ferramenta 'song'. "
             "Não procura nem inicia músicas novas: para tocar algo, abra no YouTube pelo navegador."
         )
 

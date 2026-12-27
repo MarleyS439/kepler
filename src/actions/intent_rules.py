@@ -279,9 +279,9 @@ SKILL_RULES: Dict[str, Dict[str, Any]] = {
         "weight": 4,
     },
     "song": {
-        "keywords": {"reconhecer", "reconheca", "shazam", "canta", "cantor", "cantora", "banda"},
-        "patterns": [re.compile(r"\b(que|qual) (musica|cancao|som) (e|eh) (essa|esta)\b|\bquem canta\b|\breconhec\w* (essa|a) musica\b")],
-        "weight": 4,
+        "keywords": {"reconhecer", "reconheca", "reconhece", "identificar", "identifica", "identifique", "shazam", "canta", "cantor", "cantora", "banda", "descobre", "descobrir", "tocando"},
+        "patterns": [re.compile(r"\b(que|qual) (musica|cancao|som|faixa) (e|eh) (essa|esta|esse|este)\b|\bquem canta\b|\breconhec\w* (essa|a|esse|o) (musica|som|faixa)\b|\bidentifi\w* (essa|a|esse|o) (musica|som|faixa)\b|\bo que(?: e| eh)?(?: que)? (esta|ta) tocando\b")],
+        "weight": 5,
     },
     "media": {
         "keywords": {

@@ -67,10 +67,28 @@ class HearTest(unittest.TestCase):
 
 
 class SkillTest(unittest.TestCase):
-    def test_player_answers_without_listening(self):
-        with patch.object(skill, "now_playing", return_value="Está tocando no Spotify: \"X\", de Y."), patch.object(skill, "hear") as hear:
-            self.assertIn("Spotify", skill.SongSkill().execute(action="recognize"))
-        hear.assert_not_called()
+    def test_listens_first_even_when_player_reports_metadata(self):
+        from config import config
+
+        with patch.object(config, "OFFLINE_MODE", False), \
+                patch.object(listen, "available", return_value=True), \
+                patch.object(skill, "now_playing", return_value="Está tocando no Spotify: \"X\", de Y."), \
+                patch.object(skill, "hear", return_value=Song("Garota de Ipanema", "Tom Jobim")), \
+                patch.object(skill, "_notify"):
+            out = skill.SongSkill().execute(action="recognize")
+        self.assertIn("Garota de Ipanema", out)
+        self.assertIn("Tom Jobim", out)
+
+    def test_falls_back_to_player_metadata_when_unrecognized(self):
+        from config import config
+
+        with patch.object(config, "OFFLINE_MODE", False), \
+                patch.object(listen, "available", return_value=True), \
+                patch.object(skill, "hear", return_value="Ouvi algo, mas não reconheci a música."), \
+                patch.object(skill, "now_playing", return_value="Está tocando no Spotify: \"X\", de Y."):
+            out = skill.SongSkill().execute(action="recognize")
+        self.assertIn("Spotify", out)
+        self.assertIn("metadados do player", out)
 
     def test_offline_and_missing_songrec(self):
         from config import config
@@ -92,9 +110,15 @@ class SkillTest(unittest.TestCase):
 
     def test_browsers_are_skipped(self):
         media = MagicMock()
-        media._players.return_value = ["org.mpris.MediaPlayer2.firefox.instance1", "org.mpris.MediaPlayer2.spotify"]
+        media._players.return_value = [
+            "org.mpris.MediaPlayer2.firefox.instance1",
+            "org.mpris.MediaPlayer2.konstela.instance2",
+            "org.mpris.MediaPlayer2.spotify",
+        ]
         media._property.side_effect = lambda player, prop: "Playing" if prop == "PlaybackStatus" else {
-            "xesam:title": {"data": "Vídeo do YouTube" if "firefox" in player else "Envolver"}, "xesam:artist": {"data": ["Anitta"]}}
+            "xesam:title": {"data": "Vídeo do YouTube" if ("firefox" in player or "konstela" in player) else "Envolver"},
+            "xesam:artist": {"data": ["Anitta"]},
+        }
         media._label.return_value = "Spotify"
         with patch("skills.media.skill.MediaSkill", return_value=media):
             self.assertEqual(skill.now_playing(), "Está tocando no Spotify: \"Envolver\", de Anitta.")
@@ -105,14 +129,28 @@ class RequestsTest(unittest.TestCase):
         from actions.deterministic_router import handle_deterministic_command
         from skills.song import requests
 
-        asked = ["que música é essa?", "Kepler, que música é essa", "qual é o nome dessa música?", "reconheça essa música",
-                 "quem canta essa?", "qual música está tocando agora?", "que som é esse que está tocando"]
+        asked = [
+            "que música é essa?",
+            "Kepler, que música é essa",
+            "qual é o nome dessa música?",
+            "reconheça essa música",
+            "identifica a música",
+            "identifique esse som",
+            "o que está tocando?",
+            "o que tá tocando agora?",
+            "Kepler O que que tá tocando agora",
+            "o que é que está tocando no pc",
+            "shazam",
+            "quem canta essa?",
+            "qual música está tocando agora?",
+            "que som é esse que está tocando",
+        ]
         for phrase in asked:
             self.assertEqual(requests.handle(phrase, lambda name, **args: name), "song", phrase)
-        for phrase in ("toca uma música", "pausa a música", "o que está tocando?", "gosto dessa música"):
+        for phrase in ("toca uma música", "pausa a música", "gosto dessa música"):
             self.assertIsNone(requests.handle(phrase, lambda name, **args: name), phrase)
         with patch("actions.deterministic_router._run", side_effect=lambda name, **args: name):
-            self.assertEqual(handle_deterministic_command("o que está tocando?"), "media", "o player continua com a mídia")
+            self.assertEqual(handle_deterministic_command("o que está tocando?"), "song", "escuta antes de recorrer ao player")
 
 
 if __name__ == "__main__":
