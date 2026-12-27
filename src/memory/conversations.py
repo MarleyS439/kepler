@@ -127,9 +127,30 @@ def open_conversation(conversation: str, history: List[Dict[str, Any]]) -> Dict[
     global _current
     data = load(conversation)
     del history[1:]
+    summary = str(data.get("rolling_summary") or "").strip()
+    if summary:
+        from memory.memory import DIGEST_PREFIX, set_rolling_summary
+
+        set_rolling_summary(summary)
+        history.append({"role": "system", "content": f"{DIGEST_PREFIX}\n{summary}"})
     history.extend({"role": t["role"], "content": t["content"]} for t in data.get("turns", []) if t.get("role") in ("user", "assistant"))
     _current = conversation
     return data
+
+
+def save_rolling_summary(summary: str) -> None:
+    """Persiste o resumo rolante no JSON da conversa ativa, se houver uma."""
+    if not _current or not summary.strip():
+        return
+    try:
+        path = _path(_current)
+        if not path.is_file():
+            return
+        data = load(_current)
+        data["rolling_summary"] = summary.strip()
+        _write(path, data)
+    except (OSError, ValueError):
+        pass
 
 
 def listing(query: str = "", limit: int = 100) -> List[Dict[str, Any]]:

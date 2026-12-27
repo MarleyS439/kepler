@@ -568,9 +568,13 @@ def replace_model(name: str, suggested: str = "") -> str:
 
 
 def _stream(name: str, messages: List[Dict[str, Any]], num_predict: int, temperature: float) -> Iterator[Chunk]:
+    from core.privacy import scrub_messages
+
     info, value, chosen = PROVIDERS[name], key(name), model(name)
     if not value:
         raise CloudError(f"falta a chave do {info.label}")
+    # Nunca envia tokens/chaves/passwords em texto claro para APIs externas
+    messages = scrub_messages(messages)
     if name == "claude":
         yield from _claude(info, value, chosen, messages, num_predict, temperature)
     elif name == "gemini":

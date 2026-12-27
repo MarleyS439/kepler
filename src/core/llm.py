@@ -74,9 +74,12 @@ def _mark_ready(setup: Tuple[Any, ...]) -> None:
 
 
 def _cloud() -> str:
-    """O serviço na nuvem que responde agora; vazio quando é o modelo local (escolhido ou de reserva)."""
+    """O serviço na nuvem que responde agora; vazio quando é o modelo local (ou turno com dados sensíveis)."""
     from core import cloud
+    from core.privacy import is_sensitive_turn
 
+    if is_sensitive_turn():
+        return ""
     return cloud.answering()
 
 

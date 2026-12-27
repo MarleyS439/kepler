@@ -10,6 +10,7 @@ import re
 import subprocess
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -18,6 +19,7 @@ from actions.deterministic_router import handle_deterministic_command
 from actions.intent_router import normalize_input
 from config import config
 from core import llm
+from core.privacy import mark_sensitive_turn, reset_sensitive_turn
 from core.code_cache import code_cache, locate_code_hints
 from core.agent_rules import (
     CHART_HINT, CHART_RETRY, KONSTELA_ACTION_RETRY, KONSTELA_BROWSE_CONTINUE, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
@@ -30,10 +32,11 @@ from core.tool_calls import (
 )
 from memory.active_context import active_context
 from memory.fast_cache import fast_cache
-from memory.memory import HISTORY, fit_history, refresh_system_prompt
+from memory.memory import HISTORY, collapse_turn_tools, estimate_tokens, fit_history, refresh_system_prompt
 from memory.recall import FACT, fold, recall, terms
+from memory.scratch_spill import spill_tool_output
 from skills.document import finder
-from skills.guardrails import mark_untrusted_web, note_user_text, reset_turn_taint
+from skills.guardrails import is_private_path, mark_untrusted_web, note_user_text, reset_turn_taint
 from skills.registry import registry
 
 # Rodadas de ferramenta por pedido. Uma investigação no computador (ler, buscar, editar, conferir)
@@ -98,6 +101,8 @@ class Agent:
         self._cancel_event = threading.Event()
         self._procs_lock = threading.Lock()
         self._active_procs: Set[subprocess.Popen[Any]] = set()
+        self._run_id = "init"
+        self._tool_seq = 0
 
     def register_process(self, proc: subprocess.Popen[Any]) -> None:
         with self._procs_lock:
@@ -141,7 +146,10 @@ class Agent:
         reply = Reply()
         started = time.monotonic()
         self._cancel_event.clear()
+        self._run_id = uuid.uuid4().hex[:8]
+        self._tool_seq = 0
         reset_turn_taint()
+        reset_sensitive_turn()
         refresh_system_prompt()
         note_user_text(query)
         HISTORY.append({"role": "user", "content": query})
@@ -376,6 +384,14 @@ class Agent:
             # As ferramentas entram logo antes da pergunta, e não no início: assim toda a conversa
             # anterior continua aproveitada do cache do modelo.
             turn_tools = [] if last_turn else tools
+            tools_block = render_tools(turn_tools, extra_tool_names) if turn_tools else ""
+            active_provider = cloud.answering() or "local"
+            fit_history(
+                provider=active_provider,
+                tools_tokens=estimate_tokens(tools_block),
+                tool_output_cap=300,
+                reply_reserve=WRITING_TOKENS if (writes or config.CODE_MODE) else 700,
+            )
             messages = to_model_messages(HISTORY, compact_chars=compact_limit, current_turn_start=turn_start)
             messages[turn_start]["content"] = question
             if config.KONSTELA_MODE and turn == 0 and not active_context.attached:
@@ -390,7 +406,7 @@ class Agent:
                     },
                 )
             if turn_tools:
-                messages.insert(turn_start, {"role": "system", "content": render_tools(turn_tools, extra_tool_names)})
+                messages.insert(turn_start, {"role": "system", "content": tools_block})
             hinted = chart and turn == 0 and bool(turn_tools)
             if hinted:
                 messages.insert(len(messages) - 1, {"role": "system", "content": CHART_HINT})
@@ -487,6 +503,7 @@ class Agent:
             else:
                 reply.text = "Não consegui concluir esse pedido. Pode reformular?"
             out.text(reply.text)
+        collapse_turn_tools(turn_start)
         HISTORY.append({"role": "assistant", "content": reply.text})
 
     @staticmethod
@@ -726,15 +743,23 @@ class Agent:
             outcomes = list(pool.map(_run, calls))
 
         results: List[str] = []
-        for (name, _), (result, elapsed) in zip(calls, outcomes):
+        for (name, args), (result, elapsed) in zip(calls, outcomes):
             if name in ("browser", "konstela"):
                 mark_untrusted_web(name)
+            if name in ("filesystem", "document") and args.get("path"):
+                try:
+                    if is_private_path(Path(str(args["path"]))):
+                        mark_sensitive_turn()
+                except Exception:
+                    pass
             out.tool_end(name, result, elapsed)
             reply.tools.append(name)
             limit = TOOL_RESULT_CHARS.get(name, MAX_TOOL_RESULT_CHARS)
             if len(result) > limit:
                 result = result[:limit] + "\n... [resultado truncado]"
-            HISTORY.append({"role": "tool", "content": result})
+            agent._tool_seq += 1
+            digest, _ = spill_tool_output(agent._run_id, agent._tool_seq, name, result)
+            HISTORY.append({"role": "tool", "content": digest})
             results.append(result)
         return results
 
@@ -754,10 +779,18 @@ class Agent:
         reply.tools.append(name)
         if name in ("browser", "konstela"):
             mark_untrusted_web(name)
+        if name in ("filesystem", "document") and args.get("path"):
+            try:
+                if is_private_path(Path(str(args["path"]))):
+                    mark_sensitive_turn()
+            except Exception:
+                pass
         limit = TOOL_RESULT_CHARS.get(name, MAX_TOOL_RESULT_CHARS)
         if len(result) > limit:
             result = result[:limit] + "\n... [resultado truncado]"
-        HISTORY.append({"role": "tool", "content": result})
+        agent._tool_seq += 1
+        digest, _ = spill_tool_output(agent._run_id, agent._tool_seq, name, result)
+        HISTORY.append({"role": "tool", "content": digest})
         return result
 
     @staticmethod
