@@ -292,7 +292,7 @@ Kirigami.ScrollablePage {
                 Kirigami.Icon {
                     visible: !backend.answered
                     source: "kepler"
-                    fallback: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
+                    fallback: Qt.resolvedUrl("../../../assets/icons/themes/breeze/apps/48/kepler.png")
                     implicitWidth: Kirigami.Units.iconSizes.smallMedium
                     implicitHeight: implicitWidth
                 }
@@ -409,7 +409,7 @@ Kirigami.ScrollablePage {
             Kirigami.Icon {
                 Layout.alignment: Qt.AlignHCenter
                 source: "kepler"
-                fallback: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
+                fallback: Qt.resolvedUrl("../../../assets/icons/themes/breeze/apps/48/kepler.png")
                 implicitWidth: Kirigami.Units.gridUnit * 4
                 implicitHeight: implicitWidth
             }

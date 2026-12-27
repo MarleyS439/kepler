@@ -1320,17 +1320,27 @@ def _tint_svg_icon(path: Path, color: QColor, alpha: float = 1.0) -> QIcon:
 def _icon(name: str) -> QIcon:
     path = ICONS / f"{name}.svg"
     if name == "kepler":
-        # Usa sempre o ícone novo das pastas themes/ (em vez do kepler.svg solto antigo)
+        # Usa sempre o ícone novo das pastas themes/ (breeze para temas Breeze, oxygen para os demais)
+        theme = (QIcon.themeName() or "").lower()
+        if "breeze" in theme:
+            candidates = (
+                "themes/breeze/apps/16/kepler.png",
+                "themes/breeze/apps/22/kepler.png",
+                "themes/breeze/apps/32/kepler.png",
+                "themes/breeze/apps/48/kepler.png",
+            )
+        else:
+            candidates = (
+                "themes/oxygen/16x16/apps/kepler.png",
+                "themes/oxygen/22x22/apps/kepler.png",
+                "themes/oxygen/32x32/apps/kepler.png",
+                "themes/oxygen/48x48/apps/kepler.png",
+                "themes/oxygen/64x64/apps/kepler.png",
+                "themes/oxygen/128x128/apps/kepler.png",
+                "themes/oxygen/256x256/apps/kepler.png",
+            )
         icon = QIcon()
-        for rel in (
-            "themes/oxygen/16x16/apps/kepler.png",
-            "themes/oxygen/22x22/apps/kepler.png",
-            "themes/oxygen/32x32/apps/kepler.png",
-            "themes/oxygen/48x48/apps/kepler.png",
-            "themes/oxygen/64x64/apps/kepler.png",
-            "themes/oxygen/128x128/apps/kepler.png",
-            "themes/oxygen/256x256/apps/kepler.png",
-        ):
+        for rel in candidates:
             p = ICONS / rel
             if p.exists():
                 icon.addFile(str(p))
@@ -1713,7 +1723,7 @@ class Desktop(QObject):
             if self._tray is not None:
                 self._tray.showMessage(name, text, _icon("kepler"))
             return
-        icon = APP_ID if QIcon.hasThemeIcon(APP_ID) else str(ICONS / "kepler.svg")
+        icon = APP_ID if QIcon.hasThemeIcon(APP_ID) else str(ICONS / "themes/breeze/apps/48/kepler.png")
         process = QProcess(self)
         # Com um botão, o notify-send espera a escolha e a escreve na saída
         process.finished.connect(lambda *_: self._notification_closed(process))

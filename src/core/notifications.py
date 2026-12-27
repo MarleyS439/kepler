@@ -18,7 +18,7 @@ from config import config
 # Nome do atalho instalado (~/.local/share/applications/kepler.desktop): dá ao Plasma o nome e o ícone do app
 DESKTOP_ENTRY = "kepler"
 ICON_NAME = "kepler"
-_ICON_FILE = Path(__file__).resolve().parents[2] / "assets" / "icons" / "kepler.svg"
+_ICON_FILE = Path(__file__).resolve().parents[2] / "assets" / "icons" / "themes" / "breeze" / "apps" / "48" / "kepler.png"
 URGENCIES = ("low", "normal", "critical")
 
 

@@ -32,7 +32,7 @@ class CommandTest(unittest.TestCase):
 
     def test_icon_file_when_theme_icon_missing(self):
         with patch.object(notifications, "_icon_installed", return_value=False):
-            self.assertTrue(notifications.kepler_icon().endswith("assets/icons/kepler.svg"))
+            self.assertTrue(notifications.kepler_icon().endswith("assets/icons/themes/breeze/apps/48/kepler.png"))
             self.assertTrue(Path(notifications.kepler_icon()).is_file())
 
 

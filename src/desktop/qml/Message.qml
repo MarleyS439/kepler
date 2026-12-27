@@ -287,7 +287,7 @@ Item {
 
             Kirigami.Icon {
                 source: "kepler"
-                fallback: Qt.resolvedUrl("../../../assets/icons/kepler.svg")
+                fallback: Qt.resolvedUrl("../../../assets/icons/themes/breeze/apps/48/kepler.png")
                 implicitWidth: Kirigami.Units.iconSizes.smallMedium
                 implicitHeight: implicitWidth
             }

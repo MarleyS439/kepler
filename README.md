@@ -1,4 +1,4 @@
-<img src="assets/icons/kepler.svg" width="96" align="right" alt="">
+<img src="assets/icons/themes/breeze/apps/48/kepler.png" width="96" align="right" alt="">
 
 # Kepler: assistente de voz e texto para Linux
 
