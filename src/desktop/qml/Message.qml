@@ -528,13 +528,15 @@ Item {
                 visible: !box.preview || !box.previewable
 
                 anchors { left: parent.left; right: parent.right; top: bar.bottom; leftMargin: Kirigami.Units.largeSpacing; rightMargin: Kirigami.Units.largeSpacing }
-                height: box.long && !box.expanded ? Math.min(code.height, metrics.lineSpacing * box.shownLines) : code.height
+                readonly property bool hasHScroll: contentWidth > width
+                readonly property int baseHeight: box.long && !box.expanded ? Math.min(code.height, metrics.lineSpacing * box.shownLines) : code.height
+                height: baseHeight + (hasHScroll ? Math.max(hBar.implicitHeight, Kirigami.Units.smallSpacing * 2) + Kirigami.Units.smallSpacing : 0)
                 contentWidth: backend.codeWrap ? width : numbers.width + code.width
                 contentHeight: code.height
                 clip: true
-                interactive: contentWidth > width
+                interactive: hasHScroll
                 flickableDirection: Flickable.HorizontalFlick
-                QQC2.ScrollBar.horizontal: QQC2.ScrollBar {}
+                QQC2.ScrollBar.horizontal: QQC2.ScrollBar { id: hBar }
 
                 Behavior on height {
                     NumberAnimation { duration: Kirigami.Units.longDuration; easing.type: Easing.OutCubic }
