@@ -115,6 +115,46 @@ class KonstelaIntegrationTests(unittest.TestCase):
         res_list = handle_deterministic_command("listar abas abertas")
         self.assertIn("KDE", res_list)
 
+        with mock.patch("skills.vision.skill.VisionSkill._execute_single", return_value="Janela aberta"):
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+                tf.write(b"\x89PNG\r\n\x1a\n")
+                p = tf.name
+            host.responses["capture_screen"] = {"path": p, "url": "https://kde.org", "title": "KDE"}
+            res_cap = handle_deterministic_command("capturar a tela")
+            self.assertIn("Janela aberta", res_cap)
+
+    def test_intent_router_prefers_konstela_over_desktop_for_screen(self) -> None:
+        from actions.intent_router import intent_router
+
+        attach_host(_FakeHost())
+        skills = intent_router.filter_skills("capturar a tela agora", ["konstela", "desktop", "vision", "browser"])
+        self.assertIn("konstela", skills)
+        self.assertNotIn("desktop", skills)
+
+    def test_navigate_and_click_with_links(self) -> None:
+        host = _FakeHost()
+        host.responses["get_page"] = {
+            "url": "https://example.org",
+            "title": "Example",
+            "text": "Bem-vindo",
+            "links": [{"text": "Downloads", "href": "https://example.org/downloads"}],
+        }
+        host.responses["click_element"] = {
+            "clicked": "Downloads",
+            "url": "https://example.org/downloads",
+            "title": "Downloads",
+            "text": "Versão 1.0",
+            "links": [],
+        }
+        attach_host(host)
+        skill = KonstelaSkill()
+
+        nav = skill.execute(action="navigate", url="https://example.org")
+        self.assertIn("[1] Downloads -> https://example.org/downloads", nav)
+
+        clicked = skill.execute(action="click", query="Downloads")
+        self.assertIn("Versão 1.0", clicked)
+
     def test_bridge_browser_request_response_roundtrip(self) -> None:
         in_r, in_w = os.pipe()
         out_r, out_w = os.pipe()

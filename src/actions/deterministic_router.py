@@ -183,7 +183,19 @@ def _close_last_app(_: _Request) -> Optional[str]:
 
 
 def _screen(req: _Request) -> str:
+    from skills.konstela.skill import current_host
+
+    if current_host() is not None and not re.search(r"\b(?:monitor|monitores|desktop|area de trabalho|spectacle|externo)\b", fold(req.text)):
+        return _run("konstela", action="read_screen", prompt=req.text)
     return _run("desktop", action="screenshot", prompt=req.text, analyze=True)
+
+
+def _screenshot(req: _Request) -> str:
+    from skills.konstela.skill import current_host
+
+    if current_host() is not None and not re.search(r"\b(?:monitor|monitores|desktop|area de trabalho|spectacle|externo)\b", fold(req.text)):
+        return _run("konstela", action="read_screen")
+    return _run("desktop", action="screenshot")
 
 
 def _weather(req: _Request) -> Optional[str]:
@@ -349,7 +361,7 @@ _RULES: List[_Rule] = _rules(
     (r"docker ps|(?:quais|list(?:a|ar|e))(?: sao)?(?: os)?(?: meus)? containers?(?: docker)?(?: (?:estao )?(?:rodando|ativos))?",
      _skill("docker", action="ps")),
     (r"docker stats", _skill("docker", action="stats")),
-    (r"(?:tir(?:a|ar|e)|faca|faz|da|bat(?:e|a|er)) (?:um )?(?:print|screenshot)(?: da(?: minha)? tela)?", _skill("desktop", action="screenshot")),
+    (r"(?:tir(?:a|ar|e)|faca|faz|da|bat(?:e|a|er)|captur(?:a|ar|e)) (?:(?:um(?:a)? )?(?:print|screenshot|captura(?: de tela)?)(?: d[ao](?: minha)? (?:tela|janela|aba|pagina))?|(?:a|minha) (?:tela|janela|aba|pagina))", _screenshot),
     (r"(?:bloquei(?:a|e)|bloquear|tran(?:ca|car|que)) (?:a )?(?:tela|sessao|o pc|o computador)", _skill("desktop", action="lock")),
     (rf"{_THEN}(?:fech(?:a|ar|e)|{_CLOSE}(?:-?[oa]| (?:ele|ela|isso|isto|(?:o|a|esse|essa|este|esta) (?:app|aplicativo|programa|janela))))", _close_last_app),
     (rf"{_THEN}(?:{_CLOSE}|sa(?:i|ia|ir) d[oae]) (?:o |a |meu |minha )?(?:(?:janela|app|aplicativo|programa|navegador) (?:d[oae] )?)?(?P<app>[a-z0-9][a-z0-9 .+\-]{{1,40}})", _close_app),

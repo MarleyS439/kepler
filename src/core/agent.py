@@ -290,8 +290,16 @@ class Agent:
             executed.add(("browser", json.dumps(args, sort_keys=True, ensure_ascii=False)))
             HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("browser", args)]})
             self._execute("browser", args, out, reply)
-            # Com o resultado em mãos, basta responder: sem schemas, o modelo lê menos texto
-            tools = []
+            # Se o usuário pediu para navegar/abrir/ler no Konstela, mantém as ferramentas para o modelo continuar
+            wants_browse = "konstela" in offered and bool(re.search(
+                r"\b(?:abr[ae]|entre|entrar|acess\w*|naveg\w*|v[aá]\s+para|cliqu\w*|site|p[aá]gina|aba|leia|ler|resum\w*)\b",
+                query, re.IGNORECASE,
+            ))
+            if wants_browse:
+                tools = [t for t in tools if t["function"]["name"] in ("konstela", "browser")]
+            else:
+                # Com o resultado em mãos, basta responder: sem schemas, o modelo lê menos texto
+                tools = []
 
         max_turns = CODE_MAX_TURNS if config.CODE_MODE else MAX_TURNS
         for turn in range(max_turns):

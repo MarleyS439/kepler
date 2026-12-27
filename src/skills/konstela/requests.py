@@ -37,8 +37,14 @@ _SCROLL_ACTIONS: Tuple[Tuple[re.Pattern, str], ...] = (
 )
 
 _SWITCH_TAB_RE = re.compile(r"^(?:ir|trocar|mudar|vai|muda|abre?)\s+(?:para\s+)?(?:a\s+)?aba\s+(?P<target>.+)$")
-_FIND_IN_PAGE_RE = re.compile(r"^(?:procur(?:a|e)|ach(?:a|e)|busc(?:a|ue))\s+na\s+pagina\s+(?:por\s+)?(?P<q>.+)$")
-_READ_SCREEN_RE = re.compile(r"^(?:l[eê](?:ia)?|descrev[ae]|o\s+que\s+(?:tem|ha|aparece))\s+(?:n?a\s+tela|aqui\s+na\s+tela)(?:\s+agora)?$")
+_FIND_IN_PAGE_RE = re.compile(r"^(?:procur(?:a|e|ar)|ach(?:a|e|ar)|busc(?:a|ue|ar))\s+na\s+pagina\s+(?:por\s+)?(?P<q>.+)$")
+_READ_SCREEN_RE = re.compile(
+    r"^(?:"
+    r"(?:l[eê](?:ia)?|ler|descrev(?:a|e|er)|o\s+que\s+(?:tem|ha|aparece))\s+(?:n?a\s+(?:tela|janela|aba)|aqui\s+na\s+tela)(?:\s+agora)?"
+    r"|(?:captur(?:a|e|ar)|tir(?:a|e|ar)|faz(?:er)?|faca|bat(?:a|e|er))\s+(?:(?:um(?:a)?\s+)?(?:print|screenshot|captura(?:\s+de\s+tela)?)(?:\s+(?:d[ao]|na)\s+(?:tela|janela|aba|pagina)(?:\s+(?:atual|aberta))?)?|(?:a|esta|essa)\s+(?:tela|janela|aba|pagina)(?:\s+(?:atual|aberta))?)"
+    r"|(?:print|screenshot)\s+(?:d[ao]\s+)?(?:tela|janela|aba|pagina)"
+    r")$"
+)
 
 
 def handle(text: str, run: _Run) -> Optional[str]:
