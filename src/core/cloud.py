@@ -62,6 +62,10 @@ PROVIDERS: Dict[str, Provider] = {
     "openai": Provider("openai", "GPT", "OpenAI", "OPENAI_API_KEY",
                        ("gpt-5-mini", "gpt-5.1-mini", "gpt-4.1-mini", "gpt-4o-mini"), False,
                        "https://platform.openai.com/api-keys"),
+    "groq": Provider("groq", "Groq", "Groq", "GROQ_API_KEY",
+                     ("llama-3.3-70b-versatile", "openai/gpt-oss-120b", "qwen/qwen3-32b", "llama-3.1-8b-instant"),
+                     True,
+                     "https://console.groq.com/keys"),
 }
 ALIASES = {"gpt": "openai", "chatgpt": "openai", "anthropic": "claude", "google": "gemini"}
 # Modelos que não servem para conversa (voz, imagem, embeddings...)
@@ -380,6 +384,10 @@ def list_models(name: str, value: str) -> List[str]:
     elif name == "claude":
         response = _get("https://api.anthropic.com/v1/models?limit=1000", _claude_headers(value))
         found = [m["id"] for m in _json(response).get("data", [])]
+    elif name == "groq":
+        response = _get("https://api.groq.com/openai/v1/models", {"Authorization": f"Bearer {value}"})
+        found = [m["id"] for m in _json(response).get("data", [])
+                 if not any(w in m.get("id", "").lower() for w in ("whisper", "guard", "orpheus"))]
     else:
         response = _get("https://api.openai.com/v1/models", {"Authorization": f"Bearer {value}"})
         found = [m["id"] for m in _json(response).get("data", []) if m.get("id", "").startswith(("gpt-", "o", "chatgpt"))]
@@ -567,6 +575,9 @@ def _stream(name: str, messages: List[Dict[str, Any]], num_predict: int, tempera
         yield from _claude(info, value, chosen, messages, num_predict, temperature)
     elif name == "gemini":
         yield from _gemini(info, value, chosen, messages, num_predict, temperature)
+    elif name == "groq":
+        yield from _openai(info, value, chosen, messages, num_predict, temperature,
+                           base_url="https://api.groq.com/openai/v1")
     else:
         yield from _openai(info, value, chosen, messages, num_predict, temperature)
 
@@ -664,7 +675,7 @@ def _reasons(chosen: str) -> bool:
 
 
 def _openai(info: Provider, value: str, chosen: str, messages: List[Dict[str, Any]], num_predict: int,
-            temperature: float) -> Iterator[Chunk]:
+            temperature: float, *, base_url: str = "https://api.openai.com/v1") -> Iterator[Chunk]:
     body: Dict[str, Any] = {"model": chosen, "stream": True, "stream_options": {"include_usage": True},
                             "messages": [{"role": m["role"], "content": str(m.get("content") or "")} for m in messages
                                          if m["role"] in ("system", "user", "assistant")]}
@@ -674,14 +685,15 @@ def _openai(info: Provider, value: str, chosen: str, messages: List[Dict[str, An
         body.update(max_completion_tokens=num_predict, temperature=temperature)
     headers = {"Authorization": f"Bearer {value}"}
     tokens, truncated = 0, False
+    endpoint = f"{base_url.rstrip('/')}/chat/completions"
     try:
-        response = _post("https://api.openai.com/v1/chat/completions", headers, body, info)
+        response = _post(endpoint, headers, body, info)
     except CloudError as exc:
         # Modelo que não aceita o nível de raciocínio: tenta sem ele
         if "reasoning_effort" not in str(exc):
             raise
         body.pop("reasoning_effort")
-        response = _post("https://api.openai.com/v1/chat/completions", headers, body, info)
+        response = _post(endpoint, headers, body, info)
     with response:
         for event in _events(response):
             for choice in event.get("choices") or []:

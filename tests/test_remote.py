@@ -17,7 +17,17 @@ if str(SRC_DIR) not in sys.path:
 
 from skills.android.skill import AndroidSkill  # noqa: E402
 from ui.bridge import Bridge  # noqa: E402
-from ui.remote import RemoteGateway, pairing_uri, remote_gateway, render_qr_ascii, render_qr_png  # noqa: E402
+from ui.remote import (  # noqa: E402
+    CliRemoteAdapter,
+    RemoteGateway,
+    compute_pairing_proof,
+    decrypt_device_token,
+    derive_pairing_key,
+    pairing_uri,
+    remote_gateway,
+    render_qr_ascii,
+    render_qr_png,
+)
 
 
 def _ws_send_text(sock: socket.socket, text: str) -> None:
@@ -34,18 +44,27 @@ def _ws_send_text(sock: socket.socket, text: str) -> None:
     sock.sendall(bytes(header) + mask + masked)
 
 
-def _ws_recv_text(sock: socket.socket) -> str:
-    hdr = sock.recv(2)
-    length = hdr[1] & 0x7F
+def _ws_recv_text(sock: socket.socket, initial: bytes = b"") -> tuple[str, bytes]:
+    buf = bytearray(initial)
+    while len(buf) < 2:
+        chunk = sock.recv(4096)
+        if not chunk:
+            return "", b""
+        buf.extend(chunk)
+    pos = 2
+    length = buf[1] & 0x7F
     if length == 126:
-        length = struct.unpack("!H", sock.recv(2))[0]
-    data = b""
-    while len(data) < length:
-        chunk = sock.recv(length - len(data))
+        while len(buf) < 4:
+            buf.extend(sock.recv(4096))
+        length = struct.unpack("!H", bytes(buf[2:4]))[0]
+        pos = 4
+    while len(buf) < pos + length:
+        chunk = sock.recv(4096)
         if not chunk:
             break
-        data += chunk
-    return data.decode("utf-8")
+        buf.extend(chunk)
+    text = bytes(buf[pos:pos + length]).decode("utf-8")
+    return text, bytes(buf[pos + length:])
 
 
 def _handshake(port: int, token: str) -> tuple[socket.socket, str]:
@@ -88,7 +107,8 @@ class RemoteGatewayTest(unittest.TestCase):
             # Token válido conecta e recebe 'state' inicial
             sock, ok_resp = _handshake(port, gw.token)
             self.assertIn("101 Switching Protocols", ok_resp)
-            first = json.loads(_ws_recv_text(sock))
+            first_raw, _ = _ws_recv_text(sock)
+            first = json.loads(first_raw)
             self.assertEqual(first["type"], "state")
 
             # Celular -> Desktop: mensagem chega na fila da Bridge
@@ -103,7 +123,8 @@ class RemoteGatewayTest(unittest.TestCase):
 
             t = threading.Thread(target=run_action)
             t.start()
-            outgoing = json.loads(_ws_recv_text(sock))
+            outgoing_raw, _ = _ws_recv_text(sock)
+            outgoing = json.loads(outgoing_raw)
             self.assertEqual(outgoing["type"], "device_action")
             self.assertEqual(outgoing["action"], "open_url")
             self.assertEqual(outgoing["value"], "https://kde.org")
@@ -170,6 +191,10 @@ class RemoteGatewayTest(unittest.TestCase):
             while b"\r\n\r\n" not in buf:
                 buf += sock.recv(4096)
             self.assertIn(b"101 Switching Protocols", buf)
+            leftover = buf.split(b"\r\n\r\n", 1)[1]
+            info_raw, leftover = _ws_recv_text(sock, leftover)
+            info = json.loads(info_raw)
+            self.assertEqual(info["type"], "pair_info")
             _ws_send_text(
                 sock,
                 json.dumps({
@@ -181,12 +206,65 @@ class RemoteGatewayTest(unittest.TestCase):
                     "code": s2.code,
                 }),
             )
-            reply = json.loads(_ws_recv_text(sock))
+            reply_raw, _ = _ws_recv_text(sock, leftover)
+            reply = json.loads(reply_raw)
             sock.close()
             self.assertEqual(reply["type"], "pair_accepted")
             self.assertTrue(gw.is_valid_token(reply["token"]))
         finally:
             gw.unpair_device("moto-test-1")
+            gw.stop()
+
+    def test_cryptographic_pin_pairing_and_cli_adapter(self) -> None:
+        gw = RemoteGateway(host="127.0.0.1", port=0, pair_approver=lambda _name, _pin: True)
+        cli = CliRemoteAdapter(gw)
+        gw.attach_bridge(cli)
+        session = gw.new_pairing_session()
+
+        port = gw.start()
+        try:
+            sock = socket.create_connection(("127.0.0.1", port), timeout=3.0)
+            key_hdr = base64.b64encode(os.urandom(16)).decode("ascii")
+            req = (
+                f"GET /pair HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{port}\r\n"
+                f"Upgrade: websocket\r\n"
+                f"Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {key_hdr}\r\n"
+                f"Sec-WebSocket-Version: 13\r\n\r\n"
+            )
+            sock.sendall(req.encode("ascii"))
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                buf += sock.recv(4096)
+            leftover = buf.split(b"\r\n\r\n", 1)[1]
+            info_raw, leftover = _ws_recv_text(sock, leftover)
+            info = json.loads(info_raw)
+            self.assertEqual(info["type"], "pair_info")
+
+            # Deriva chave a partir do PIN e envia apenas prova HMAC (sem PIN em texto claro)
+            derived = derive_pairing_key(session.pin, info["salt"], info["pair_id"])
+            proof = compute_pairing_proof(derived, info["pair_id"], info["nonce"], "cli-android-1")
+            _ws_send_text(
+                sock,
+                json.dumps({
+                    "type": "pair_request",
+                    "device_id": "cli-android-1",
+                    "device_name": "Pixel Test",
+                    "pair_id": info["pair_id"],
+                    "proof": proof,
+                }),
+            )
+            reply_raw, _ = _ws_recv_text(sock, leftover)
+            reply = json.loads(reply_raw)
+            sock.close()
+            self.assertEqual(reply["type"], "pair_accepted")
+            self.assertNotIn("token", reply)
+            decrypted = decrypt_device_token(derived, reply["nonce"], reply["encrypted_token"], reply["token_mac"])
+            self.assertIsNotNone(decrypted)
+            self.assertTrue(gw.is_valid_token(decrypted or ""))
+        finally:
+            gw.unpair_device("cli-android-1")
             gw.stop()
 
 

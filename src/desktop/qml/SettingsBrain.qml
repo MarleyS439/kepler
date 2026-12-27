@@ -23,7 +23,7 @@ FormCard.FormCardPage {
             text: "Quem responde"
             description: page.details.brain && page.details.brain !== "local"
                 ? "As conversas vão para o serviço escolhido. O modelo local fica de reserva e volta no modo offline"
-                : "Para usar o Gemini, o Claude ou o GPT, adicione a sua chave abaixo"
+                : "Para usar o Gemini, o Claude, o GPT ou o Groq, adicione a sua chave abaixo"
             model: items
             textRole: "text"
             valueRole: "name"

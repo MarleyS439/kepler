@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 REPOSITORY = "https://github.com/MarleyS439/kepler"
 LICENSE = "GPL-3.0 ou posterior"
 

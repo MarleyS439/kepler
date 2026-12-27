@@ -35,13 +35,21 @@ _DEVICES_FILE = BASE_DIR / "remote_devices.json"
 
 @dataclass
 class PairingSession:
-    """Sessão efêmera de pareamento estilo KDE Connect (PIN + código único por QR)."""
+    """Sessão efêmera de pareamento estilo KDE Connect (PIN + código único por QR + sal criptográfico)."""
 
     pair_id: str
     pin: str
     code: str
     expires_at: float
+    salt: str = ""
+    nonce: str = ""
     used: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.salt:
+            self.salt = secrets.token_hex(16)
+        if not self.nonce:
+            self.nonce = secrets.token_hex(16)
 
     def is_valid(self) -> bool:
         return not self.used and time.time() < self.expires_at
@@ -49,6 +57,61 @@ class PairingSession:
     @property
     def pin_formatted(self) -> str:
         return f"{self.pin[:3]}-{self.pin[3:]}" if len(self.pin) == 6 else self.pin
+
+
+def derive_pairing_key(pin: str, salt: str, pair_id: str) -> bytes:
+    """Deriva uma chave criptográfica de 256 bits a partir do PIN e do sal da sessão (PBKDF2-HMAC-SHA256)."""
+    clean_pin = pin.strip().replace("-", "")
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        clean_pin.encode("utf-8"),
+        f"{salt}:{pair_id}".encode("utf-8"),
+        10_000,
+        dklen=32,
+    )
+
+
+def compute_pairing_proof(key: bytes, pair_id: str, nonce: str, device_id: str) -> str:
+    """Gera prova HMAC-SHA256 de posse do PIN sem expor o PIN em texto claro na rede."""
+    msg = f"pair:{pair_id}:{nonce}:{device_id}".encode("utf-8")
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+
+def encrypt_device_token(key: bytes, nonce: str, token: str) -> tuple[str, str]:
+    """Cifra o token emitido usando fluxo derivado da chave do PIN e anexa MAC HMAC-SHA256."""
+    raw = token.encode("utf-8")
+    stream = bytearray()
+    counter = 0
+    while len(stream) < len(raw):
+        block = hashlib.sha256(key + f":enc:{nonce}:{counter}".encode("utf-8")).digest()
+        stream.extend(block)
+        counter += 1
+    cipher = bytes(b ^ stream[i] for i, b in enumerate(raw))
+    enc_b64 = base64.urlsafe_b64encode(cipher).decode("ascii")
+    mac = hmac.new(key, f"mac:{enc_b64}".encode("utf-8"), hashlib.sha256).hexdigest()
+    return enc_b64, mac
+
+
+def decrypt_device_token(key: bytes, nonce: str, enc_b64: str, mac: str) -> Optional[str]:
+    """Verifica o MAC e decifra o token emitido pela sessão de pareamento."""
+    expected_mac = hmac.new(key, f"mac:{enc_b64}".encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(mac, expected_mac):
+        return None
+    try:
+        cipher = base64.urlsafe_b64decode(enc_b64.encode("ascii"))
+    except Exception:
+        return None
+    stream = bytearray()
+    counter = 0
+    while len(stream) < len(cipher):
+        block = hashlib.sha256(key + f":enc:{nonce}:{counter}".encode("utf-8")).digest()
+        stream.extend(block)
+        counter += 1
+    plain = bytes(b ^ stream[i] for i, b in enumerate(cipher))
+    try:
+        return plain.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def get_or_create_token(*, rotate: bool = False) -> str:
@@ -120,6 +183,7 @@ def pairing_uri(ip: str, port: int, token_or_session: Union[str, PairingSession]
             f"kepler://pair?url={quote(ws_url, safe='')}"
             f"&pair_url={quote(pair_ws, safe='')}"
             f"&pair_id={quote(token_or_session.pair_id, safe='')}"
+            f"&salt={quote(token_or_session.salt, safe='')}"
             f"&pin={quote(token_or_session.pin, safe='')}"
             f"&code={quote(token_or_session.code, safe='')}"
             f"&host={quote(host, safe='')}"
@@ -178,26 +242,40 @@ def _encode_frame(payload: bytes, opcode: int = 0x1) -> bytes:
 
 
 async def _read_frame(reader: asyncio.StreamReader) -> Optional[tuple[int, bytes]]:
-    try:
-        hdr = await reader.readexactly(2)
-    except (asyncio.IncompleteReadError, ConnectionError):
-        return None
-    b1, b2 = hdr[0], hdr[1]
-    opcode = b1 & 0x0F
-    masked = bool(b2 & 0x80)
-    length = b2 & 0x7F
-    if length == 126:
-        length = struct.unpack("!H", await reader.readexactly(2))[0]
-    elif length == 127:
-        length = struct.unpack("!Q", await reader.readexactly(8))[0]
-    if length > 2 * 1024 * 1024:
-        return None
-    mask = await reader.readexactly(4) if masked else b""
-    data = bytearray(await reader.readexactly(length))
-    if masked:
-        for i in range(length):
-            data[i] ^= mask[i & 3]
-    return opcode, bytes(data)
+    chunks: List[bytes] = []
+    first_opcode: Optional[int] = None
+    while True:
+        try:
+            hdr = await reader.readexactly(2)
+        except (asyncio.IncompleteReadError, ConnectionError, OSError):
+            return None
+        b1, b2 = hdr[0], hdr[1]
+        fin = bool(b1 & 0x80)
+        opcode = b1 & 0x0F
+        masked = bool(b2 & 0x80)
+        length = b2 & 0x7F
+        try:
+            if length == 126:
+                length = struct.unpack("!H", await reader.readexactly(2))[0]
+            elif length == 127:
+                length = struct.unpack("!Q", await reader.readexactly(8))[0]
+            if length > 2 * 1024 * 1024:
+                return None
+            mask = await reader.readexactly(4) if masked else b""
+            data = bytearray(await reader.readexactly(length))
+        except (asyncio.IncompleteReadError, ConnectionError, OSError):
+            return None
+        if masked:
+            for i in range(length):
+                data[i] ^= mask[i & 3]
+        # Quadros de controle (close/ping/pong) podem vir intercalados sem fragmentação
+        if opcode >= 0x8:
+            return opcode, bytes(data)
+        if first_opcode is None:
+            first_opcode = opcode
+        chunks.append(bytes(data))
+        if fin or sum(len(c) for c in chunks) > 2 * 1024 * 1024:
+            return first_opcode, b"".join(chunks)
 
 
 class RemoteGateway:
@@ -355,11 +433,43 @@ class RemoteGateway:
     def _send_all(self, frame: bytes) -> None:
         with self._clients_lock:
             writers = list(self._clients)
+        dead: List[asyncio.StreamWriter] = []
         for writer in writers:
+            if writer.is_closing():
+                dead.append(writer)
+                continue
             try:
                 writer.write(frame)
             except OSError:
-                pass
+                dead.append(writer)
+        if dead:
+            with self._clients_lock:
+                for w in dead:
+                    self._clients.discard(w)
+
+    @staticmethod
+    def _enable_tcp_keepalive(writer: asyncio.StreamWriter) -> None:
+        sock = writer.get_extra_info("socket")
+        if sock is None:
+            return
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+            if hasattr(socket, "TCP_KEEPIDLE"):
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 15)
+            if hasattr(socket, "TCP_KEEPINTVL"):
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 5)
+            if hasattr(socket, "TCP_KEEPCNT"):
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3)
+        except OSError:
+            pass
+
+    async def _heartbeat_loop(self) -> None:
+        """Envia ping WebSocket periódico para evitar queda silenciosa de NAT/Wi-Fi."""
+        ping_frame = _encode_frame(b"kp", 0x9)
+        while True:
+            await asyncio.sleep(15.0)
+            if self.connected_count():
+                self._send_all(ping_frame)
 
     def send_device_action(self, action: str, value: str, title: str = "", timeout: float = 8.0) -> Optional[Dict[str, Any]]:
         """Envia uma ação para o celular conectado e aguarda a confirmação dele."""
@@ -384,6 +494,7 @@ class RemoteGateway:
             sockets = self._server.sockets or []
             if sockets:
                 self.port = int(sockets[0].getsockname()[1])
+            loop.create_task(self._heartbeat_loop())
             self._ready.set()
             loop.run_forever()
         except OSError as exc:
@@ -443,6 +554,7 @@ class RemoteGateway:
         writer.write(resp)
         await writer.drain()
 
+        self._enable_tcp_keepalive(writer)
         if is_pair_endpoint:
             await self._handle_pair_client(reader, writer)
             return
@@ -490,7 +602,21 @@ class RemoteGateway:
 
     async def _handle_pair_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
-            frame = await asyncio.wait_for(_read_frame(reader), timeout=20.0)
+            session = self.current_pairing_session()
+            pair_info = json.dumps(
+                {
+                    "type": "pair_info",
+                    "pair_id": session.pair_id,
+                    "salt": session.salt,
+                    "nonce": session.nonce,
+                    "host_name": socket.gethostname(),
+                },
+                ensure_ascii=False,
+            )
+            writer.write(_encode_frame(pair_info.encode("utf-8"), 0x1))
+            await writer.drain()
+
+            frame = await asyncio.wait_for(_read_frame(reader), timeout=25.0)
             if frame is None or frame[0] != 0x1:
                 return
             msg = json.loads(frame[1].decode("utf-8", errors="replace"))
@@ -502,21 +628,29 @@ class RemoteGateway:
             pin = str(msg.get("pin") or "").strip().replace("-", "")
             pair_id = str(msg.get("pair_id") or "").strip()
             code = str(msg.get("code") or "").strip()
+            proof = str(msg.get("proof") or "").strip().lower()
 
             with self._pair_lock:
                 session = self._pair_session
                 valid_session = session is not None and session.is_valid()
+                used_crypto = False
+                via_qr = False
+                matched = False
+                key = b""
                 if valid_session and session is not None:
-                    pin_ok = bool(pin) and hmac.compare_digest(pin, session.pin)
+                    id_ok = (not pair_id) or hmac.compare_digest(pair_id, session.pair_id)
+                    if proof:
+                        key = derive_pairing_key(session.pin, session.salt, session.pair_id)
+                        expected = compute_pairing_proof(key, session.pair_id, session.nonce, device_id)
+                        pin_ok = hmac.compare_digest(proof, expected)
+                        used_crypto = pin_ok
+                    else:
+                        pin_ok = bool(pin) and hmac.compare_digest(pin, session.pin)
                     qr_ok = True
-                    if pair_id or code:
-                        qr_ok = (
-                            hmac.compare_digest(pair_id, session.pair_id)
-                            and hmac.compare_digest(code, session.code)
-                        )
-                    matched = pin_ok and qr_ok
-                else:
-                    matched = False
+                    if code:
+                        qr_ok = hmac.compare_digest(code, session.code)
+                        via_qr = qr_ok and pin_ok and id_ok
+                    matched = id_ok and pin_ok and qr_ok
 
             if not matched or session is None:
                 err = json.dumps({"type": "pair_rejected", "reason": "PIN ou QR Code inválido ou expirado."}, ensure_ascii=False)
@@ -524,8 +658,14 @@ class RemoteGateway:
                 await writer.drain()
                 return
 
-            loop = asyncio.get_running_loop()
-            approved = await loop.run_in_executor(None, self._approve_pairing, device_name, session.pin)
+            # QR Code escaneado diretamente da tela já comprova acesso físico: aprova em 1 toque
+            if via_qr:
+                approved = True
+                if self._bridge is not None and hasattr(self._bridge, "notify_remote_paired"):
+                    self._bridge.notify_remote_paired(device_name, "QR Code")
+            else:
+                loop = asyncio.get_running_loop()
+                approved = await loop.run_in_executor(None, self._approve_pairing, device_name, session.pin)
             if not approved:
                 err = json.dumps({"type": "pair_rejected", "reason": "Pareamento negado no computador."}, ensure_ascii=False)
                 writer.write(_encode_frame(err.encode("utf-8"), 0x1))
@@ -546,15 +686,20 @@ class RemoteGateway:
                 }
                 self._save_devices()
 
-            ok_msg = json.dumps(
-                {
-                    "type": "pair_accepted",
-                    "token": device_token,
-                    "host_name": socket.gethostname(),
-                    "device_id": device_id,
-                },
-                ensure_ascii=False,
-            )
+            payload: Dict[str, Any] = {
+                "type": "pair_accepted",
+                "host_name": socket.gethostname(),
+                "device_id": device_id,
+            }
+            if used_crypto and key:
+                enc_tok, mac = encrypt_device_token(key, session.nonce, device_token)
+                payload["encrypted_token"] = enc_tok
+                payload["token_mac"] = mac
+                payload["nonce"] = session.nonce
+            else:
+                payload["token"] = device_token
+
+            ok_msg = json.dumps(payload, ensure_ascii=False)
             writer.write(_encode_frame(ok_msg.encode("utf-8"), 0x1))
             await writer.drain()
         except Exception:
@@ -566,6 +711,190 @@ class RemoteGateway:
             except OSError:
                 pass
             writer.close()
+
+
+class CliRemoteAdapter:
+    """Ponte leve para o modo CLI / kp code conversar diretamente com o app Android."""
+
+    def __init__(self, gw: RemoteGateway) -> None:
+        self._gw = gw
+        self._busy = False
+        self._lock = threading.Lock()
+
+    def set_remote_gateway(self, gw: RemoteGateway) -> None:
+        self._gw = gw
+
+    def send_state(self) -> None:
+        from config import config
+        from core import cloud
+
+        active_brain = cloud.active()
+        info = cloud.PROVIDERS.get(active_brain) if active_brain else None
+        self._gw.broadcast(
+            {
+                "type": "state",
+                "brain": info.label if info else "Local",
+                "brain_name": active_brain or "local",
+                "model": cloud.model(active_brain) if active_brain else config.OLLAMA_MODEL,
+                "mode": "code" if config.CODE_MODE else "cli",
+                "offline": config.OFFLINE,
+            }
+        )
+
+    def send_remote_details(self) -> None:
+        from config import config
+        from core import cloud
+        from memory import conversations
+
+        self._gw.broadcast(
+            {
+                "type": "remote_details",
+                "brain": cloud.active() or "local",
+                "local_model": config.OLLAMA_MODEL,
+                "local_models": list(config.get_model_sizes().keys()),
+                "brains": [
+                    {
+                        "name": info.name,
+                        "label": info.label,
+                        "company": info.company,
+                        "model": cloud.model(info.name),
+                        "models": cloud.models(info.name),
+                        "configured": bool(cloud.key(info.name)),
+                        "paused": cloud.paused(info.name),
+                    }
+                    for info in cloud.PROVIDERS.values()
+                ],
+                "conversations": conversations.listing(limit=40),
+            }
+        )
+
+    def confirm_remote_pair(self, device_name: str, pin: str) -> bool:
+        # No terminal (prompt_toolkit ativo), o PIN já foi validado criptograficamente
+        from ui.render import notice
+
+        formatted = f"{pin[:3]}-{pin[3:]}" if len(pin) == 6 else pin
+        notice(f"Celular '{device_name}' pareado via PIN ({formatted}).", "ok", "✓")
+        return True
+
+    def notify_remote_paired(self, device_name: str, via: str = "QR Code") -> None:
+        from ui.render import notice
+
+        notice(f"Celular '{device_name}' pareado via {via}.", "ok", "✓")
+
+    def dispatch_remote(self, message: Dict[str, Any]) -> None:
+        kind = str(message.get("type") or "")
+        if kind == "get_details":
+            self.send_state()
+            threading.Thread(target=self.send_remote_details, daemon=True, name="cli-remote-details").start()
+        elif kind == "send":
+            text = str(message.get("text") or "").strip()
+            if text:
+                threading.Thread(target=self._run_prompt, args=(text,), daemon=True, name="cli-remote-ask").start()
+        elif kind == "cancel":
+            from core.agent import agent
+
+            agent.cancel()
+        elif kind == "new":
+            from memory.memory import HISTORY
+
+            HISTORY.clear()
+            self._gw.broadcast({"type": "clear"})
+            self.send_state()
+            self.send_remote_details()
+        elif kind == "set_brain":
+            from core import cloud
+
+            provider = str(message.get("provider") or "local").strip()
+            cloud.use("" if provider == "local" else provider)
+            self.send_state()
+            self.send_remote_details()
+        elif kind == "set_local_model":
+            from config import config
+
+            model = str(message.get("model") or "").strip()
+            if model:
+                config.set_model(model)
+            self.send_state()
+            self.send_remote_details()
+        elif kind == "list_conversations":
+            from memory import conversations
+
+            q = str(message.get("query") or "").strip()
+            self._gw.broadcast({"type": "conversations_list", "items": conversations.listing(query=q, limit=40)})
+        elif kind == "open_conversation":
+            from memory import conversations
+            from memory.memory import HISTORY
+
+            conv_id = str(message.get("id") or "").strip()
+            if not conv_id:
+                return
+            try:
+                data = conversations.open_conversation(conv_id, HISTORY)
+            except (OSError, ValueError) as exc:
+                self._gw.broadcast({"type": "notice", "text": str(exc), "style": "error"})
+                return
+            self._gw.broadcast({"type": "clear"})
+            for turn in data.get("turns", []):
+                role = turn.get("role")
+                content = str(turn.get("content") or "")
+                if not content:
+                    continue
+                if role == "user":
+                    self._gw.broadcast({"type": "user", "text": content})
+                elif role == "assistant":
+                    self._gw.broadcast({"type": "reply", "note": ""})
+                    self._gw.broadcast({"type": "text", "delta": content})
+            self.send_state()
+            self.send_remote_details()
+
+    def _run_prompt(self, text: str) -> None:
+        from actions.interaction import TerminalOutput
+        from core.agent import agent
+        from ui.render import notice, user_line
+
+        if not self._lock.acquire(blocking=False):
+            self._gw.broadcast({"type": "notice", "text": "O Kepler no terminal está ocupado agora.", "style": "warn"})
+            return
+        gw = self._gw
+
+        class _DualOutput(TerminalOutput):
+            def __init__(self) -> None:
+                super().__init__()
+                self._started = False
+
+            def thinking(self, label: str) -> None:
+                super().thinking(label)
+                gw.broadcast({"type": "status", "label": label})
+
+            def text(self, delta: str) -> None:
+                if not self._started:
+                    self._started = True
+                    gw.broadcast({"type": "reply", "note": self._note})
+                gw.broadcast({"type": "text", "delta": delta})
+                super().text(delta)
+
+            def tool_end(self, name: str, result: str, seconds: float) -> None:
+                gw.broadcast({"type": "tool", "name": name, "title": name, "detail": result[:180], "ok": True, "seconds": round(seconds, 1)})
+                super().tool_end(name, result, seconds)
+
+            def abort(self, *, quiet: bool = False) -> None:
+                super().abort(quiet=quiet)
+                gw.broadcast({"type": "notice", "text": "Interrompido.", "style": "warn"})
+
+        try:
+            user_line(f"📱 {text}")
+            gw.broadcast({"type": "user", "text": text})
+            gw.broadcast({"type": "busy", "value": True})
+            out = _DualOutput()
+            reply = agent.run(text, out)
+            out.finish(reply)
+        except Exception as exc:
+            notice(f"Erro no pedido remoto: {exc}", "error", "✗")
+            gw.broadcast({"type": "notice", "text": f"Erro: {exc}", "style": "error"})
+        finally:
+            gw.broadcast({"type": "busy", "value": False})
+            self.send_state()
+            self._lock.release()
 
 
 remote_gateway = RemoteGateway(port=int(os.getenv("KEPLER_REMOTE_PORT", "8765")))

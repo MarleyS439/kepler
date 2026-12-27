@@ -98,8 +98,9 @@ FormCard.FormCardPage {
             description: page.summary([
                 page.current.offline ? "Sem internet" : "",
                 page.details.ktasks ? "KTasks" : "",
+                page.details.remote ? "Kepler App" : "",
                 (page.details.mcp ?? []).length ? `${page.details.mcp.length} servidores MCP` : "",
-                page.current.offline || page.details.ktasks || (page.details.mcp ?? []).length ? "" : "Internet ligada, nenhuma integração"
+                page.current.offline || page.details.ktasks || page.details.remote || (page.details.mcp ?? []).length ? "" : "Internet ligada, nenhuma integração"
             ])
             onClicked: page.open("Connections")
         }

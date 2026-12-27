@@ -35,6 +35,25 @@ FormCard.FormCardPage {
             checked: page.details.ktasks ?? false
             onToggled: backend.command(`/ktasks ${checked ? "on" : "off"}`)
         }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormSwitchDelegate {
+            text: "Modo de integração (Kepler App Android)"
+            description: (page.details.remote ?? false)
+                ? `Ativo · ${page.details.remote_connected ?? 0} conectado(s), ${page.details.remote_devices ?? 0} pareado(s)`
+                : "Conecta o aplicativo Android do Kepler via QR Code ou PIN criptografado na rede local"
+            checked: page.details.remote ?? false
+            onToggled: backend.command(`/remote ${checked ? "on" : "off"}`)
+        }
+        FormCard.FormButtonDelegate {
+            visible: page.details.remote ?? false
+            text: "Parear celular (QR Code e PIN)"
+            icon.name: "view-barcode-qr"
+            description: "Exibe o QR Code e o PIN de 6 dígitos no chat para pareamento rápido"
+            onClicked: {
+                backend.command("/remote pair")
+                backend.openPage("chat")
+            }
+        }
     }
 
     FormCard.FormHeader {

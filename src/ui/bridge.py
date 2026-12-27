@@ -372,6 +372,8 @@ class Bridge:
         from core import cloud
         from skills.mcp import skill as mcp
 
+        from ui.remote import remote_gateway
+
         place, account = location.saved_place(), nextcloud.load_account()
         self.emit(
             "details",
@@ -380,6 +382,9 @@ class Bridge:
             thinking=config.THINKING,
             ktasks=config.KTASKS,
             ktasks_found=ktasks_store.installed(),
+            remote=config.REMOTE_ENABLED,
+            remote_connected=remote_gateway.connected_count(),
+            remote_devices=len(remote_gateway.list_devices()),
             images=self._image_account(),
             mcp=[{"name": server.label, "ok": server.connection is not None, "tools": len(server.tools), "error": server.error}
                  for server in mcp.servers()],
@@ -876,6 +881,11 @@ class Bridge:
             f"Parear celular '{device_name}'?",
             f"PIN de verificação: {formatted}\nAutorize apenas se o mesmo código aparecer no celular.",
         )
+
+    def notify_remote_paired(self, device_name: str, via: str = "QR Code") -> None:
+        """Avisa na janela que um aparelho Android foi pareado e atualiza detalhes."""
+        self.emit("notice", text=f"Celular '{device_name}' pareado via {via}.", style="ok")
+        self._send_details()
 
     def send_remote_details(self) -> None:
         """Envia modelos, cérebros e conversas para o app Android conectado."""

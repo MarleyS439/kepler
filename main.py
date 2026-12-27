@@ -322,6 +322,7 @@ def main() -> None:
 
     from core import llm
     from ui import prompt
+    from ui.remote import CliRemoteAdapter, remote_gateway
     from ui.render import banner
 
     try:
@@ -332,6 +333,9 @@ def main() -> None:
         llm.warmup_async()
         warm_audio()
         mcp.start_all()
+        remote_gateway.attach_bridge(CliRemoteAdapter(remote_gateway))
+        if config.REMOTE_ENABLED:
+            remote_gateway.start()
         prompt.start()
         try:
             banner()
@@ -340,6 +344,7 @@ def main() -> None:
             conversation_loop(" ".join(args.pergunta) if args.pergunta else "")
         finally:
             prompt.stop()
+            remote_gateway.stop()
             mcp.stop_all()
             llm.unload()
     except KeyboardInterrupt:
