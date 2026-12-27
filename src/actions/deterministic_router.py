@@ -431,6 +431,17 @@ def handle_deterministic_command(query: str) -> Optional[str]:
         Optional[str]: Resposta pronta, ou None para seguir ao fluxo de IA.
     """
     query = canonical_name(query)
+    from skills.konstela.skill import current_host
+
+    if current_host() is not None:
+        if _GREETING_RE.fullmatch(normalize_input(query)):
+            return "Olá! Como posso ajudar na sua navegação?"
+        text = " ".join(unicodedata.normalize("NFC", query).split())
+        text = _SUFFIX_RE.sub("", _PREFIX_RE.sub("", text))
+        from skills.konstela import requests as konstela_requests
+
+        return konstela_requests.handle(text, _run)
+
     if _GREETING_RE.fullmatch(normalize_input(query)):
         return "Sim! Estou aqui. Como posso te ajudar?"
 

@@ -39,19 +39,31 @@ class KonstelaIntegrationTests(unittest.TestCase):
         active_context.clear()
 
     def test_skill_available_only_when_host_attached(self) -> None:
+        from config import config
         from config.config import build_system_prompt
+        from skills.registry import registry
 
         skill = KonstelaSkill()
         self.assertFalse(skill.available())
-        self.assertNotIn("MODO NAVEGADOR KONSTELA", build_system_prompt())
+        self.assertFalse(config.KONSTELA_MODE)
+        self.assertNotIn("REGRAS DO NAVEGADOR", build_system_prompt())
         host = _FakeHost()
         attach_host(host)
         self.assertTrue(skill.available())
+        self.assertTrue(config.KONSTELA_MODE)
         prompt = build_system_prompt()
-        self.assertIn("MODO NAVEGADOR KONSTELA", prompt)
+        self.assertIn("REGRAS DO NAVEGADOR", prompt)
         self.assertIn("read_screen", prompt)
+        self.assertNotIn("MODO KP CODE", prompt)
+
+        offered_names = {t["function"]["name"] for t in registry.to_ollama_tools()}
+        self.assertEqual(offered_names, {"konstela", "browser"})
+        blocked = registry.execute("terminal", action="status")
+        self.assertIn("navegador", blocked.lower())
+
         attach_host(None)
         self.assertFalse(skill.available())
+        self.assertFalse(config.KONSTELA_MODE)
 
     def test_navigate_blocks_private_network_and_opens_public_url(self) -> None:
         host = _FakeHost()
@@ -143,6 +155,21 @@ class KonstelaIntegrationTests(unittest.TestCase):
         skills = intent_router.filter_skills("capturar a tela agora", ["konstela", "desktop", "vision", "browser"])
         self.assertIn("konstela", skills)
         self.assertNotIn("desktop", skills)
+
+    def test_konstela_mode_does_not_record_memory_or_run_desktop_commands(self) -> None:
+        from actions.interaction import Interaction
+        from core.agent_types import Reply
+
+        attach_host(_FakeHost())
+        self.assertIsNone(handle_deterministic_command("docker ps"))
+        with (
+            mock.patch("actions.interaction.agent.run", return_value=Reply(text="Pronto.")),
+            mock.patch("actions.interaction.conversations.record") as rec,
+            mock.patch("actions.interaction.recall.learn") as learn,
+        ):
+            Interaction.ask("pesquise KDE")
+        rec.assert_not_called()
+        learn.assert_not_called()
 
     def test_navigate_and_click_with_links(self) -> None:
         host = _FakeHost()

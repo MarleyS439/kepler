@@ -36,6 +36,9 @@ def attach_host(host: Optional[KonstelaHost]) -> None:
     global _HOST
     _HOST = host
     from actions.intent_router import intent_router
+    from config import config
+
+    config.KONSTELA_MODE = host is not None
 
     if host is not None:
         intent_router.add_dynamic(

@@ -107,17 +107,17 @@ class Agent:
         HISTORY.append({"role": "user", "content": query})
         try:
             choices, self._choices = self._choices, []
-            document = finder.pick(query, choices)
+            document = None if config.KONSTELA_MODE else finder.pick(query, choices)
             attached = active_context.attached
             if document or attached or not self._answer_instantly(query, out, reply):
-                request = None if document or attached else finder.parse_request(query)
+                request = None if (config.KONSTELA_MODE or document or attached) else finder.parse_request(query)
                 if request and (request.only_find or len(request.files) != 1):
                     self._answer_files(request, out, reply)
                     reply.seconds = time.monotonic() - started
                     return reply
                 fit_history()
                 self._converse(query, out, reply, started, document or (request.files[0] if request else None))
-                if not _is_fresh_code(query):
+                if not config.KONSTELA_MODE and not _is_fresh_code(query):
                     fast_cache.store_if_safe(query, reply.text, reply.tools)
         except llm.LLMError as exc:
             reply.error = True
@@ -165,7 +165,7 @@ class Agent:
         # Alguns comandos diretos consultam a internet e levam alguns segundos
         out.thinking("Pensando")
         source, answer = "instantâneo", handle_deterministic_command(query)
-        if not answer and not _is_fresh_code(query):
+        if not answer and not config.KONSTELA_MODE and not _is_fresh_code(query):
             source, answer = "cache", fast_cache.get(query)
         if not answer:
             return False
@@ -208,21 +208,20 @@ class Agent:
                 "(Responda com base no documento acima. Se a resposta não estiver nele, diga isso.)"
             )
             reply.outside = True
-            from skills.konstela.skill import current_host
-
-            if active_context.has_action_intent(query) or current_host() is not None:
+            if active_context.has_action_intent(query) or config.KONSTELA_MODE:
                 tools = registry.to_ollama_tools(query=query)
         else:
-            # Etapa visível: a memória é consultada antes de o modelo ser chamado
-            out.thinking("Consultando a memória")
-            tools = registry.to_ollama_tools(query=query)
+            if config.KONSTELA_MODE:
+                tools = registry.to_ollama_tools()
+            else:
+                # Etapa visível: a memória é consultada antes de o modelo ser chamado
+                out.thinking("Consultando a memória")
+                tools = registry.to_ollama_tools(query=query)
         if document:
             reply.outside = True
-        elif not _is_fresh_code(query):
+        elif not config.KONSTELA_MODE and not _is_fresh_code(query):
             question = self._recall(query, question, reply, out)
-            from skills.konstela.skill import current_host
-
-            if reply.from_memory and not active_context.has_action_intent(query) and current_host() is None:
+            if reply.from_memory and not active_context.has_action_intent(query):
                 # "qual o IP do meu servidor?" com o IP anotado: oferecer a ferramenta de rede só faria o modelo
                 # consultar este computador e misturar as respostas
                 tools = []

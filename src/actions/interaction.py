@@ -245,10 +245,11 @@ class Interaction:
         asked = datetime.now()
         reply: Optional[Reply] = None
         try:
-            Interaction._learn_correction(text)
+            if not config.KONSTELA_MODE:
+                Interaction._learn_correction(text)
             reply = agent.run(text, output)
             ref = feedback.record(text, reply, by_voice, unsure=is_unsure(reply.text))
-            if not reply.error:
+            if not reply.error and not config.KONSTELA_MODE:
                 Interaction._learn(text, reply, conversations.record(text, reply.text, asked))
             output.finish(reply, ref)
             return reply.text

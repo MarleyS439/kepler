@@ -290,14 +290,15 @@ def serve_window(*, konstela: bool = False) -> None:
     from skills.mcp import skill as mcp
 
     window = bridge.start(konstela=konstela)
-    # No painel do navegador priorizamos baixo uso de memória: o áudio só sobe quando o microfone for usado
+    # No painel do navegador priorizamos baixo uso de memória e escopo dedicado ao browser
     if not konstela:
         warm_audio()
-    mcp.start_all()
+        mcp.start_all()
     try:
         conversation_loop()
     finally:
-        mcp.stop_all()
+        if not konstela:
+            mcp.stop_all()
         window.stop()
         llm.unload()
 
