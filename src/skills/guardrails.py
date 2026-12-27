@@ -10,15 +10,24 @@ import os
 import re
 import socket
 import sys
+import threading
 import urllib.parse
 from collections import deque
 from datetime import datetime
 from pathlib import Path
-from typing import Deque, Iterable, List, Tuple
+from typing import Deque, Iterable, List, Optional, Tuple
 
 from config.paths import BASE_DIR
 
 AUDIT_LOG_FILE = BASE_DIR / "audit.log"
+
+# Níveis de permissão para ações de impacto:
+# 0 = livre (somente leitura segura dentro dos workspaces permitidos)
+# 1 = aprovável no Android autenticado (escrita/edição em workspace permitido, com diff/nonce/TTL)
+# 2 = somente PC local (shell arbitrário, sudo, deleção, fora do workspace ou após conteúdo web não confiável)
+LEVEL_FREE = 0
+LEVEL_REMOTE_APPROVABLE = 1
+LEVEL_LOCAL_ONLY = 2
 
 _DANGEROUS_SCHEMES = ("file:", "javascript:", "data:", "vbscript:", "ftp:")
 _BLOCKED_METADATA_HOSTS = {
@@ -27,8 +36,99 @@ _BLOCKED_METADATA_HOSTS = {
     "metadata.goog",
 }
 
+_taint_lock = threading.Lock()
+_tainted_untrusted_web = False
+_taint_source = ""
 
-def confirm_user_action(action_label: str, detail: str) -> bool:
+
+def reset_turn_taint() -> None:
+    """Limpa a marcação de conteúdo web não confiável no início de um novo turno."""
+    global _tainted_untrusted_web, _taint_source
+    with _taint_lock:
+        _tainted_untrusted_web = False
+        _taint_source = ""
+
+
+def mark_untrusted_web(source: str = "web") -> None:
+    """Marca o turno atual como contaminado por conteúdo web externo."""
+    global _tainted_untrusted_web, _taint_source
+    with _taint_lock:
+        _tainted_untrusted_web = True
+        _taint_source = source or "web"
+
+
+def is_turn_tainted() -> bool:
+    """Indica se o turno atual já recebeu conteúdo de página web não confiável."""
+    with _taint_lock:
+        return _tainted_untrusted_web
+
+
+def allowed_workspaces() -> List[Path]:
+    """Pastas de trabalho permitidas para leitura/edição (configurável por KEPLER_ALLOWED_WORKSPACES)."""
+    raw = os.getenv("KEPLER_ALLOWED_WORKSPACES", "").strip()
+    if raw:
+        items = [Path(p).expanduser() for p in raw.split(os.pathsep) if p.strip()]
+    else:
+        items = [Path.home() / "Projetos", Path.cwd()]
+    resolved: List[Path] = []
+    for item in items:
+        try:
+            r = item.resolve()
+        except OSError:
+            r = item
+        if r not in resolved:
+            resolved.append(r)
+    return resolved
+
+
+def is_in_allowed_workspace(path: Path) -> bool:
+    """Indica se o caminho resolvido está dentro de algum workspace permitido."""
+    try:
+        candidate = (Path.home() / path.expanduser()).resolve()
+    except OSError:
+        return False
+    return any(candidate == ws or candidate.is_relative_to(ws) for ws in allowed_workspaces())
+
+
+def classify_permission_level(action_label: str, detail: str = "") -> int:
+    """
+    Classifica uma ação em Nível 0 (livre), 1 (aprovável no Android) ou 2 (somente PC local).
+    Falha fechado: qualquer ação desconhecida, destrutiva ou contaminada por web exige PC local.
+    """
+    label = (action_label or "").strip().lower()
+    low_detail = (detail or "").lower()
+
+    # Taint tracking: qualquer escrita/execução após ler conteúdo web externo exige PC local
+    if is_turn_tainted() and any(
+        tok in label for tok in ("filesystem", "terminal", "document", "docker", "memory", "application", "desktop")
+    ):
+        return LEVEL_LOCAL_ONLY
+
+    if any(tok in low_detail for tok in ("sudo", "rm -", "mkfs", "dd ", "chmod", "chown")):
+        return LEVEL_LOCAL_ONLY
+
+    if label.startswith(("terminal:", "docker:", "desktop:", "memory:clear", "application:close")):
+        return LEVEL_LOCAL_ONLY
+
+    if label.startswith(("filesystem:write", "filesystem:edit", "filesystem:append")):
+        # Só é Nível 1 se o caminho alvo estiver explicitamente dentro de ALLOWED_WORKSPACES e não for privado
+        match = re.search(r"([~/][^\s·]+)", detail)
+        if match:
+            target = Path(match.group(1))
+            if is_in_allowed_workspace(target) and not is_private_path(target):
+                return LEVEL_REMOTE_APPROVABLE
+        return LEVEL_LOCAL_ONLY
+
+    return LEVEL_LOCAL_ONLY
+
+
+def confirm_user_action(
+    action_label: str,
+    detail: str,
+    *,
+    level: Optional[int] = None,
+    diff_preview: str = "",
+) -> bool:
     """
     Solicita confirmação interativa antes de executar uma ação de impacto: [s/N] no terminal ou um diálogo na janela.
     Em ambientes não interativos (sem TTY nem janela), nega por padrão por segurança.
@@ -40,6 +140,12 @@ def confirm_user_action(action_label: str, detail: str) -> bool:
 
     # Caracteres de controle poderiam esconder na tela parte do que será executado
     visible = "".join(c if c.isprintable() else repr(c)[1:-1] for c in detail)
+    effective_level = classify_permission_level(action_label, detail) if level is None else level
+    if hasattr(prompt, "_source") and getattr(prompt._source, "confirm", None) is not None:
+        try:
+            return prompt.confirm(action_label, visible, level=effective_level, diff_preview=diff_preview)
+        except TypeError:
+            pass
     return prompt.confirm(action_label, visible)
 
 
@@ -61,6 +167,7 @@ def audit_log(skill: str, action: str, detail: str, status: str) -> None:
 
 
 SENSITIVE_RE = re.compile(
+    r"(?:^|/)\.env(?:\.[^/]*)?$|"
     r"\.(?:ssh|gnupg|env|aws|kube|netrc|pgpass|key|pem|p12|pfx|keystore|kdbx)\b|"
     r"shadow|sudoers|credential|secret|senha|password|passwd|token|keyring|wallet|auth\.log|"
     r"id_(?:rsa|dsa|ed25519|ecdsa)",
@@ -68,7 +175,7 @@ SENSITIVE_RE = re.compile(
 )
 
 # Caminhos de sistema que podem conter segredos/configuração sensível (confirmação exigida, não auto-leitura)
-_SENSITIVE_SYSTEM_PATHS = ("/etc/sudoers", "/etc/ssl/private", "/var/log", "/boot", "/root")
+_SENSITIVE_SYSTEM_PATHS = ("/etc", "/var/log", "/boot", "/root")
 
 
 def is_private_path(path: Path) -> bool:
@@ -170,6 +277,8 @@ def is_safe_url(url: str, allow_local: bool = False) -> Tuple[bool, str]:
     parsed = urllib.parse.urlparse(candidate)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return False, "URL inválida ou sem domínio"
+    if parsed.username or parsed.password:
+        return False, "URL com credenciais embutidas não permitida"
 
     host = (parsed.hostname or "").lower()
     if not host:

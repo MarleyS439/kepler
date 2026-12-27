@@ -289,11 +289,22 @@ class BrowserSkill(Skill):
             url,
         ]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
-            if proc.returncode != 0:
-                return f"Falha ao carregar {url} via Chromium: {proc.stderr[:150]}"
+            from core.agent import agent
 
-            soup = BeautifulSoup(proc.stdout, "html.parser")
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            agent.register_process(proc)
+            try:
+                stdout, stderr = proc.communicate(timeout=20)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                return f"Tempo limite esgotado ao acessar {url} via Chromium headless."
+            finally:
+                agent.unregister_process(proc)
+            if proc.returncode != 0:
+                return f"Falha ao carregar {url} via Chromium: {(stderr or '')[:150]}"
+
+            soup = BeautifulSoup(stdout or "", "html.parser")
             # 1. Remove elementos estruturais, scripts, banners e anúncios
             junk_tags = ["script", "style", "nav", "footer", "header", "noscript", "svg", "aside", "form", "iframe"]
             for tag in soup(junk_tags):

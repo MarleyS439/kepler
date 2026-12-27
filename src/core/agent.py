@@ -7,6 +7,8 @@ Não conhece terminal nem áudio. Quem exibe ou fala implementa AgentOutput.
 
 import json
 import re
+import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -31,7 +33,7 @@ from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, fit_history, refresh_system_prompt
 from memory.recall import FACT, fold, recall, terms
 from skills.document import finder
-from skills.guardrails import note_user_text
+from skills.guardrails import mark_untrusted_web, note_user_text, reset_turn_taint
 from skills.registry import registry
 
 # Rodadas de ferramenta por pedido. Uma investigação no computador (ler, buscar, editar, conferir)
@@ -92,6 +94,41 @@ class Agent:
     def __init__(self) -> None:
         # Arquivos oferecidos na última resposta, à espera de o usuário dizer qual
         self._choices: List[Path] = []
+        # Cancelamento cooperativo compartilhado entre CLI, janela e controle remoto
+        self._cancel_event = threading.Event()
+        self._procs_lock = threading.Lock()
+        self._active_procs: Set[subprocess.Popen[Any]] = set()
+
+    def register_process(self, proc: subprocess.Popen[Any]) -> None:
+        with self._procs_lock:
+            self._active_procs.add(proc)
+
+    def unregister_process(self, proc: subprocess.Popen[Any]) -> None:
+        with self._procs_lock:
+            self._active_procs.discard(proc)
+
+    def is_cancelled(self) -> bool:
+        return self._cancel_event.is_set()
+
+    def cancel(self) -> None:
+        """Cancela cooperativamente o turno atual: streaming, subprocessos ativos e carregamento do Konstela."""
+        self._cancel_event.set()
+        with self._procs_lock:
+            procs = list(self._active_procs)
+        for proc in procs:
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+            except OSError:
+                pass
+        try:
+            from skills.konstela.skill import current_host
+
+            host = current_host()
+            if host is not None:
+                host.send_action("tab", op="stop")
+        except Exception:
+            pass
 
     def run(self, query: str, output: Optional[AgentOutput] = None) -> Reply:
         """
@@ -103,6 +140,8 @@ class Agent:
         out = output or AgentOutput()
         reply = Reply()
         started = time.monotonic()
+        self._cancel_event.clear()
+        reset_turn_taint()
         refresh_system_prompt()
         note_user_text(query)
         HISTORY.append({"role": "user", "content": query})
@@ -322,6 +361,8 @@ class Agent:
         rejected_retried = False
         retry_hint = ""
         for turn in range(max_turns):
+            if self._cancel_event.is_set():
+                raise KeyboardInterrupt("cancelado pelo usuário")
             last_turn = turn == max_turns - 1
             if native_search and not cloud.answering():
                 # O serviço na nuvem pausou (ex.: 429) e o local assumiu: devolve 'browser' para busca local
@@ -525,6 +566,8 @@ class Agent:
         thinking_since = None
         try:
             for chunk in stream:
+                if agent.is_cancelled():
+                    raise KeyboardInterrupt("cancelado pelo usuário")
                 if chunk.thinking:
                     # O raciocínio não entra na resposta nem no histórico: aparece à parte, recolhível
                     if thinking_since is None:
@@ -684,6 +727,8 @@ class Agent:
 
         results: List[str] = []
         for (name, _), (result, elapsed) in zip(calls, outcomes):
+            if name in ("browser", "konstela"):
+                mark_untrusted_web(name)
             out.tool_end(name, result, elapsed)
             reply.tools.append(name)
             limit = TOOL_RESULT_CHARS.get(name, MAX_TOOL_RESULT_CHARS)
@@ -707,6 +752,8 @@ class Agent:
             code_cache.put(name, args, key, result)
             out.tool_end(name, result, time.monotonic() - started)
         reply.tools.append(name)
+        if name in ("browser", "konstela"):
+            mark_untrusted_web(name)
         limit = TOOL_RESULT_CHARS.get(name, MAX_TOOL_RESULT_CHARS)
         if len(result) > limit:
             result = result[:limit] + "\n... [resultado truncado]"

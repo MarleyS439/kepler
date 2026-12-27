@@ -11,13 +11,16 @@ footer {text, ref}, tool {name, detail, ok, seconds, error}, notice {text, style
 completions {id, items}, rated {ref, verdict}, clear, forget, exit.
 """
 
+import hmac
 import io
 import json
 import os
 import queue
+import secrets
 import signal
 import sys
 import threading
+import time
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
@@ -109,6 +112,8 @@ class Bridge:
         self._skip = threading.Event()
         self._completer = AssistantCompleter()
         self._ask_id = 0
+        self._asks_lock = threading.Lock()
+        self._pending_asks: Dict[int, Dict[str, Any]] = {}
         self._busy = False
         self._can_interrupt = False
         self._interrupted_this_turn = False
@@ -292,8 +297,8 @@ class Bridge:
     def set_remote_gateway(self, gw: Any) -> None:
         self._remote_gw = gw
 
-    def emit(self, kind: str, /, **data: Any) -> None:
-        """Envia um evento, por qualquer thread."""
+    def emit(self, kind: str, /, *, remote: bool = True, **data: Any) -> None:
+        """Envia um evento, por qualquer thread. remote=False mantém o evento apenas no PC local."""
         if kind == "state_refresh":
             # Pedido interno de atualizar o estado da janela: envia imediatamente, sem passar para a janela
             self.send_state()
@@ -310,14 +315,15 @@ class Bridge:
                 return
             data["quiet"] = True
         payload = {"type": kind, **data}
-        gw = self._remote_gw
-        if gw is not None and gw.connected_count():
-            gw.broadcast(payload)
-        else:
-            from ui.remote import remote_gateway
+        if remote:
+            gw = self._remote_gw
+            if gw is not None and gw.connected_count():
+                gw.broadcast(payload)
+            else:
+                from ui.remote import remote_gateway
 
-            if remote_gateway.connected_count():
-                remote_gateway.broadcast(payload)
+                if remote_gateway.connected_count():
+                    remote_gateway.broadcast(payload)
         line = json.dumps(payload, ensure_ascii=False)
         with self._write_lock:
             try:
@@ -488,9 +494,9 @@ class Bridge:
         """Recebe mensagens vindas do aplicativo Android pareado via WebSocket."""
         if not isinstance(message, dict) or not message.get("type"):
             return
-        self._handle_incoming(message)
+        self._handle_incoming(message, from_remote=True)
 
-    def _handle_incoming(self, message: Dict[str, Any]) -> None:
+    def _handle_incoming(self, message: Dict[str, Any], *, from_remote: bool = False) -> None:
         kind = message["type"]
         if kind == "message":
             quiet = bool(message.get("quiet"))
@@ -524,12 +530,31 @@ class Bridge:
                 self._messages.put(("", False, None, True))
                 self.emit("status", activity="", label="", levels=[], speaking=False)
         elif kind == "cancel":
+            from core.agent import agent
+
+            agent.cancel()
             self._interrupt()
         elif kind == "answer":
             try:
                 answer_id = int(message.get("id") or 0)
             except (ValueError, TypeError):
                 answer_id = 0
+            if from_remote:
+                from skills.guardrails import LEVEL_REMOTE_APPROVABLE, audit_log
+
+                with self._asks_lock:
+                    pending = self._pending_asks.get(answer_id)
+                nonce = str(message.get("nonce") or "")
+                valid_remote = (
+                    pending is not None
+                    and pending.get("level") == LEVEL_REMOTE_APPROVABLE
+                    and time.time() <= float(pending.get("expires_at") or 0.0)
+                    and bool(pending.get("nonce"))
+                    and hmac.compare_digest(nonce, str(pending["nonce"]))
+                )
+                if not valid_remote:
+                    audit_log("remote", "answer", f"ask_id={answer_id}", "BLOCKED: level2_or_invalid_nonce")
+                    return
             self._answers.put((answer_id, message.get("allow") is True))
         elif kind == "browser_response":
             try:
@@ -933,19 +958,41 @@ class Bridge:
         self.send_state()
         self.send_remote_details()
 
-    def confirm(self, label: str, detail: str) -> bool:
-        """Pergunta na janela se uma ação está autorizada. Só vale a resposta a esta pergunta."""
-        self._ask_id += 1
-        self.emit("ask", id=self._ask_id, label=label, detail=detail)
+    def confirm(self, label: str, detail: str, *, level: Optional[int] = None, diff_preview: str = "") -> bool:
+        """
+        Pergunta se uma ação está autorizada.
+        Nível 2 (somente PC local) nunca é enviado ao Android; Nível 1 inclui nonce único e TTL de 60 s.
+        """
+        from skills.guardrails import LEVEL_REMOTE_APPROVABLE, classify_permission_level
+
+        effective_level = classify_permission_level(label, detail) if level is None else level
+        nonce = secrets.token_urlsafe(12)
+        expires_at = time.time() + 60.0
+        with self._asks_lock:
+            self._ask_id += 1
+            ask_id = self._ask_id
+            self._pending_asks[ask_id] = {
+                "level": effective_level,
+                "nonce": nonce,
+                "expires_at": expires_at,
+                "label": label,
+            }
+        allow_remote = effective_level == LEVEL_REMOTE_APPROVABLE
+        extra: Dict[str, Any] = {"level": effective_level}
+        if allow_remote:
+            extra.update(nonce=nonce, ttl=60, diff_preview=diff_preview)
+        self.emit("ask", remote=allow_remote, id=ask_id, label=label, detail=detail, **extra)
         allowed = False
         try:
             while not self._closed:
                 answered, allowed = self._answers.get()
-                if answered == self._ask_id:
+                if answered == ask_id:
                     break
                 allowed = False
         finally:
-            self.emit("ask_end", id=self._ask_id)
+            with self._asks_lock:
+                self._pending_asks.pop(ask_id, None)
+            self.emit("ask_end", remote=allow_remote, id=ask_id)
         self.emit("notice", text=f"{label}: {'autorizado' if allowed else 'negado'}", style="ok" if allowed else "dim2")
         return allowed
 

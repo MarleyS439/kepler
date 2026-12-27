@@ -100,13 +100,20 @@ class RemoteGatewayTest(unittest.TestCase):
         gw = RemoteGateway(bridge=bridge, host="127.0.0.1", port=0)
         port = gw.start()
         try:
-            # Token inválido deve retornar 401
+            # Token inválido ou token global antigo deve retornar 401
             bad_sock, bad_resp, _ = _handshake(port, "token-errado")
             bad_sock.close()
             self.assertIn("401 Unauthorized", bad_resp)
+            glob_sock, glob_resp, _ = _handshake(port, gw.token)
+            glob_sock.close()
+            self.assertIn("401 Unauthorized", glob_resp)
 
-            # Token válido conecta e recebe 'state' inicial
-            sock, ok_resp, leftover = _handshake(port, gw.token)
+            # Registra aparelho com token único
+            dev_token = "tok-device-test-1"
+            gw._devices["test-dev-1"] = {"name": "Test Phone", "token": dev_token, "paired_at": "2026-12-27T18:00:00"}
+
+            # Token válido do aparelho conecta e recebe 'state' inicial
+            sock, ok_resp, leftover = _handshake(port, dev_token)
             self.assertIn("101 Switching Protocols", ok_resp)
             first_raw, leftover = _ws_recv_text(sock, leftover)
             first = json.loads(first_raw)
@@ -135,6 +142,7 @@ class RemoteGatewayTest(unittest.TestCase):
 
             sock.close()
         finally:
+            gw.unpair_device("test-dev-1")
             gw.stop()
             for fh in (bridge._in, bridge._out):
                 try:

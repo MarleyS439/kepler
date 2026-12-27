@@ -302,20 +302,29 @@ class TerminalSkill(Skill):
             audit_log("terminal", "exec", cmd, "ALLOWED")
 
             try:
-                proc = subprocess.run(
+                from core.agent import agent
+
+                proc = subprocess.Popen(
                     cmd,
                     shell=True,
-                    capture_output=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
                     text=True,
-                    timeout=8.0,
                     cwd=str(os.path.expanduser("~")),
                 )
-                output = proc.stdout.strip() or proc.stderr.strip()
+                agent.register_process(proc)
+                try:
+                    stdout, stderr = proc.communicate(timeout=8.0)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate()
+                    return f"Tempo limite esgotado (8s) na execução de: {cmd}"
+                finally:
+                    agent.unregister_process(proc)
+                output = (stdout or "").strip() or (stderr or "").strip()
                 if len(output) > 3000:
                     output = output[:3000] + "... [saída truncada]"
                 return f"Retorno do comando (código {proc.returncode}):\n{output}"
-            except subprocess.TimeoutExpired:
-                return f"Tempo limite esgotado (8s) na execução de: {cmd}"
             except Exception as e:
                 return f"Erro ao executar comando: {e}"
 
@@ -346,11 +355,10 @@ class TerminalSkill(Skill):
 
     def _is_read_only(self, cmd: str) -> bool:
         """
-        Aceita apenas comandos de leitura (ou pipes entre eles) sobre arquivos que não sejam privados.
-        Redirecionar, encadear, usar variáveis ou curingas exige autorização, pois o shell os
-        transforma em algo diferente do texto analisado aqui.
+        Aceita apenas comandos de leitura sem metacaracteres de shell sobre arquivos não privados.
+        Redirecionar, encadear, usar pipes, variáveis ou curingas exige autorização.
         """
-        if re.search(r"[;&<>`$*?\[\]{}()\\\n]|\|\|", cmd) or SENSITIVE_RE.search(cmd):
+        if re.search(r"[|;&<>`$*?\[\]{}()\\\n]", cmd) or SENSITIVE_RE.search(cmd):
             return False
         for segment in cmd.split("|"):
             try:

@@ -17,8 +17,10 @@ import json
 import os
 import secrets
 import socket
+import ssl
 import struct
 import subprocess
+import sys
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Set, Union
@@ -173,11 +175,19 @@ def local_ips() -> List[str]:
     return ips or ["127.0.0.1"]
 
 
-def pairing_uri(ip: str, port: int, token_or_session: Union[str, PairingSession], *, host_name: str = "") -> str:
+def pairing_uri(
+    ip: str,
+    port: int,
+    token_or_session: Union[str, PairingSession],
+    *,
+    host_name: str = "",
+    tls: bool = False,
+) -> str:
     """URI compacto para pareamento via QR Code pelo aplicativo Android."""
-    ws_url = f"ws://{ip}:{port}/ws"
+    scheme = "wss" if tls else "ws"
+    ws_url = f"{scheme}://{ip}:{port}/ws"
     if isinstance(token_or_session, PairingSession):
-        pair_ws = f"ws://{ip}:{port}/pair"
+        pair_ws = f"{scheme}://{ip}:{port}/pair"
         host = host_name or socket.gethostname()
         return (
             f"kepler://pair?url={quote(ws_url, safe='')}"
@@ -281,11 +291,20 @@ async def _read_frame(reader: asyncio.StreamReader) -> Optional[tuple[int, bytes
 class RemoteGateway:
     """Servidor WebSocket em thread própria integrado à Bridge do Kepler."""
 
-    def __init__(self, bridge: Any = None, host: str = "0.0.0.0", port: int = 8765,
-                 pair_approver: Optional[Callable[[str, str], bool]] = None) -> None:
+    def __init__(
+        self,
+        bridge: Any = None,
+        host: Optional[str] = None,
+        port: int = 8765,
+        pair_approver: Optional[Callable[[str, str], bool]] = None,
+        tls_cert: Optional[str] = None,
+        tls_key: Optional[str] = None,
+    ) -> None:
         self._bridge = bridge
-        self.host = host
+        self.host = host if host is not None else os.getenv("KEPLER_REMOTE_HOST", "127.0.0.1")
         self.port = port
+        self._tls_cert = (tls_cert if tls_cert is not None else os.getenv("KEPLER_REMOTE_TLS_CERT", "")).strip()
+        self._tls_key = (tls_key if tls_key is not None else os.getenv("KEPLER_REMOTE_TLS_KEY", "")).strip()
         self._token = get_or_create_token()
         self._devices_lock = threading.Lock()
         self._devices: Dict[str, Dict[str, str]] = self._load_devices()
@@ -296,12 +315,26 @@ class RemoteGateway:
         self._thread: Optional[threading.Thread] = None
         self._server: Optional[asyncio.AbstractServer] = None
         self._clients: Set[asyncio.StreamWriter] = set()
+        self._device_clients: Dict[str, Set[asyncio.StreamWriter]] = {}
+        self._writer_devices: Dict[asyncio.StreamWriter, str] = {}
         self._clients_lock = threading.Lock()
         self._ready = threading.Event()
         self._action_lock = threading.Lock()
         self._action_waiter: Optional[tuple[threading.Event, List[Dict[str, Any]]]] = None
         if bridge is not None and hasattr(bridge, "set_remote_gateway"):
             bridge.set_remote_gateway(self)
+
+    def _build_ssl_context(self) -> Optional[ssl.SSLContext]:
+        if not (self._tls_cert and self._tls_key):
+            return None
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(certfile=self._tls_cert, keyfile=self._tls_key)
+        return ctx
+
+    @property
+    def tls_enabled(self) -> bool:
+        return bool(self._tls_cert and self._tls_key)
 
     @staticmethod
     def _load_devices() -> Dict[str, Dict[str, str]]:
@@ -351,27 +384,60 @@ class RemoteGateway:
                 for did, info in self._devices.items()
             ]
 
+    def _close_device_writers(self, device_id: str) -> None:
+        with self._clients_lock:
+            writers = list(self._device_clients.pop(device_id, set()))
+            for w in writers:
+                self._clients.discard(w)
+                self._writer_devices.pop(w, None)
+        if not writers:
+            return
+        loop = self._loop
+
+        def _drop() -> None:
+            for w in writers:
+                try:
+                    w.write(_encode_frame(b"", 0x8))
+                except OSError:
+                    pass
+                try:
+                    w.close()
+                except OSError:
+                    pass
+
+        if loop and loop.is_running():
+            loop.call_soon_threadsafe(_drop)
+        else:
+            _drop()
+
     def unpair_device(self, ref: str) -> bool:
         needle = ref.strip().lower()
+        removed_id: Optional[str] = None
         with self._devices_lock:
             for did, info in list(self._devices.items()):
                 if did.lower() == needle or str(info.get("name", "")).lower() == needle:
                     del self._devices[did]
                     self._save_devices()
-                    return True
+                    removed_id = did
+                    break
+        if removed_id is not None:
+            self._close_device_writers(removed_id)
+            return True
         return False
 
-    def is_valid_token(self, provided: str) -> bool:
+    def _device_for_token(self, provided: str) -> Optional[str]:
+        """Retorna o device_id dono do token, ou None. Token global NÃO é mais aceito."""
         if not provided:
-            return False
-        if hmac.compare_digest(provided, self._token):
-            return True
+            return None
         with self._devices_lock:
-            return any(
-                hmac.compare_digest(provided, str(info.get("token") or ""))
-                for info in self._devices.values()
-                if info.get("token")
-            )
+            for did, info in self._devices.items():
+                tok = str(info.get("token") or "")
+                if tok and hmac.compare_digest(provided, tok):
+                    return did
+        return None
+
+    def is_valid_token(self, provided: str) -> bool:
+        return self._device_for_token(provided) is not None
 
     def _approve_pairing(self, device_name: str, pin: str) -> bool:
         if self._pair_approver is not None:
@@ -490,7 +556,10 @@ class RemoteGateway:
         asyncio.set_event_loop(loop)
         self._loop = loop
         try:
-            self._server = loop.run_until_complete(asyncio.start_server(self._handle_client, self.host, self.port))
+            ssl_ctx = self._build_ssl_context()
+            self._server = loop.run_until_complete(
+                asyncio.start_server(self._handle_client, self.host, self.port, ssl=ssl_ctx)
+            )
             sockets = self._server.sockets or []
             if sockets:
                 self.port = int(sockets[0].getsockname()[1])
@@ -532,7 +601,8 @@ class RemoteGateway:
         bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
         query_tok = (parse_qs(parsed.query).get("token") or [""])[0].strip()
         provided = bearer or query_tok
-        if not is_pair_endpoint and not self.is_valid_token(provided):
+        device_id = None if is_pair_endpoint else self._device_for_token(provided)
+        if not is_pair_endpoint and device_id is None:
             writer.write(b"HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n")
             await writer.drain()
             writer.close()
@@ -561,6 +631,9 @@ class RemoteGateway:
 
         with self._clients_lock:
             self._clients.add(writer)
+            if device_id is not None:
+                self._device_clients.setdefault(device_id, set()).add(writer)
+                self._writer_devices[writer] = device_id
         try:
             if self._bridge is not None:
                 self._bridge.send_state()
@@ -598,6 +671,11 @@ class RemoteGateway:
         finally:
             with self._clients_lock:
                 self._clients.discard(writer)
+                dev = self._writer_devices.pop(writer, None)
+                if dev is not None and dev in self._device_clients:
+                    self._device_clients[dev].discard(writer)
+                    if not self._device_clients[dev]:
+                        self._device_clients.pop(dev, None)
             writer.close()
 
     async def _handle_pair_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -658,19 +736,16 @@ class RemoteGateway:
                 await writer.drain()
                 return
 
-            # QR Code escaneado diretamente da tela já comprova acesso físico: aprova em 1 toque
-            if via_qr:
-                approved = True
-                if self._bridge is not None and hasattr(self._bridge, "notify_remote_paired"):
-                    self._bridge.notify_remote_paired(device_name, "QR Code")
-            else:
-                loop = asyncio.get_running_loop()
-                approved = await loop.run_in_executor(None, self._approve_pairing, device_name, session.pin)
+            # Sempre exige aprovação explícita no computador (inclusive para QR Code)
+            loop = asyncio.get_running_loop()
+            approved = await loop.run_in_executor(None, self._approve_pairing, device_name, session.pin)
             if not approved:
                 err = json.dumps({"type": "pair_rejected", "reason": "Pareamento negado no computador."}, ensure_ascii=False)
                 writer.write(_encode_frame(err.encode("utf-8"), 0x1))
                 await writer.drain()
                 return
+            if via_qr and self._bridge is not None and hasattr(self._bridge, "notify_remote_paired"):
+                self._bridge.notify_remote_paired(device_name, "QR Code")
 
             device_token = secrets.token_urlsafe(24)
             with self._pair_lock:
@@ -769,12 +844,15 @@ class CliRemoteAdapter:
         )
 
     def confirm_remote_pair(self, device_name: str, pin: str) -> bool:
-        # No terminal (prompt_toolkit ativo), o PIN já foi validado criptograficamente
-        from ui.render import notice
-
+        """Exige confirmação explícita [s/N] no terminal; nega por padrão sem TTY."""
+        if not sys.stdin or not sys.stdin.isatty():
+            return False
         formatted = f"{pin[:3]}-{pin[3:]}" if len(pin) == 6 else pin
-        notice(f"Celular '{device_name}' pareado via PIN ({formatted}).", "ok", "✓")
-        return True
+        try:
+            answer = input(f"\nParear celular '{device_name}' (PIN {formatted})? [s/N]: ").strip().lower()
+        except (EOFError, OSError):
+            return False
+        return answer in ("s", "sim", "y", "yes")
 
     def notify_remote_paired(self, device_name: str, via: str = "QR Code") -> None:
         from ui.render import notice

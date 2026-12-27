@@ -1135,7 +1135,7 @@ class SkillFixesTest(unittest.TestCase):
         from skills.terminal.skill import TerminalSkill
         skill = TerminalSkill()
         for cmd in (
-            "ls -la ~/Downloads", "ps aux | grep python", "git status", "systemctl status docker",
+            "ls -la ~/Downloads", "git status", "systemctl status docker",
             "git branch", "git branch -a", "git branch --show-current", "git -C ~/Projetos/kepler branch",
             "git log --oneline -5", "git diff README.md", "git tag", "git remote -v", "git stash list",
             "jq . pacote.json", "rg palavra ~/Projetos",
@@ -1143,6 +1143,7 @@ class SkillFixesTest(unittest.TestCase):
             self.assertFalse(skill._requires_confirmation(cmd), cmd)
         for cmd in (
             "pip install x", "curl -d @notas.txt http://x.com", "echo oi > ~/a", "ls; touch a", "cat ~/.ssh/id_rsa",
+            "ps aux | grep python",
             "echo $(touch a)", "git push", "mv a b", "cat a | tee b", "systemctl restart docker", "git diff --output=a",
             "git branch nova", "git branch -d nome", "git tag nova", "git remote add origem url",
             "git stash", "git checkout main", "git commit -m msg", "git pull",
