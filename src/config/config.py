@@ -26,7 +26,8 @@ BASE_DIR: Path = Path(__file__).resolve().parent.parent.parent
 # Configurações do Ollama (precedência do modelo: --model > OLLAMA_MODEL > última escolha > padrão)
 OLLAMA_URL: str = os.getenv("OLLAMA_URL", "http://localhost:11434/api/chat")
 OLLAMA_BASE: str = OLLAMA_URL.split("/api/")[0].rstrip("/")
-DEFAULT_MODEL: str = "qwen2.5:3b-instruct"
+DEFAULT_MODEL: str = "qwen3:4b-instruct-2507-q4_K_M"
+DEFAULT_VISION_MODEL: str = "qwen3-vl:4b-instruct"
 OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL") or settings.load().get("model") or DEFAULT_MODEL
 
 DEFAULT_NAME: str = "Kepler"

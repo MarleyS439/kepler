@@ -17,6 +17,9 @@ from typing import Any, Dict, FrozenSet, Iterator, List, Tuple
 import requests
 
 from config import config
+from config.paths import BASE_DIR
+
+PERF_LOG_FILE = BASE_DIR / "perf.log"
 
 # Tempo parado até o modelo (cerca de 2 GB) sair da RAM. Ele volta quando o usuário começa a digitar ou falar.
 KEEP_ALIVE = int(os.getenv("KEPLER_KEEP_ALIVE", "600"))
@@ -49,6 +52,7 @@ class Chunk:
     truncated: bool = False
     tokens: int = 0
     tokens_per_second: float = 0.0
+    cached_tokens: int = 0
 
 
 def options(num_predict: int = 700, temperature: float = 0.25) -> Dict[str, Any]:
@@ -149,6 +153,22 @@ def _friendly_error(exc: Exception) -> LLMError:
     return LLMError(f"Falha ao falar com o Ollama: {exc}")
 
 
+def _log_perf(provider_used: str, model: str, *, cached_tokens: int = 0, tokens: int = 0, load_ms: float = 0.0) -> None:
+    """Registra telemetria leve de inferência (sem prompts completos nem segredos)."""
+    try:
+        BASE_DIR.mkdir(parents=True, exist_ok=True)
+        ts = time.strftime("%Y-%m-%dT%H:%M:%S")
+        line = (
+            f"{ts} | provider={provider_used} | model={model} "
+            f"| cached={cached_tokens} | out={tokens} | load_ms={load_ms:.1f}\n"
+        )
+        fd = os.open(PERF_LOG_FILE, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as fh:
+            fh.write(line)
+    except OSError:
+        pass
+
+
 def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Iterator[Chunk]:
     """
     Conversa com o modelo em streaming: o serviço na nuvem escolhido ou o Ollama.
@@ -161,6 +181,14 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
     """
     problem = ""
     name = _cloud()
+    if name == "groq":
+        from memory.memory import PROVIDER_INPUT_BUDGETS, estimate_tokens
+
+        est_in = sum(estimate_tokens(str(m.get("content") or "")) for m in messages)
+        if est_in > PROVIDER_INPUT_BUDGETS["groq"]:
+            # Evita bater em 413/429 no free tier do Groq: vai direto para fallback local
+            problem = f"entrada ({est_in} tok) acima do limite Groq ({PROVIDER_INPUT_BUDGETS['groq']})"
+            name = ""
     if name:
         from core import cloud
 
@@ -179,8 +207,9 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
             getattr(replies, "close", lambda: None)()
             problem = str(exc)
             failed_model = cloud.model(name)
-            cloud.pause(name, problem)
-            cloud.pause_model(name, failed_model, problem)
+            pause_secs = getattr(exc, "retry_after", None) or cloud.PAUSE_SECONDS
+            cloud.pause(name, problem, seconds=pause_secs)
+            cloud.pause_model(name, failed_model, problem, seconds=pause_secs)
             label = cloud.PROVIDERS[name].label
             _fallback_notice(f"{problem}. Respondo com o modelo local ({config.OLLAMA_MODEL}) e tento o "
                              f"{label} de novo em {cloud.PAUSE_SECONDS // 60} minutos.",
@@ -210,8 +239,9 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
                 yield from replies
             except cloud.CloudError as exc:
                 # A resposta já apareceu em parte: não dá para trocar no meio, mas a próxima vem do modelo local
-                cloud.pause(name, str(exc))
+                cloud.pause(name, str(exc), seconds=getattr(exc, "retry_after", None))
                 raise
+            _log_perf(name, cloud.model(name))
             return
     try:
         yield from _stream_local(messages, num_predict)
@@ -239,10 +269,14 @@ def _stream_local(messages: List[Dict[str, Any]], num_predict: int) -> Iterator[
                 chunk = Chunk(text=message.get("content") or "", thinking=message.get("thinking") or "")
                 if data.get("done"):
                     seconds = (data.get("eval_duration") or 0) / 1e9
+                    cached = int(data.get("prompt_eval_cached_count") or 0)
+                    load_ms = (data.get("load_duration") or 0) / 1e6
                     chunk.done = True
                     chunk.truncated = data.get("done_reason") == "length"
                     chunk.tokens = data.get("eval_count") or 0
+                    chunk.cached_tokens = cached
                     chunk.tokens_per_second = chunk.tokens / seconds if seconds else 0.0
+                    _log_perf("local", config.OLLAMA_MODEL, cached_tokens=cached, tokens=chunk.tokens, load_ms=load_ms)
                 yield chunk
                 if chunk.done:
                     return

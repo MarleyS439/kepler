@@ -30,6 +30,10 @@ PAUSE_SECONDS = 120
 class CloudError(LLMError):
     """Falha de um serviço na nuvem, com mensagem pronta para o usuário."""
 
+    def __init__(self, message: str, *, retry_after: Optional[float] = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
 
 class ModelGone(CloudError):
     """O modelo escolhido saiu do ar ou não existe mais para esta conta. 'suggested' é o que o serviço indica no lugar."""
@@ -53,7 +57,7 @@ class Provider:
 
 PROVIDERS: Dict[str, Provider] = {
     "gemini": Provider("gemini", "Gemini", "Google", "GEMINI_API_KEY",
-                       ("gemini-3.5-flash", "gemini-3-flash", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"),
+                       ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3-flash", "gemini-flash-latest", "gemini-2.5-flash"),
                        True,
                        "https://aistudio.google.com/apikey"),
     "claude": Provider("claude", "Claude", "Anthropic", "ANTHROPIC_API_KEY",
@@ -167,9 +171,10 @@ def has_native_search() -> bool:
     return bool(name in NATIVE_SEARCH_PROVIDERS and name not in _native_search_unavailable)
 
 
-def pause(name: str, reason: str) -> None:
-    """Põe o serviço de lado por PAUSE_SECONDS depois de uma falha."""
-    _paused[name] = (time.monotonic() + PAUSE_SECONDS, reason)
+def pause(name: str, reason: str, seconds: Optional[float] = None) -> None:
+    """Põe o serviço de lado depois de uma falha (respeitando Retry-After quando presente)."""
+    duration = float(seconds) if seconds and seconds > 0 else float(PAUSE_SECONDS)
+    _paused[name] = (time.monotonic() + min(duration, 900.0), reason)
 
 
 def paused(name: str) -> str:
@@ -499,6 +504,21 @@ def _events(response: requests.Response) -> Iterator[Dict[str, Any]]:
         raise CloudError(f"a conexão com o serviço caiu no meio da resposta ({exc.__class__.__name__})") from None
 
 
+def _parse_retry_after(headers: Any) -> Optional[float]:
+    if not headers:
+        return None
+    for key_name in ("retry-after", "x-ratelimit-reset-tokens", "x-ratelimit-reset-requests"):
+        val = headers.get(key_name)
+        if not val:
+            continue
+        raw = str(val).strip().lower()
+        m = re.match(r"^(\d+(?:\.\d+)?)\s*(ms|s)?$", raw)
+        if m:
+            num = float(m.group(1))
+            return max(1.0, num / 1000.0 if m.group(2) == "ms" else num)
+    return None
+
+
 def _raise_for(response: requests.Response, info: Provider) -> None:
     if response.ok:
         return
@@ -510,7 +530,11 @@ def _raise_for(response: requests.Response, info: Provider) -> None:
     message = (error.get("message") if isinstance(error, dict) else str(error or "")) or response.reason
     low = message.lower()
     if response.status_code == 429 or any(tok in low for tok in ("quota", "resource_exhausted", "rate_limit", "rate limit")):
-        raise CloudError(f"o {info.label} pediu para esperar (limite de uso ou cota): {message[:160]}")
+        retry_after = _parse_retry_after(getattr(response, "headers", None))
+        raise CloudError(
+            f"o {info.label} pediu para esperar (limite de uso ou cota): {message[:160]}",
+            retry_after=retry_after,
+        )
     if response.status_code in (401, 403):
         raise CloudError(f"o {info.label} recusou a chave")
     if response.status_code == 404 or "no longer available" in message.lower():
