@@ -247,11 +247,9 @@ class Agent:
                 question = f"{question}\n\n[Pistas no repositório atual]\n{hints}"
 
         turn_start = len(HISTORY) - 1
-        # Em API na nuvem, libera todas as skills locais disponíveis (sem poda agressiva de 3B),
-        # exceto browser quando o provedor já pesquisa na internet nativamente.
-        if cloud_active and tools:
-            tools = registry.to_ollama_tools()
-        elif config.CODE_MODE and tools:
+        # Aplica poda de ferramentas para TODOS os modelos (locais e nuvem) para economizar tokens/TPM e latência.
+        # As demais ferramentas vão apenas pelo nome em extra_tool_names e seguem acessíveis via resolve_call.
+        if config.CODE_MODE and tools:
             present = {t["function"]["name"] for t in tools}
             missing = {"filesystem", "terminal"} - present
             if missing:
@@ -260,7 +258,7 @@ class Agent:
             tools = [t for t in tools if t["function"]["name"] != "browser"]
 
         extra_tool_names: List[str] = []
-        if tools and not cloud_active:
+        if tools:
             shown_names = {t["function"]["name"] for t in tools}
             extra_tool_names = [
                 t["function"]["name"]

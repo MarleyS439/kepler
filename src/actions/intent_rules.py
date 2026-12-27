@@ -150,6 +150,7 @@ SKILL_RULES: Dict[str, Dict[str, Any]] = {
             "pesquise", "pesquisar", "pesquisando", "pesquisa", "busque", "buscar", "buscando", "busca",
             "procure", "procurar", "procurando", "google", "bing", "duckduckgo", "internet",
             "web", "online", "site", "pagina", "link", "url",
+            "youtube", "navegador", "ouvir", "musica", "musicas", "rock", "video", "assistir",
             "preco", "precos", "quanto custa",
             "receita", "artigo", "wikipedia", "cotacao", "dolar", "euro", "bitcoin", "placar", "lancamento", "abra o site",
             "abrir site", "abra no navegador", "abrir no navegador"
@@ -349,7 +350,7 @@ SKILL_PROFILES: Dict[str, str] = {
     "song": "musica cancao reconhecer identificar shazam quem canta tocando ouvir nome artista banda",
     "eyes": "camera webcam olhos ver vendo enxergar objeto frente segurando mostrando cena descrever ler",
     "ktasks": "ktasks tarefa pendencia rotina agenda dia planejamento compromisso prioridade lista lembrete",
-    "browser": "pesquisar buscar procurar internet web site pagina link url preco wikipedia como fazer",
+    "browser": "pesquisar buscar procurar internet web site pagina link url preco wikipedia como fazer youtube navegador ouvir musica rock video assistir",
     "timer": "timer temporizador alarme cronometro pomodoro contar regressivo avisar",
     "network": "ip rede wifi internet ping latencia dns conexao roteador cabo offline online",
     "clipboard": "clipboard copiar colar area de transferencia texto copiado",
