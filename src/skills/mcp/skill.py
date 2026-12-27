@@ -97,6 +97,15 @@ def _register(server: Server) -> List[str]:
 
     names = []
     server_words = set(re.findall(r"[a-z0-9]{3,}", _plain(f"{server.name} {server.label}")))
+    weight = 3
+    if "lunacy" in server_words:
+        server_words |= {
+            "lunacy", "lunancy", "figma", "design", "layout", "prototipo", "wireframe",
+            "mockup", "canvas", "frame", "vetor", "interface", "camada", "camadas",
+            "componente", "componentes", "estilo", "estilos", "variavel", "variaveis",
+            "documento", "documentos", "pagina", "paginas", "biblioteca", "bibliotecas",
+        }
+        weight = 5
     for tool in server.tools:
         skill = McpToolSkill(server, tool)
         registry.register(skill)
@@ -106,7 +115,8 @@ def _register(server: Server) -> List[str]:
         tool_words = set(re.findall(r"[a-z0-9]{3,}", _plain(tool["name"].replace("_", " ").replace("-", " ")))) - _STOPWORDS
         described = [w for w in re.findall(r"[a-z0-9]{3,}", _plain(str(tool.get("description") or ""))) if w not in _STOPWORDS]
         RobustIntentRouter.add_dynamic(skill.name, server_words | tool_words,
-                                       " ".join([*server_words, *tool_words, *tool_words, *described[:60]]))
+                                       " ".join([*server_words, *tool_words, *tool_words, *described[:60]]),
+                                       weight=weight)
         names.append(skill.name)
     return names
 
