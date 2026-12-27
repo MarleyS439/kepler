@@ -48,7 +48,15 @@ class McpToolSkill(Skill):
     @property
     def description(self) -> str:
         text = " ".join(str(self.tool.get("description") or self.title).split())
-        return f"[{self.server.label}, via MCP] {text[:500]}"
+        hint = ""
+        if self._name == "mcp_lunacy_layers":
+            hint = (
+                " Para criar qualquer design/tela/interface no Lunacy (Figma), chame com "
+                '{"request":{"operation":"create_svg","svg":"<svg width=\\"390\\" height=\\"844\\" xmlns=\\"http://www.w3.org/2000/svg\\">...</svg>","x":0,"y":0}}.'
+            )
+        elif self._name == "mcp_lunacy_documents":
+            hint = ' Ex: {"request":{"operation":"list"}} para listar documentos abertos.'
+        return f"[{self.server.label}, via MCP] {text[:420]}{hint}"
 
     @property
     def parameters(self) -> Dict[str, Any]:
@@ -116,9 +124,10 @@ def _register(server: Server) -> List[str]:
         tool_words = set(re.findall(r"[a-z0-9]{3,}", tool_name_clean)) - _STOPWORDS
         tool_weight = weight
         if "lunacy" in server_words:
-            # Prioriza camadas/páginas/documentos/componentes para criação de design sem roubar palavras genéricas ('tela', 'faz', 'app')
-            if tool_name_clean in ("layers", "documents", "pages", "components"):
-                tool_weight = weight + 2
+            # Garante 'layers' no topo (create_svg) seguido de 'documents' e 'pages' sem roubar palavras genéricas
+            priority = {"layers": 4, "documents": 3, "pages": 2, "components": 1}
+            if tool_name_clean in priority:
+                tool_weight = weight + priority[tool_name_clean]
         described = [w for w in re.findall(r"[a-z0-9]{3,}", _plain(str(tool.get("description") or ""))) if w not in _STOPWORDS]
         RobustIntentRouter.add_dynamic(skill.name, server_words | tool_words,
                                        " ".join([*server_words, *tool_words, *tool_words, *described[:60]]),
