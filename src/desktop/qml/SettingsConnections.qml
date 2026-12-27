@@ -8,6 +8,13 @@ FormCard.FormCardPage {
     id: page
 
     readonly property var details: backend.details
+    property int prevConnected: 0
+
+    onDetailsChanged: {
+        if (qrDialog.opened && (page.details.remote_connected ?? 0) > page.prevConnected) {
+            qrDialog.close()
+        }
+    }
 
     title: "Internet e integrações"
 
@@ -68,6 +75,7 @@ FormCard.FormCardPage {
                 ? "Celular já pareado reconecta sozinho pelo token salvo; abra o QR só para parear outro ou reparear"
                 : "Abre o QR Code e o PIN de 6 dígitos em uma janela compacta"
             onClicked: {
+                page.prevConnected = page.details.remote_connected ?? 0
                 backend.command("/remote pair")
                 qrDialog.open()
             }
