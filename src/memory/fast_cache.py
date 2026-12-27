@@ -21,11 +21,14 @@ class FastTTLCache:
     # dado não muda em minutos. Timers, notas, prints ou telemetria precisam executar de novo.
     CACHEABLE_TOOLS = frozenset({"weather", "browser", "knowledge", "gemini"})
 
-    # Ações dessas mesmas ferramentas que agem no computador
+    # Ações dessas mesmas ferramentas que agem no computador ou dependem da tela/aba aberta
     NON_CACHEABLE_TERMS = {
         "abra", "abre", "abrir", "feche", "fechar", "crie", "criar", "grave", "gravar",
         "salve", "salvar", "escreva", "escrever", "mate", "matar", "volume", "ajuste",
         "estude", "estudar", "aprenda", "limpe", "apague",
+        "tela", "janela", "aba", "abas", "pagina", "site", "link", "links",
+        "capturar", "capture", "print", "screenshot", "resuma", "resumir",
+        "leia", "ler", "clique", "clicar", "navegue", "navegar", "copie", "copiar",
     }
 
     def __init__(self, ttl: float = DEFAULT_TTL) -> None:

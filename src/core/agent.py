@@ -208,7 +208,9 @@ class Agent:
                 "(Responda com base no documento acima. Se a resposta não estiver nele, diga isso.)"
             )
             reply.outside = True
-            if active_context.has_action_intent(query):
+            from skills.konstela.skill import current_host
+
+            if active_context.has_action_intent(query) or current_host() is not None:
                 tools = registry.to_ollama_tools(query=query)
         else:
             # Etapa visível: a memória é consultada antes de o modelo ser chamado
@@ -218,7 +220,9 @@ class Agent:
             reply.outside = True
         elif not _is_fresh_code(query):
             question = self._recall(query, question, reply, out)
-            if reply.from_memory and not active_context.has_action_intent(query):
+            from skills.konstela.skill import current_host
+
+            if reply.from_memory and not active_context.has_action_intent(query) and current_host() is None:
                 # "qual o IP do meu servidor?" com o IP anotado: oferecer a ferramenta de rede só faria o modelo
                 # consultar este computador e misturar as respostas
                 tools = []

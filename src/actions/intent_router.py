@@ -220,7 +220,9 @@ class RobustIntentRouter:
         max_score = positive_skills[0][1]
 
         selected = [s for s, score in positive_skills if score >= max(2, int(max_score * 0.5))]
-        is_compound = bool(re.search(r"\b(e\s+depois|depois|tambem|alem\s+disso|entao)\b|,", norm_q))
+        is_compound = bool(re.search(r"\b(e\s+depois|depois|tambem|alem\s+disso|entao)\b|,", norm_q)) or (
+            " e " in norm_q and len(positive_skills) >= 2
+        )
         limit = 5 if is_compound else 3
         return selected[:limit]
 

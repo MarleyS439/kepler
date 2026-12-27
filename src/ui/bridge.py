@@ -578,10 +578,11 @@ class Bridge:
 
     @staticmethod
     def _apply_page_context(page_ctx: Any) -> None:
-        """Anexa (ou limpa) o contexto da aba aberta do Konstela para esta resposta."""
+        """Anexa (ou registra passivamente) o contexto da aba aberta do Konstela."""
         if not isinstance(page_ctx, dict) or page_ctx.get("clear"):
-            if active_context.attached:
-                active_context.attached = False
+            active_context.attached = False
+            doc = active_context.get_active_document()
+            if doc and doc.get("type") in ("web", "text"):
                 active_context.clear()
             return
         url = str(page_ctx.get("url") or "").strip()
@@ -589,15 +590,17 @@ class Bridge:
         selection = str(page_ctx.get("selection") or "").strip()
         text = str(page_ctx.get("text") or "").strip()
         if not text and not selection:
-            if active_context.attached:
-                active_context.attached = False
-                active_context.clear()
+            active_context.attached = False
             return
         body = (f"[Trecho selecionado]\n{selection}\n\n{text}" if selection else text)[:16_000]
         label = title or url or "página aberta"
         if url:
             body = f"URL: {url}\nTítulo: {label}\n\n{body}"
-        active_context.attach(label, body)
+        if page_ctx.get("attach") is True:
+            active_context.attach(label, body)
+        else:
+            active_context.attached = False
+            active_context.set_active_document(label, url, "web", body)
 
     def get(self, timeout: Optional[float]) -> Optional[str]:
         """Próxima mensagem (vazia se só pediram para concluir a fala), ou None se o prazo acabar."""
@@ -625,6 +628,8 @@ class Bridge:
         try:
             yield
         finally:
+            if self._konstela and active_context.attached:
+                active_context.attached = False
             self._busy = False
             self._keep_mode()
             self.emit("busy", value=False)

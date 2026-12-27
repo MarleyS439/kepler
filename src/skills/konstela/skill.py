@@ -96,7 +96,8 @@ def _format_page_response(resp: Dict[str, Any], *, prefix: str = "Página", max_
         try:
             from memory.active_context import active_context
 
-            active_context.attach(title or url or "página aberta", combined)
+            active_context.attached = False
+            active_context.set_active_document(title or url or "página aberta", url, "web", combined)
         except Exception:
             pass
 
