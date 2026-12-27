@@ -418,6 +418,33 @@ class KonstelaIntegrationTests(unittest.TestCase):
         self.assertIn("16 gigabytes", spoken)
         self.assertNotIn("✓", spoken)
 
+    def test_voice_settings_barge_in_and_click_vision_fallback(self) -> None:
+        from config import config
+
+        prev_speed = config.VOICE_SPEED
+        try:
+            with mock.patch("core.settings.save"):
+                msg = config.set_voice_speed(1.25)
+            self.assertIn("1.25x", msg)
+            self.assertEqual(config.VOICE_SPEED, 1.25)
+        finally:
+            config.VOICE_SPEED = prev_speed
+
+        host = _FakeHost()
+        host.responses["click_element"] = {"error": "Não encontrei link ou botão correspondente na página."}
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            tf.write(b"\x89PNG\r\n\x1a\n")
+            tmp_path = tf.name
+        host.responses["capture_screen"] = {"path": tmp_path, "url": "https://loja.example.com", "title": "Loja"}
+        attach_host(host)
+        skill = KonstelaSkill()
+        with (
+            mock.patch("core.llm.capabilities", return_value=frozenset({"tools", "vision"})),
+            mock.patch("skills.vision.skill.VisionSkill._execute_single", return_value="Botão azul com ícone de carrinho."),
+        ):
+            out = skill.execute(action="click", query="carrinho")
+        self.assertIn("Botão azul com ícone de carrinho", out)
+
 
 if __name__ == "__main__":
     unittest.main()

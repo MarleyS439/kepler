@@ -512,7 +512,21 @@ class KonstelaSkill(Skill):
         if not resp:
             return "Não consegui interagir com o elemento na página atual."
         if resp.get("error"):
-            return str(resp["error"])
+            err = str(resp["error"])
+            if "não encontrei" in err.lower() and query:
+                try:
+                    from core import llm
+
+                    if "vision" in llm.capabilities():
+                        vis = KonstelaSkill._read_screen(
+                            host,
+                            f"Liste textos, ícones ou posições visíveis para clicar em '{query}'.",
+                        )
+                        if vis:
+                            return f"{err}\n\n{vis}"
+                except Exception:
+                    pass
+            return err
         if resp.get("text") or resp.get("links") or resp.get("elements"):
             return _format_page_response(resp, prefix="Após clicar", max_chars=5000)
         clicked = str(resp.get("clicked") or query or index)

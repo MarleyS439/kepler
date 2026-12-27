@@ -52,6 +52,9 @@ def listen() -> Optional[Union[str, np.ndarray]]:
     except Exception as exc:
         raise OSError(f"microfone indisponível ({exc})") from exc
 
+    from audio.tts import play_tone
+
+    play_tone("start")
     meter: Deque[int] = deque([0] * _METER_WIDTH, maxlen=_METER_WIDTH)
     has_spoken = False
     silence_start: Optional[float] = None
@@ -68,6 +71,7 @@ def listen() -> Optional[Union[str, np.ndarray]]:
                 return typed
             if typed is not None:
                 if has_spoken:
+                    play_tone("stop")
                     status_line(Text("  ✓ fala capturada", "accent"), activity="working", label="Entendendo sua fala…", levels=[], speaking=False)
                 break  # Enter / clique conclui a fala
             if not frames:
@@ -86,6 +90,7 @@ def listen() -> Optional[Union[str, np.ndarray]]:
                 silence_start = silence_start or now
                 # Depois de uma fala de verdade, uma pausa curta basta para concluir e dar feedback imediato
                 if now - silence_start >= (0.70 if now - started >= 1.1 else 1.05):
+                    play_tone("stop")
                     status_line(Text("  ✓ fala capturada", "accent"), activity="working", label="Entendendo sua fala…", levels=[], speaking=False)
                     break
 

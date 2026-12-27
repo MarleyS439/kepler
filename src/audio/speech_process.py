@@ -34,16 +34,19 @@ class SpeechProcess:
         """Indica se o programa continua em execução."""
         return self._process.poll() is None
 
-    def synthesize(self, text: str, path: str) -> None:
+    def synthesize(self, text: str, path: str, length_scale: float | None = None) -> None:
         """
         Grava a fala em um arquivo WAV.
 
         Raises:
             RuntimeError: O programa falhou ou foi encerrado.
         """
+        payload: dict = {"text": text, "path": path}
+        if length_scale is not None:
+            payload["length_scale"] = float(length_scale)
         with self._lock:
             try:
-                self._process.stdin.write(json.dumps({"text": text, "path": path}) + "\n")
+                self._process.stdin.write(json.dumps(payload) + "\n")
                 self._process.stdin.flush()
             except (OSError, ValueError):
                 raise RuntimeError("o programa de voz foi encerrado") from None

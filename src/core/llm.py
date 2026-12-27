@@ -175,11 +175,28 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
         except cloud.CloudError as exc:
             getattr(replies, "close", lambda: None)()
             problem = str(exc)
+            failed_model = cloud.model(name)
             cloud.pause(name, problem)
             label = cloud.PROVIDERS[name].label
             _fallback_notice(f"{problem}. Respondo com o modelo local ({config.OLLAMA_MODEL}) e tento o "
                              f"{label} de novo em {cloud.PAUSE_SECONDS // 60} minutos.",
                              f"/brain {name}", f"Voltar ao {label} agora")
+            try:
+                from ui import events
+
+                candidates = cloud.models(name) or list(cloud.PROVIDERS[name].preferred)
+                alts = [m for m in candidates if m != failed_model][:3]
+                events.emit(
+                    "api_fallback",
+                    provider=name,
+                    label=label,
+                    failed_model=failed_model,
+                    reason=problem,
+                    alternatives=alts,
+                    local_model=config.OLLAMA_MODEL,
+                )
+            except Exception:
+                pass
         else:
             yield from start
             try:

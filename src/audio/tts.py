@@ -47,7 +47,31 @@ def split_complete_sentences(buffer: str, first: bool = False) -> Tuple[List[str
 # Cada coluna da onda representa este intervalo de áudio
 WAVE_STEP = 0.04
 # Tempo típico entre iniciar o player e o som sair
-_PLAYER_DELAY = 0.12
+_PLAYER_DELAY = 0.04
+
+
+def play_tone(kind: str = "start") -> None:
+    """Toca um bip discreto de feedback de escuta (início ou fim de fala)."""
+    if not getattr(config, "VOICE_CHIMES", True):
+        return
+    try:
+        import numpy as np
+        import sounddevice as sd
+
+        if not callable(getattr(sd, "play", None)):
+            return
+        sr = 22050
+        freqs = (520.0, 690.0) if kind == "start" else (660.0, 490.0)
+        parts = []
+        for f in freqs:
+            n = int(sr * 0.045)
+            t = np.linspace(0.0, 0.045, n, endpoint=False, dtype=np.float32)
+            env = np.sin(np.pi * np.linspace(0.0, 1.0, n, dtype=np.float32))
+            parts.append((0.075 * env * np.sin(2.0 * np.pi * f * t)).astype(np.float32))
+        tone = np.concatenate(parts)
+        sd.play(tone, samplerate=sr, blocking=False)
+    except Exception:
+        pass
 
 
 def envelope(path: str) -> List[int]:
@@ -184,13 +208,20 @@ class SpeechSession:
                     return
 
     def _play_loop(self) -> None:
-        while True:
-            path = self._wavs.get()
-            if path is None:
-                return
-            try:
-                if not self._stopped.is_set():
+        stream = None
+        stream_sr = 0
+        try:
+            while True:
+                path = self._wavs.get()
+                if path is None:
+                    return
+                try:
+                    if self._stopped.is_set():
+                        continue
                     wave_levels = envelope(path)
+                    if self._stream_wav(path, wave_levels, stream_box := [stream, stream_sr]):
+                        stream, stream_sr = stream_box
+                        continue
                     self._player = subprocess.Popen(
                         [config.AUDIO_PLAYER, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
                     )
@@ -198,10 +229,54 @@ class SpeechSession:
                     if self._stopped.is_set():
                         self._player.terminate()
                     self._player.wait()
-            except (OSError, EOFError, wave.Error):
-                self._stopped.set()
-            finally:
-                _remove(path)
+                except (OSError, EOFError, wave.Error):
+                    self._stopped.set()
+                finally:
+                    _remove(path)
+        finally:
+            if stream is not None:
+                try:
+                    stream.stop()
+                    stream.close()
+                except Exception:
+                    pass
+
+    def _stream_wav(self, path: str, wave_levels: List[int], stream_box: list) -> bool:
+        """Reproduz o WAV em um único OutputStream contínuo (sem pausas entre frases)."""
+        try:
+            import numpy as np
+            import sounddevice as sd
+
+            if not callable(getattr(sd, "OutputStream", None)):
+                return False
+            with wave.open(path, "rb") as wav:
+                sr = wav.getframerate()
+                ch = wav.getnchannels()
+                raw = wav.readframes(wav.getnframes())
+            if not raw:
+                return True
+            samples = np.frombuffer(raw, dtype=np.int16)
+            if ch > 1:
+                samples = samples.reshape(-1, ch)
+            stream, cur_sr = stream_box
+            if stream is None or cur_sr != sr:
+                if stream is not None:
+                    stream.stop()
+                    stream.close()
+                stream = sd.OutputStream(samplerate=sr, channels=ch, dtype="int16")
+                stream.start()
+                stream_box[0], stream_box[1] = stream, sr
+
+            self._wave, self._wave_start = wave_levels, time.monotonic()
+            step = max(256, int(sr * WAVE_STEP))
+            for pos in range(0, len(samples), step):
+                if self._stopped.is_set():
+                    stream.abort()
+                    return True
+                stream.write(samples[pos : pos + step])
+            return True
+        except Exception:
+            return False
 
 
 def _remove(path: str) -> None:
@@ -225,4 +300,9 @@ def synthesize(text: str, out_path: str) -> None:
         voice = config.piper.get()
     if voice is None:
         raise RuntimeError("voz não instalada")
-    voice.synthesize(text, out_path)
+    speed = max(0.65, min(1.5, float(getattr(config, "VOICE_SPEED", 1.0))))
+    scale = round(0.95 / speed, 3)
+    try:
+        voice.synthesize(text, out_path, length_scale=scale)
+    except TypeError:
+        voice.synthesize(text, out_path)

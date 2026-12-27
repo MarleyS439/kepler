@@ -306,6 +306,8 @@ class Bridge:
             context=round(get_history_token_estimate() * 100 / config.NUM_CTX),
             context_stats=self._context_stats(),
             brain_name=cloud.active() or "local",
+            voice=config.VOICE_NAME,
+            voice_speed=config.VOICE_SPEED,
             document=document["name"] if document else "",
             version=version.short(),
         )
@@ -360,6 +362,9 @@ class Bridge:
             levels=[{"name": name, "text": text} for name, text in policy.LEVELS.items()],
             whisper=config.WHISPER_MODEL_SIZE,
             whisper_models=[{"name": name, "text": text} for name, text in config.WHISPER_MODELS.items()],
+            voice=config.VOICE_NAME,
+            voices=config.available_piper_voices(),
+            voice_speed=config.VOICE_SPEED,
             commands=[{"name": c.names[0], "usage": c.usage, "text": c.help, "group": c.group} for c in COMMANDS],
             feedback=self._feedback(),
             reasons=[{"name": name, "text": text} for name, text in feedback.REASONS.items()],
@@ -449,7 +454,19 @@ class Bridge:
                 if not quiet:
                     self._skip.set()
             elif kind == "listen":
+                # Barge-in imediato: se o assistente ainda estiver falando, interrompe antes de gravar
+                if self._busy:
+                    self._skip.set()
                 self._messages.put((prompt.LISTEN, False, message.get("page_context")))
+            elif kind == "voice_settings":
+                if message.get("voice"):
+                    config.set_piper_voice(str(message["voice"]))
+                if message.get("speed") is not None:
+                    config.set_voice_speed(float(message["speed"]))
+                if message.get("whisper") in config.WHISPER_MODELS:
+                    config.set_whisper_model(str(message["whisper"]))
+                self.send_state()
+                self._send_details()
             elif kind == "skip":
                 self._skip.set()
                 if not self._busy:

@@ -96,11 +96,46 @@ whisper = LazyModel(_load_whisper, AUDIO_IDLE_SECONDS)
 
 
 # Configurações do Piper TTS
-_cadu_voice = os.path.expanduser("~/.local/share/piper-voices/pt_BR-cadu-medium.onnx")
-_faber_voice = os.path.expanduser("~/.local/share/piper-voices/pt_BR-faber-medium.onnx")
-_default_voice = _cadu_voice if os.path.exists(_cadu_voice) else _faber_voice
+_VOICES_DIR = os.path.expanduser("~/.local/share/piper-voices")
+_cadu_voice = os.path.join(_VOICES_DIR, "pt_BR-cadu-medium.onnx")
+_faber_voice = os.path.join(_VOICES_DIR, "pt_BR-faber-medium.onnx")
+
+
+def available_piper_voices() -> List[Dict[str, str]]:
+    """Lista vozes Piper instaladas (~/.local/share/piper-voices/*.onnx)."""
+    found: List[Dict[str, str]] = []
+    if not os.path.isdir(_VOICES_DIR):
+        return found
+    for fname in sorted(os.listdir(_VOICES_DIR)):
+        if not fname.endswith(".onnx"):
+            continue
+        vid = fname[:-5]
+        label = vid.replace("pt_BR-", "PT-BR · ").replace("en_US-", "EN-US · ").replace("-medium", "").replace("-", " ").title()
+        found.append({"id": vid, "label": label, "path": os.path.join(_VOICES_DIR, fname)})
+    return found
+
+
+def _resolve_voice_path(voice_id: str) -> str:
+    if voice_id:
+        cand = os.path.join(_VOICES_DIR, f"{voice_id}.onnx")
+        if os.path.exists(cand):
+            return cand
+    if os.path.exists(_cadu_voice):
+        return _cadu_voice
+    if os.path.exists(_faber_voice):
+        return _faber_voice
+    voices = available_piper_voices()
+    return voices[0]["path"] if voices else _faber_voice
+
+
+_saved_voice = str(settings.load().get("voice") or "").strip()
+_default_voice = _resolve_voice_path(_saved_voice)
 
 PIPER_VOICE: str = os.path.expanduser(os.getenv("PIPER_VOICE", _default_voice))
+VOICE_NAME: str = os.path.basename(PIPER_VOICE)[:-5] if PIPER_VOICE.endswith(".onnx") else ""
+_saved_speed = settings.load().get("voice_speed")
+VOICE_SPEED: float = max(0.65, min(1.5, float(_saved_speed))) if isinstance(_saved_speed, (int, float)) else 1.0
+VOICE_CHIMES: bool = settings.load().get("voice_chimes") is not False
 
 
 def _load_piper() -> Any:
@@ -172,6 +207,32 @@ def set_whisper_model(name: str) -> str:
     whisper.release()
     settings.save(whisper=name)
     return f"Transcrição '{name}': {WHISPER_MODELS[name]}."
+
+
+def set_piper_voice(voice_id: str) -> str:
+    """Troca e salva a voz do Piper TTS."""
+    global PIPER_VOICE, VOICE_NAME
+    clean = (voice_id or "").strip()
+    path = os.path.join(_VOICES_DIR, f"{clean}.onnx") if clean else ""
+    if not clean or not os.path.exists(path):
+        return f"Voz '{voice_id}' não encontrada."
+    PIPER_VOICE = path
+    VOICE_NAME = clean
+    piper.release()
+    settings.save(voice=clean)
+    return f"Voz alterada para {clean}."
+
+
+def set_voice_speed(speed: float) -> str:
+    """Ajusta e salva a velocidade da fala (0.65 a 1.50)."""
+    global VOICE_SPEED
+    try:
+        val = round(max(0.65, min(1.5, float(speed))), 2)
+    except (TypeError, ValueError):
+        return "Velocidade inválida."
+    VOICE_SPEED = val
+    settings.save(voice_speed=val)
+    return f"Velocidade da voz: {val:.2f}x."
 
 
 def get_model_sizes() -> Dict[str, float]:
