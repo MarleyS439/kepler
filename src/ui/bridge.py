@@ -556,8 +556,8 @@ class Bridge:
             self._send_details()
 
     def _send_preview(self, url: str) -> None:
-        """Preview de um link da conversa: só busca se o recurso estiver ligado; o fetch confere o destino."""
-        if not config.LINK_PREVIEW or not url:
+        """Preview de um link da conversa: busca quando ligado (ou no painel do Konstela); o fetch confere o destino."""
+        if (not config.LINK_PREVIEW and not self._konstela) or not url:
             return
         from skills.browser.preview import fetch_preview
 
