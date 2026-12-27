@@ -219,6 +219,9 @@ class Agent:
                 tools = registry.to_ollama_tools(query=query)
         else:
             if config.KONSTELA_MODE:
+                # Novo assunto independente: limpa contexto passivo de página anterior para não misturar objetivos
+                if active_context.get_active_document() and not active_context.attached:
+                    active_context.clear()
                 tools = registry.to_ollama_tools()
             else:
                 # Etapa visível: a memória é consultada antes de o modelo ser chamado
@@ -334,8 +337,19 @@ class Agent:
             # As ferramentas entram logo antes da pergunta, e não no início: assim toda a conversa
             # anterior continua aproveitada do cache do modelo.
             turn_tools = [] if last_turn else tools
-            messages = to_model_messages(HISTORY, compact_chars=compact_limit)
+            messages = to_model_messages(HISTORY, compact_chars=compact_limit, current_turn_start=turn_start)
             messages[turn_start]["content"] = question
+            if config.KONSTELA_MODE and turn == 0 and not active_context.attached:
+                messages.insert(
+                    turn_start,
+                    {
+                        "role": "system",
+                        "content": (
+                            f"[OBJETIVO ATUAL: {query}]\n"
+                            "Execute exclusivamente este pedido atual. Ignore produtos, lojas ou pesquisas de pedidos anteriores."
+                        ),
+                    },
+                )
             if turn_tools:
                 messages.insert(turn_start, {"role": "system", "content": render_tools(turn_tools, extra_tool_names)})
             hinted = chart and turn == 0 and bool(turn_tools)

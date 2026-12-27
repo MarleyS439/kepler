@@ -69,6 +69,7 @@ def to_model_messages(
     history: List[Dict[str, Any]],
     compact_old_tools: bool = True,
     compact_chars: int = _COMPACT_TOOL_CHARS,
+    current_turn_start: int = 0,
 ) -> List[Dict[str, str]]:
     """Converte o histórico interno para mensagens de texto simples, aceitas por qualquer modelo."""
     last_tool_index = max((i for i, msg in enumerate(history) if msg.get("role") == "tool"), default=-1)
@@ -76,8 +77,10 @@ def to_model_messages(
     for i, msg in enumerate(history):
         role, content = msg["role"], msg.get("content") or ""
         if role == "tool":
-            if compact_old_tools and i < last_tool_index and len(content) > compact_chars + 120:
-                content = content[:compact_chars] + "\n... [saída anterior resumida]"
+            # Turnos de pedidos anteriores são compactados com força para não desviar o foco de um pedido novo
+            limit = min(compact_chars, 200) if i < current_turn_start else compact_chars
+            if compact_old_tools and i < last_tool_index and len(content) > limit + 120:
+                content = content[:limit] + "\n... [saída anterior resumida]"
             role, content = "user", f"<tool_response>\n{content}\n</tool_response>"
         for name, args in msg.get("tool_calls", ()):
             content = f"{content}\n{render_call(name, args)}".strip()

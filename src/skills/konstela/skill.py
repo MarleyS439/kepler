@@ -265,10 +265,10 @@ class KonstelaSkill(Skill):
                 "op": {
                     "type": "string",
                     "enum": [
-                        "new", "close", "next", "prev", "reload", "back", "forward", "stop",
+                        "new", "close", "close_others", "next", "prev", "reload", "back", "forward", "stop",
                         "list", "switch", "bookmark", "fullscreen", "find", "zoom_in", "zoom_out", "zoom_reset",
                     ],
-                    "description": "Operação de aba quando action='tab'.",
+                    "description": "Operação de aba quando action='tab' ('close_others' fecha abas abertas na pesquisa mantendo a atual).",
                 },
                 "direction": {
                     "type": "string",
@@ -610,6 +610,7 @@ class KonstelaSkill(Skill):
         labels = {
             "new": "Abrindo nova aba.",
             "close": "Fechando a aba.",
+            "close_others": "Fechando abas extras da pesquisa e mantendo a aba atual.",
             "next": "Indo para a próxima aba.",
             "prev": "Voltando para a aba anterior.",
             "reload": "Recarregando a página.",
