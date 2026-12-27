@@ -366,6 +366,7 @@ def set_ktasks(enabled: bool) -> None:
 
 
 REMOTE_ENABLED: bool = bool(settings.load().get("remote_enabled", False))
+REMOTE_USE_TAILSCALE: bool = bool(settings.load().get("remote_use_tailscale", True))
 
 
 def set_remote(enabled: bool) -> None:
@@ -373,6 +374,13 @@ def set_remote(enabled: bool) -> None:
     global REMOTE_ENABLED
     REMOTE_ENABLED = bool(enabled)
     settings.save(remote_enabled=REMOTE_ENABLED)
+
+
+def set_remote_use_tailscale(enabled: bool) -> None:
+    """Alterna entre usar Tailscale (IP 100.x.x.x) ou apenas rede local."""
+    global REMOTE_USE_TAILSCALE
+    REMOTE_USE_TAILSCALE = bool(enabled)
+    settings.save(remote_use_tailscale=REMOTE_USE_TAILSCALE)
 
 
 def set_web_fallback(enabled: bool) -> None:

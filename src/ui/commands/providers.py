@@ -297,17 +297,46 @@ def _connect_nextcloud(address: str) -> "nextcloud.Account":
 
 
 def _remote(arg: str) -> None:
-    """Liga, desliga, lista dispositivos ou exibe PIN e QR Code único de pareamento para o app Android."""
+    """Liga, desliga, alterna Tailscale/local, lista dispositivos ou exibe PIN e QR Code para o app Android."""
     from ui import events
-    from ui.remote import local_ips, pairing_uri, remote_gateway, render_qr_ascii, render_qr_png
+    from ui.remote import pairing_uri, remote_gateway, render_qr_ascii, render_qr_png, resolve_remote_host, tailscale_ip
 
     parts = arg.strip().split(maxsplit=1)
     word = normalize_input(parts[0]) if parts else ""
-    rest = parts[1].strip() if len(parts) > 1 else ""
+    rest = normalize_input(parts[1].strip()) if len(parts) > 1 else ""
+    raw_rest = parts[1].strip() if len(parts) > 1 else ""
     if word in ("off", "desligar", "parar", "stop", "0", "nao"):
         rt.config.set_remote(False)
         remote_gateway.stop()
         rt.notice("Acesso remoto Android desligado.")
+        return
+    if word in ("tailscale", "ts"):
+        if rest in ("off", "0", "nao", "desligar", "local"):
+            rt.config.set_remote_use_tailscale(False)
+            host = resolve_remote_host(False)
+            if rt.config.REMOTE_ENABLED:
+                remote_gateway.restart(host=host)
+            rt.notice(f"Tailscale desativado: modo apenas local ({host}:{remote_gateway.port}).")
+            return
+        if rest in ("on", "1", "sim", "ligar"):
+            rt.config.set_remote_use_tailscale(True)
+            host = resolve_remote_host(True)
+            if rt.config.REMOTE_ENABLED:
+                remote_gateway.restart(host=host)
+            ts = tailscale_ip()
+            if ts:
+                rt.notice(f"Tailscale ativado: usando {host}:{remote_gateway.port}.")
+            else:
+                rt.notice(f"Tailscale não detectado; usando rede local ({host}:{remote_gateway.port}).", "warn", "·")
+            return
+        rt.notice("Use /remote tailscale on ou /remote tailscale off.", "warn", "·")
+        return
+    if word == "local":
+        rt.config.set_remote_use_tailscale(False)
+        host = resolve_remote_host(False)
+        if rt.config.REMOTE_ENABLED:
+            remote_gateway.restart(host=host)
+        rt.notice(f"Modo apenas local ativo ({host}:{remote_gateway.port}).")
         return
     if word in ("devices", "dispositivos", "lista"):
         devs = remote_gateway.list_devices()
@@ -317,32 +346,33 @@ def _remote(arg: str) -> None:
         for d in devs:
             rt.console.print(Text(f"  • {d['name']} ({d['id']}) · pareado em {d['paired_at'][:16].replace('T', ' ')}", "dim2"))
         return
-    if word in ("unpair", "desparear", "remover") and rest:
-        if remote_gateway.unpair_device(rest):
-            rt.notice(f"Dispositivo '{rest}' removido.")
+    if word in ("unpair", "desparear", "remover") and raw_rest:
+        if remote_gateway.unpair_device(raw_rest):
+            rt.notice(f"Dispositivo '{raw_rest}' removido.")
         else:
-            rt.notice(f"Não encontrei dispositivo '{rest}'.", "warn", "·")
+            rt.notice(f"Não encontrei dispositivo '{raw_rest}'.", "warn", "·")
         return
+    target_host = resolve_remote_host(rt.config.REMOTE_USE_TAILSCALE)
     if word in ("rotate", "novo", "trocar", "renovar", "token"):
         remote_gateway.rotate_token()
         rt.config.set_remote(True)
-        port = remote_gateway.start()
-        rt.notice(f"Novo token e sessão de pareamento gerados. Gateway ativo na porta {port}:")
+        port = remote_gateway.restart(host=target_host)
+        rt.notice(f"Novo token e sessão de pareamento gerados. Gateway ativo em {target_host}:{port}:")
     elif word in ("on", "ligar", "iniciar", "start", "pair", "parear", "1", "sim") or not word:
         if word or not rt.config.REMOTE_ENABLED:
             rt.config.set_remote(True)
-        port = remote_gateway.start()
-        rt.notice(f"Gateway Android ativo (conectados: {remote_gateway.connected_count()}).")
+        port = remote_gateway.restart(host=target_host)
+        mode_lbl = "Tailscale" if (rt.config.REMOTE_USE_TAILSCALE and tailscale_ip()) else "apenas local"
+        rt.notice(f"Gateway Android ativo ({mode_lbl} · {target_host}:{port} · conectados: {remote_gateway.connected_count()}).")
     else:
-        rt.notice("Use /remote [on|off|pair|rotate|devices|unpair <nome>].", "warn", "·")
+        rt.notice("Use /remote [on|off|pair|local|tailscale on|off|rotate|devices|unpair <nome>].", "warn", "·")
         return
     # Gera sessão e QR Code únicos a cada pareamento (estilo KDE Connect)
     session = remote_gateway.new_pairing_session()
-    ips = local_ips()
-    for ip in ips:
-        rt.console.print(Text(f"  ws://{ip}:{port}/ws", "accent"))
+    scheme = "wss" if remote_gateway.tls_enabled else "ws"
+    rt.console.print(Text(f"  {scheme}://{target_host}:{port}/ws", "accent"))
     rt.console.print(Text(f"  PIN de pareamento (3 min): {session.pin_formatted}", "accent"))
-    uri = pairing_uri(ips[0], port, session)
+    uri = pairing_uri(target_host, port, session, tls=remote_gateway.tls_enabled)
     if events.active():
         qr_png = render_qr_png(uri)
         if qr_png:
@@ -350,7 +380,7 @@ def _remote(arg: str) -> None:
                 "tool",
                 name="android",
                 title=f"QR Code de pareamento Android · PIN {session.pin_formatted}",
-                detail=f"ws://{ips[0]}:{port}/ws · PIN {session.pin_formatted}",
+                detail=f"{scheme}://{target_host}:{port}/ws · PIN {session.pin_formatted}",
                 ok=True,
                 seconds=0.0,
                 image=qr_png,
@@ -358,6 +388,6 @@ def _remote(arg: str) -> None:
             return
     qr = render_qr_ascii(uri)
     if qr:
-        rt.console.print(Text("\n  Escaneie no app Android (aba Parear → Ler QR Code):", "dim2"))
+        rt.console.print(Text("\n  Escaneie no app Android (Parear → Ler QR Code):", "dim2"))
         for line in qr.splitlines():
             rt.console.print(Text(f"  {line}"), no_wrap=True, overflow="ignore")

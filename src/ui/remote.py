@@ -150,16 +150,80 @@ def get_or_create_token(*, rotate: bool = False) -> str:
     return token
 
 
-def local_ips() -> List[str]:
-    """Endereços IPv4 locais/Tailscale prováveis para conectar o app Android."""
-    ips: List[str] = []
+def tailscale_ip() -> str:
+    """Retorna o IPv4 da interface Tailscale (100.x.x.x) se disponível, senão vazio."""
+    try:
+        proc = subprocess.run(
+            ["tailscale", "ip", "-4"],
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=False,
+        )
+        if proc.returncode == 0:
+            for line in proc.stdout.splitlines():
+                ip = line.strip()
+                if ip and ip.startswith("100."):
+                    return ip
+    except OSError:
+        pass
+    return ""
+
+
+def lan_ip() -> str:
+    """Retorna o IPv4 da rede local (Wi-Fi/Ethernet), ignorando loopback e Tailscale."""
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.settimeout(0.2)
         try:
             s.connect(("8.8.8.8", 80))
             ip = s.getsockname()[0]
-            if ip and not ip.startswith("127."):
+            if ip and not ip.startswith(("127.", "100.")):
+                return ip
+        finally:
+            s.close()
+    except OSError:
+        pass
+    for ip in local_ips():
+        if not ip.startswith(("127.", "100.")):
+            return ip
+    return "127.0.0.1"
+
+
+def resolve_remote_host(use_tailscale: Optional[bool] = None) -> str:
+    """
+    Resolve o IP de bind do gateway Android:
+    - Respeita KEPLER_REMOTE_HOST se definido explicitamente;
+    - Com Tailscale ativo e selecionado: bind no IP tailscale0 (100.x.x.x);
+    - Sem Tailscale (apenas local): bind no IP da rede local (LAN) ou loopback.
+    """
+    env_host = os.getenv("KEPLER_REMOTE_HOST", "").strip()
+    if env_host:
+        return env_host
+    if use_tailscale is None:
+        from config import config
+
+        use_tailscale = bool(getattr(config, "REMOTE_USE_TAILSCALE", True))
+    if use_tailscale:
+        ts = tailscale_ip()
+        if ts:
+            return ts
+    return lan_ip()
+
+
+def local_ips() -> List[str]:
+    """Endereços IPv4 locais/Tailscale prováveis para conectar o app Android."""
+    ips: List[str] = []
+    ts = tailscale_ip()
+    if ts:
+        ips.append(ts)
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(0.2)
+        try:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            if ip and not ip.startswith("127.") and ip not in ips:
                 ips.append(ip)
         finally:
             s.close()
@@ -463,8 +527,10 @@ class RemoteGateway:
         with self._clients_lock:
             return len(self._clients)
 
-    def start(self) -> int:
+    def start(self, host: Optional[str] = None) -> int:
         """Inicia o servidor WebSocket em segundo plano e devolve a porta ativa."""
+        if host is not None:
+            self.host = host
         if self._thread and self._thread.is_alive():
             return self.port
         self._ready.clear()
@@ -472,6 +538,11 @@ class RemoteGateway:
         self._thread.start()
         self._ready.wait(3.0)
         return self.port
+
+    def restart(self, host: Optional[str] = None) -> int:
+        """Reinicia o servidor (ex.: ao alternar entre Tailscale e apenas local)."""
+        self.stop()
+        return self.start(host=host)
 
     def stop(self) -> None:
         loop = self._loop

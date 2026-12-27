@@ -39,10 +39,24 @@ FormCard.FormCardPage {
         FormCard.FormSwitchDelegate {
             text: "Modo de integração (Kepler App Android)"
             description: (page.details.remote ?? false)
-                ? `Ativo · ${page.details.remote_connected ?? 0} conectado(s), ${page.details.remote_devices ?? 0} pareado(s)`
-                : "Conecta o aplicativo Android do Kepler via QR Code ou PIN criptografado na rede local"
+                ? `Ativo em ws://${page.details.remote_host ?? "127.0.0.1"}:${page.details.remote_port ?? 8765}/ws · ${page.details.remote_connected ?? 0} conectado(s), ${page.details.remote_devices ?? 0} pareado(s)`
+                : "Conecta o aplicativo Android do Kepler via QR Code ou PIN"
             checked: page.details.remote ?? false
             onToggled: backend.command(`/remote ${checked ? "on" : "off"}`)
+        }
+        FormCard.FormDelegateSeparator {
+            visible: page.details.remote ?? false
+        }
+        FormCard.FormSwitchDelegate {
+            visible: page.details.remote ?? false
+            text: "Usar Tailscale"
+            description: (page.details.remote_use_tailscale ?? true)
+                ? ((page.details.remote_tailscale_ip ?? "") !== ""
+                    ? `Ligado · usando IP Tailscale ${page.details.remote_tailscale_ip}`
+                    : "Ligado, mas Tailscale não foi detectado neste PC (caindo para rede local)")
+                : "Desligado · modo apenas local (Wi-Fi/LAN sem Tailscale)"
+            checked: page.details.remote_use_tailscale ?? true
+            onToggled: backend.command(`/remote tailscale ${checked ? "on" : "off"}`)
         }
         FormCard.FormButtonDelegate {
             visible: page.details.remote ?? false

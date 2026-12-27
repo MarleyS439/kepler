@@ -183,7 +183,9 @@ class Bridge:
 
         remote_gateway.attach_bridge(self)
         if config.REMOTE_ENABLED:
-            remote_gateway.start()
+            from ui.remote import resolve_remote_host
+
+            remote_gateway.start(host=resolve_remote_host(config.REMOTE_USE_TAILSCALE))
         threading.Thread(target=self._read_loop, daemon=True, name="janela").start()
         threading.Thread(target=self._query_loop, daemon=True, name="consultas").start()
 
@@ -378,8 +380,9 @@ class Bridge:
         from core import cloud
         from skills.mcp import skill as mcp
 
-        from ui.remote import remote_gateway
+        from ui.remote import remote_gateway, resolve_remote_host, tailscale_ip
 
+        active_host = remote_gateway.host if remote_gateway._thread and remote_gateway._thread.is_alive() else resolve_remote_host(config.REMOTE_USE_TAILSCALE)
         place, account = location.saved_place(), nextcloud.load_account()
         self.emit(
             "details",
@@ -391,6 +394,10 @@ class Bridge:
             remote=config.REMOTE_ENABLED,
             remote_connected=remote_gateway.connected_count(),
             remote_devices=len(remote_gateway.list_devices()),
+            remote_use_tailscale=config.REMOTE_USE_TAILSCALE,
+            remote_tailscale_ip=tailscale_ip(),
+            remote_host=active_host,
+            remote_port=remote_gateway.port,
             images=self._image_account(),
             mcp=[{"name": server.label, "ok": server.connection is not None, "tools": len(server.tools), "error": server.error}
                  for server in mcp.servers()],
