@@ -672,8 +672,12 @@ class KonstelaSkill(Skill):
                 return "O arquivo da captura da aba não está acessível."
             from skills.vision.skill import VisionSkill
 
-            action = "auto" if prompt else "ocr"
-            result = VisionSkill()._execute_single(img_path, action, prompt)
+            # Sempre prioriza OCR rápido em vez de travar carregando VLM 3B na CPU durante leitura de página
+            result = VisionSkill()._execute_single(img_path, "ocr", prompt)
+            if result.startswith("Nenhum texto legível"):
+                page = KonstelaSkill._read_page(host)
+                if page and not page.startswith(("Não consegui", "A aba atual")):
+                    return page
             title = str(resp.get("title") or "").strip()
             url = str(resp.get("url") or "").strip()
             prefix = f"Tela da janela ({title or url}):\n" if (title or url) else ""

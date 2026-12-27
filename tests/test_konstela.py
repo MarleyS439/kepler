@@ -626,6 +626,95 @@ class KonstelaIntegrationTests(unittest.TestCase):
             cloud._native_search_unavailable.clear()
             cloud._native_search_unavailable.update(saved_blocked)
 
+    def test_microphone_recovers_after_hardware_transient_and_supports_cancel(self) -> None:
+        import sys
+        import numpy as np
+        from audio import microphone
+
+        # Simula transiente inicial alto do PipeWire/ALSA (1800 -> 220) seguido de fala normal (~900)
+        pending = [1800, 1500, 1100, 800, 220, 220, 220, 220] + [900] * 28 + [220] * 30
+        streams = []
+
+        class FakeStream:
+            def __init__(self, callback, **_):
+                self.callback = callback
+                streams.append(self)
+
+            def push(self, level):
+                self.callback(np.full((1024, 1), level, dtype=np.int16), 1024, None, None)
+
+            def start(self):
+                for lv in (1800, 1500, 1100, 800):
+                    self.push(lv)
+
+            def stop(self):
+                pass
+
+            close = stop
+
+        clock = [0.0]
+
+        def fake_poll(_timeout):
+            clock[0] += 0.064
+            if pending:
+                streams[0].push(pending.pop(0))
+                return None
+            return ""
+
+        with (
+            mock.patch.dict(sys.modules, sounddevice=mock.MagicMock(InputStream=FakeStream)),
+            mock.patch.object(microphone.time, "monotonic", lambda: clock[0]),
+            mock.patch.object(microphone.time, "sleep"),
+            mock.patch.object(microphone.prompt, "poll", fake_poll),
+            mock.patch.object(microphone.prompt, "cancel_listen_requested", return_value=False),
+            mock.patch("builtins.print"),
+        ):
+            audio = microphone.listen()
+        self.assertIsNotNone(audio)
+        self.assertEqual(audio.ndim, 1)
+
+        # Cancelar durante gravação descarta o áudio
+        streams.clear()
+        pending_cancel = [200] * 3 + [900] * 3
+        with (
+            mock.patch.dict(sys.modules, sounddevice=mock.MagicMock(InputStream=FakeStream)),
+            mock.patch.object(microphone.time, "monotonic", lambda: clock[0]),
+            mock.patch.object(microphone.time, "sleep"),
+            mock.patch.object(microphone.prompt, "poll", fake_poll),
+            mock.patch.object(microphone.prompt, "cancel_listen_requested", side_effect=[False, True]),
+            mock.patch("builtins.print"),
+        ):
+            pending = pending_cancel
+            self.assertIsNone(microphone.listen())
+
+    def test_summarize_attached_page_skips_tool_schemas_for_fast_streaming(self) -> None:
+        from types import SimpleNamespace
+        from core.agent import Agent, AgentOutput
+        from memory import memory
+        from memory.active_context import active_context
+
+        memory.reset_history()
+        captured_messages = []
+
+        def fake_stream(messages, num_predict=700):
+            captured_messages.append(messages)
+            return (c for c in [SimpleNamespace(text="Resumo direto da página.", thinking="", done=True, tokens=6, tokens_per_second=20.0, truncated=False)])
+
+        try:
+            active_context.attach("Notícia", "URL: https://example.com\nTítulo: Exemplo\n\nTexto longo da página.")
+            with (
+                mock.patch("core.cloud.answering", return_value="gemini"),
+                mock.patch("core.cloud.has_native_search", return_value=False),
+                mock.patch("core.agent.llm.stream_chat", side_effect=fake_stream),
+            ):
+                reply = Agent().run("Resuma esta página de forma clara e objetiva.", output=AgentOutput())
+            self.assertEqual(reply.text, "Resumo direto da página.")
+            self.assertEqual(len(captured_messages), 1)
+            self.assertFalse(any("<tools>" in str(m.get("content", "")) for m in captured_messages[0]))
+        finally:
+            active_context.attached = False
+            memory.reset_history()
+
 
 if __name__ == "__main__":
     unittest.main()

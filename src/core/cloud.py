@@ -20,7 +20,7 @@ import requests
 from core import wallet
 from core.llm import Chunk, LLMError
 
-TIMEOUT = (5, 120)
+TIMEOUT = (5, 45)
 # Folga para os modelos que raciocinam antes de responder: o raciocínio sai do mesmo limite de tokens
 REASONING_TOKENS = 2048
 # Depois de uma falha, o modelo local responde sozinho por este tempo, em vez de tentar o serviço a cada mensagem
@@ -644,7 +644,9 @@ def _gemini(info: Provider, value: str, chosen: str, messages: List[Dict[str, An
                 raise CloudError(f"o {info.label} interrompeu a resposta: {err_msg[:160]}")
             candidate = (event.get("candidates") or [{}])[0]
             for part in (candidate.get("content") or {}).get("parts") or []:
-                if part.get("text") and not part.get("thought"):
+                if part.get("thought") and part.get("text"):
+                    yield Chunk(thinking=part["text"])
+                elif part.get("text"):
                     yield Chunk(text=part["text"])
             if candidate.get("finishReason"):
                 truncated = candidate["finishReason"] == "MAX_TOKENS"

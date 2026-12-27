@@ -214,7 +214,8 @@ class Agent:
                 "(Responda com base no documento acima. Se a resposta não estiver nele, diga isso.)"
             )
             reply.outside = True
-            if active_context.has_action_intent(query) or config.KONSTELA_MODE:
+            # Em Resumir / Ler tela (attached=True) sem intenção de ação externa, responde em streaming direto sem carregar schemas de ferramentas
+            if active_context.has_action_intent(query) or (config.KONSTELA_MODE and not active_context.attached):
                 tools = registry.to_ollama_tools(query=query)
         else:
             if config.KONSTELA_MODE:

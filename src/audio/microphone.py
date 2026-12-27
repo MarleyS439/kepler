@@ -46,27 +46,35 @@ def listen() -> Optional[Union[str, np.ndarray]]:
     def callback(indata: np.ndarray, _frames: int, _time: Any, _status: Any) -> None:
         frames.append(indata.copy())
 
+    from audio.tts import play_tone
+
+    # Toca o bip de início antes de abrir a gravação para o som não inflar o ruído base do microfone
+    play_tone("start")
     try:
         stream = sd.InputStream(samplerate=config.SAMPLE_RATE, channels=1, dtype="int16", blocksize=1024, callback=callback)
         stream.start()
     except Exception as exc:
         raise OSError(f"microfone indisponível ({exc})") from exc
 
-    from audio.tts import play_tone
-
-    play_tone("start")
     meter: Deque[int] = deque([0] * _METER_WIDTH, maxlen=_METER_WIDTH)
     has_spoken = False
     silence_start: Optional[float] = None
     started = time.monotonic()
+    speech_start_idx = 0
+    noise_floor = 250.0
     try:
-        # Mede o ruído ambiente para ajustar o limiar de fala
-        time.sleep(0.2)
-        baseline = float(np.mean([rms(f) for f in frames[-4:]])) if frames else 400.0
-        threshold = max(260.0, baseline * 1.45)
+        # Aguarda estabilizar o hardware/PipeWire e mede o piso com mediana/percentil baixo para ignorar estalos iniciais
+        time.sleep(0.25)
+        calib = [rms(f) for f in frames[-6:]]
+        noise_floor = float(np.percentile(calib, 25)) if calib else 250.0
+        calib_idx = max(0, len(frames) - 2)
+        threshold = max(200.0, noise_floor * 1.45)
 
         while time.monotonic() - started < MAX_SECONDS:
             typed = prompt.poll(0.04)
+            if prompt.cancel_listen_requested():
+                has_spoken = False
+                return None
             if typed:
                 return typed
             if typed is not None:
@@ -75,24 +83,37 @@ def listen() -> Optional[Union[str, np.ndarray]]:
                     status_line(Text("  ✓ fala capturada", "accent"), activity="working", label="Entendendo sua fala…", levels=[], speaking=False)
                 break  # Enter / clique conclui a fala
             if not frames:
+                status_line(Text("  ● " + bars(meter) + "  pode falar, ou digite", "dim2"), activity="listening", levels=list(meter), speaking=False)
                 continue
 
             level = rms(frames[-1])
-            meter.append(int(min(7, level / threshold * 2.5)))
             now = time.monotonic()
-            if level > threshold:
-                if not has_spoken:
+            if not has_spoken:
+                if level <= threshold:
+                    # Acompanha rapidamente a queda do transiente inicial do microfone (ex.: PipeWire/ALSA)
+                    if level < noise_floor:
+                        noise_floor = 0.65 * noise_floor + 0.35 * level
+                    else:
+                        noise_floor = 0.96 * noise_floor + 0.04 * level
+                    threshold = max(200.0, noise_floor * 1.45)
+                meter.append(int(min(7, level / max(threshold, 1.0) * 2.5)))
+                if level > threshold:
                     # Enquanto a pessoa fala há tempo de trazer os modelos de volta à RAM
                     config.whisper.preload()
                     llm.wake()
-                has_spoken, silence_start = True, None
-            elif has_spoken:
-                silence_start = silence_start or now
-                # Depois de uma fala de verdade, uma pausa curta basta para concluir e dar feedback imediato
-                if now - silence_start >= (0.70 if now - started >= 1.1 else 1.05):
-                    play_tone("stop")
-                    status_line(Text("  ✓ fala capturada", "accent"), activity="working", label="Entendendo sua fala…", levels=[], speaking=False)
-                    break
+                    has_spoken, silence_start = True, None
+                    speech_start_idx = max(calib_idx, len(frames) - 6)
+            else:
+                meter.append(int(min(7, level / max(threshold, 1.0) * 2.5)))
+                if level > threshold:
+                    silence_start = None
+                else:
+                    silence_start = silence_start or now
+                    # Depois de uma fala de verdade, uma pausa curta basta para concluir e dar feedback imediato
+                    if now - silence_start >= (0.70 if now - started >= 1.1 else 1.05):
+                        play_tone("stop")
+                        status_line(Text("  ✓ fala capturada", "accent"), activity="working", label="Entendendo sua fala…", levels=[], speaking=False)
+                        break
 
             line_text = Text("  ● ", "error" if has_spoken else "dim2")
             line_text.append(bars(meter), "accent" if has_spoken else "dim2")
@@ -104,10 +125,11 @@ def listen() -> Optional[Union[str, np.ndarray]]:
         if not has_spoken:
             clear_line()
 
-    if len(frames) < 8 or not has_spoken:
+    spoken_frames = frames[speech_start_idx:]
+    if len(spoken_frames) < 4 or not has_spoken:
         return None
-    audio = np.concatenate(frames).flatten()
-    if rms(audio) < max(120.0, baseline * 0.9):
+    audio = np.concatenate(spoken_frames).flatten()
+    if rms(audio) < max(100.0, noise_floor * 0.85):
         return None
     return audio.astype(np.float32) / 32768.0
 

@@ -606,6 +606,12 @@ def consume_drop_aborted_history() -> bool:
     return bool(fn()) if fn else False
 
 
+def cancel_listen_requested() -> bool:
+    """Indica se o usuário cancelou a gravação atual do microfone sem enviar."""
+    fn = getattr(_bar, "consume_cancel_listen", None)
+    return bool(fn()) if fn else False
+
+
 def forget_secret(secret: str) -> None:
     """Esquece as linhas digitadas com um segredo (no histórico das setas e no arquivo). Sem a barra, não há o que esquecer."""
     if _bar and secret:

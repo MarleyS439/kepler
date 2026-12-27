@@ -144,6 +144,7 @@ class TerminalOutput(AgentOutput):
         if self.speech:
             self.speech.stop()
         activity.stop()
+        clear_line()
         self._close_text()
         if not quiet:
             notice("Interrompido.", "warn", "·")

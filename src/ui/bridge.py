@@ -116,6 +116,7 @@ class Bridge:
         self._suppress_user_echo = False
         self._suppress_abort_notice = False
         self._drop_aborted_history = False
+        self._cancel_listen = False
         self._last_user_query = ""
         self._last_user_page_context: Any = None
         self._pending_listen_page_context: Any = None
@@ -498,6 +499,7 @@ class Bridge:
                 self._skip.set()
                 if not self._busy:
                     self._messages.put(("", False, None, True))
+                    self.emit("status", activity="", label="", levels=[], speaking=False)
             elif kind == "cancel":
                 self._interrupt()
             elif kind == "answer":
@@ -631,6 +633,12 @@ class Bridge:
     def _interrupt(self) -> None:
         with self._interrupt_lock:
             if not (self._busy and self._can_interrupt and not self._interrupted_this_turn):
+                # Fora de um turno ocupado, pode estar ouvindo o microfone em Interaction.read() -> listen()
+                if not self._busy:
+                    self._cancel_listen = True
+                    self._skip.set()
+                    self._messages.put(("", False, None, True))
+                    self.emit("status", activity="", label="", levels=[], speaking=False)
                 return
             self._interrupted_this_turn = True
         # Só um sinal na própria thread principal interrompe uma leitura de rede em andamento
@@ -723,6 +731,10 @@ class Bridge:
         val, self._drop_aborted_history = self._drop_aborted_history, False
         return val
 
+    def consume_cancel_listen(self) -> bool:
+        val, self._cancel_listen = self._cancel_listen, False
+        return val
+
     def get(self, timeout: Optional[float]) -> Optional[str]:
         """Próxima mensagem (vazia se só pediram para concluir a fala), ou None se o prazo acabar."""
         if self._closed:
@@ -745,6 +757,7 @@ class Bridge:
     def working(self) -> Iterator[None]:
         """Marca o período em que o assistente está ocupado com um pedido."""
         self._skip.clear()
+        self._cancel_listen = False
         with self._interrupt_lock:
             self._busy = True
             self._can_interrupt = True
