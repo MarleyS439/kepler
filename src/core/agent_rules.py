@@ -111,6 +111,33 @@ def is_unsure(answer: str) -> bool:
     """Indica se a resposta é, na prática, um "não sei"."""
     return bool(_UNSURE_RE.search(normalize_input(answer[:250])))
 
+
+_SECURITY_BLOCK_RE = re.compile(
+    r"\b(?:bloquead[ao] por (?:seguranca|privacidade)|conclua essa etapa (?:manualmente|voce mesmo))\b"
+)
+_DEFLECT_RE = re.compile(
+    r"\b(?:voce|vc) (?:pode|precisa|deve|consegue) (?:tentar )?(?:pesquisar|buscar|procurar|acessar|entrar|abrir|clicar|verificar|conferir|consultar|olhar|navegar|visitar|digitar|selecionar|filtrar|ir|usar|fazer)\b"
+    r"|\b(?:tente|tenta|experimente|sugiro que|recomendo (?:que )?|basta|vale) (?:voce )?(?:tentar )?(?:pesquisar|buscar|procurar|acessar|entrar|abrir|clicar|verificar|conferir|consultar|olhar|navegar|visitar|digitar|selecionar|filtrar|fazer)\b"
+    r"|\b(?:para (?:isso|encontrar|ver|saber|obter|comprar|conferir)(?:\s+\w+){0,2}|se preferir|nesse caso)[,:]?\s*(?:voce pode\s+)?(?:acesse|acessar|visite|visitar|abra|abrir|entre n[ao]|va para|clique em|pesquise|pesquisar|busque|buscar|procure|procurar)\b"
+    r"|\bnao (?:consigo|posso|tenho acesso) (?:a )?(?:acessar|navegar|clicar|pesquisar|buscar|ver em tempo real|abrir)\b"
+)
+
+
+def is_deflecting_to_user(answer: str) -> bool:
+    """Indica se o modelo está empurrando a tarefa para o usuário em vez de executar com ferramentas."""
+    norm = normalize_input(answer or "")
+    if not norm or _SECURITY_BLOCK_RE.search(norm):
+        return False
+    return bool(_DEFLECT_RE.search(norm))
+
+
+KONSTELA_ACTION_RETRY = (
+    "PARE de mandar o usuário tentar, pesquisar, acessar, clicar ou verificar sozinho. "
+    "Quem executa a tarefa é VOCÊ agora usando as ferramentas `konstela` e `browser`. "
+    "Chame imediatamente a ferramenta certa (`browser` `search`/`visit`, ou `konstela` `navigate`/`search`/`inspect`/`type`/`select`/`click`/`read_page`/`read_screen`) "
+    "e só responda depois de obter os dados reais ou concluir a ação pedida."
+)
+
 # "Executando 'identify'...", "Executado 'generate':", "Executando consulta ao status do computador..."
 _PRETEND_RE = re.compile(
     r"(?:^|\n|[.!?] )\s*(?:\*\*)?(?:executando|executado|executei|chamando a ferramenta|usando a ferramenta|acionando)"

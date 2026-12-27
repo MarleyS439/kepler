@@ -18,9 +18,9 @@ from config import config
 from core import llm
 from core.code_cache import code_cache, locate_code_hints
 from core.agent_rules import (
-    CHART_HINT, CHART_RETRY, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
-    chart_request, has_plot_code, is_unsure as is_unsure, planned_search as planned_search,
-    planned_search_spec, pretends_tool_use, wants_detail,
+    CHART_HINT, CHART_RETRY, KONSTELA_ACTION_RETRY, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
+    chart_request, has_plot_code, is_deflecting_to_user, is_unsure as is_unsure,
+    planned_search as planned_search, planned_search_spec, pretends_tool_use, wants_detail,
 )
 from core.agent_types import AgentOutput, Reply
 from core.tool_calls import (
@@ -267,7 +267,7 @@ class Agent:
         chart = chart and any(t["function"]["name"] == "plot" for t in tools)
         offered = {t["function"]["name"] for t in tools}
         writes = bool(offered & {"filesystem", "clipboard", "document"})
-        brief = None if config.CODE_MODE or document or writes or active_context.is_query_related(query) or wants_detail(query) else SHORT_ANSWER_CHARS
+        brief = None if config.CODE_MODE or config.KONSTELA_MODE or document or writes or active_context.is_query_related(query) or wants_detail(query) else SHORT_ANSWER_CHARS
         executed: Set[Tuple[str, str]] = set()
 
         if document:
@@ -336,6 +336,8 @@ class Agent:
             out.thinking(step)
             if hinted:
                 content, calls = self._generate_chart(messages, turn_tools, out, reply, started, brief)
+            elif config.KONSTELA_MODE and turn_tools and not last_turn:
+                content, calls = self._generate_konstela(messages, turn_tools, out, reply, started, brief)
             else:
                 tokens_limit = WRITING_TOKENS if (writes or config.CODE_MODE) else 700
                 content, calls = self._generate(messages, turn_tools, out, reply, started, tokens_limit, brief)
@@ -370,8 +372,10 @@ class Agent:
                 out.text(separator + answer)
                 break
 
-        if not reply.tools and reply.text and is_unsure(reply.text) and not native_search and self._can_search():
-            # O modelo admitiu que não sabe: a resposta vem de uma pesquisa, na sequência do que ele disse
+        if not reply.tools and reply.text and (is_unsure(reply.text) or (config.KONSTELA_MODE and is_deflecting_to_user(reply.text))) and not native_search and self._can_search():
+            # O modelo admitiu que não sabe ou tentou empurrar a pesquisa ao usuário: pesquisa e responde com os dados
+            if config.KONSTELA_MODE and is_deflecting_to_user(reply.text):
+                reply.text = ""
             self._search_fallback(query, question, out, reply, started, brief)
 
         if not reply.tools and pretends_tool_use(reply.text):
@@ -552,6 +556,46 @@ class Agent:
         ]
         out.thinking("Desenhando o gráfico")
         return self._generate(retry, tools, out, reply, started, 700, brief)
+
+    def _generate_konstela(
+        self,
+        messages: List[Dict[str, Any]],
+        tools: List[Dict[str, Any]],
+        out: AgentOutput,
+        reply: Reply,
+        started: float,
+        brief: Optional[int],
+    ) -> Tuple[str, List[ToolCall]]:
+        """
+        No Konstela, impede respostas passivas ("você pode tentar / pesquisar / acessar"): se o modelo
+        empurrar a tarefa para o usuário sem chamar ferramentas, descarta o rascunho e exige execução real.
+        """
+        held = _HeldOutput(out)
+        before = len(reply.text)
+        content, calls = self._generate(messages, tools, held, reply, started, 700, brief)  # type: ignore[arg-type]
+        if calls:
+            held.release()
+            return content, calls
+        wrong = reply.text[before:] or content
+        if not (is_deflecting_to_user(wrong) or is_unsure(wrong) or pretends_tool_use(wrong)):
+            held.release()
+            return content, calls
+        reply.text = reply.text[:before]
+        retry = messages + [
+            {"role": "assistant", "content": content or wrong},
+            {"role": "user", "content": KONSTELA_ACTION_RETRY},
+        ]
+        out.thinking("Executando no navegador")
+        retry_held = _HeldOutput(out)
+        retry_before = len(reply.text)
+        retry_content, retry_calls = self._generate(retry, tools, retry_held, reply, started, 700, brief)  # type: ignore[arg-type]
+        retry_wrong = reply.text[retry_before:] or retry_content
+        if retry_calls or not (is_deflecting_to_user(retry_wrong) and not reply.tools and self._can_search()):
+            retry_held.release()
+            return retry_content, retry_calls
+        # Ainda tentou empurrar sem chamar ferramenta: limpa o rascunho para o fallback executar a busca real
+        reply.text = reply.text[:retry_before]
+        return retry_wrong, []
 
     @classmethod
     def _execute_batch(cls, calls: List[ToolCall], out: AgentOutput, reply: Reply) -> List[str]:

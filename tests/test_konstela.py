@@ -342,6 +342,56 @@ class KonstelaIntegrationTests(unittest.TestCase):
         self.assertEqual(planned_search_spec("busque no duckduckgo teclados", {"browser", "konstela"}), ("teclados", "duckduckgo"))
         self.assertEqual(planned_search_spec("pesquise no brave python", {"browser", "konstela"}), ("python", "brave"))
 
+    def test_konstela_blocks_passive_user_deflection_and_retries(self) -> None:
+        from types import SimpleNamespace
+        from core.agent import Agent, AgentOutput
+        from core.agent_rules import is_deflecting_to_user
+        from memory import memory
+
+        self.assertTrue(is_deflecting_to_user("Você pode tentar pesquisar no Google pelo preço."))
+        self.assertTrue(is_deflecting_to_user("Tente acessar o site e clicar em ofertas."))
+        self.assertTrue(is_deflecting_to_user("Para encontrar isso, acesse a Amazon."))
+        self.assertFalse(is_deflecting_to_user("O menor preço encontrado foi R$ 2.500 na loja X."))
+        self.assertFalse(is_deflecting_to_user(
+            "Ação bloqueada por segurança: não executo pagamentos automaticamente. Conclua essa etapa manualmente."
+        ))
+
+        host = _FakeHost()
+        host.responses["get_page"] = {
+            "url": "https://loja.example.com",
+            "title": "Loja Exemplo",
+            "text": "Notebook X custa R$ 2.999.",
+            "links": [],
+        }
+        attach_host(host)
+        memory.reset_history()
+
+        def fake_chunk(text="", tool_calls=None, done=True):
+            return SimpleNamespace(
+                text=text, thinking="", tool_calls=tool_calls or [],
+                done=done, tokens=5, tokens_per_second=10.0, truncated=False,
+            )
+
+        calls_seen = []
+
+        def fake_stream(messages, num_predict=700):
+            calls_seen.append(messages)
+            if len(calls_seen) == 1:
+                return (c for c in [fake_chunk(text="Você pode tentar acessar loja.example.com e procurar lá.")])
+            if len(calls_seen) == 2:
+                return (c for c in [fake_chunk(text='<tool_call>\n{"name": "konstela", "arguments": {"action": "read_page"}}\n</tool_call>')])
+            return (c for c in [fake_chunk(text="O Notebook X custa R$ 2.999 na Loja Exemplo.")])
+
+        try:
+            with mock.patch("core.llm.stream_chat", side_effect=fake_stream):
+                out = AgentOutput()
+                reply = Agent().run("qual o preço do notebook nessa página?", output=out)
+            self.assertIn("R$ 2.999", reply.text)
+            self.assertNotIn("Você pode tentar", reply.text)
+            self.assertIn("konstela", reply.tools)
+        finally:
+            memory.reset_history()
+
 
 if __name__ == "__main__":
     unittest.main()
