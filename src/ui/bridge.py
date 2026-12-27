@@ -386,11 +386,13 @@ class Bridge:
         qr_path = ""
         qr_pin = ""
         qr_url = ""
+        qr_stamp = 0
         if config.REMOTE_ENABLED:
             scheme = "wss" if remote_gateway.tls_enabled else "ws"
             qr_url = f"{scheme}://{active_host}:{remote_gateway.port}/ws"
             session = remote_gateway.current_pairing_session()
             qr_pin = session.pin_formatted
+            qr_stamp = int(session.expires_at * 1000)
             qr_path = render_qr_png(pairing_uri(active_host, remote_gateway.port, session, tls=remote_gateway.tls_enabled))
         place, account = location.saved_place(), nextcloud.load_account()
         self.emit(
@@ -410,7 +412,7 @@ class Bridge:
             remote_qr_path=qr_path,
             remote_qr_pin=qr_pin,
             remote_qr_url=qr_url,
-            remote_qr_stamp=int(time.time() * 1000) if qr_path else 0,
+            remote_qr_stamp=qr_stamp,
             images=self._image_account(),
             mcp=[{"name": server.label, "ok": server.connection is not None, "tools": len(server.tools), "error": server.error}
                  for server in mcp.servers()],

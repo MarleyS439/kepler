@@ -60,30 +60,40 @@ FormCard.FormCardPage {
         }
         FormCard.FormButtonDelegate {
             visible: page.details.remote ?? false
-            text: "Gerar novo QR Code e PIN"
+            text: (page.details.remote_devices ?? 0) > 0
+                ? "Parear celular (QR Code e PIN)"
+                : "Parear celular (gerar QR Code e PIN)"
             icon.name: "view-barcode-qr"
-            description: "Atualiza o QR Code e o PIN de 6 dígitos para parear o app Android"
-            onClicked: backend.command("/remote pair")
+            description: (page.details.remote_devices ?? 0) > 0
+                ? "Celular já pareado reconecta sozinho pelo token salvo; abra o QR só para parear outro ou reparear"
+                : "Abre o QR Code e o PIN de 6 dígitos em uma janela compacta"
+            onClicked: {
+                backend.command("/remote pair")
+                qrDialog.open()
+            }
         }
-        FormCard.FormDelegateSeparator {
-            visible: (page.details.remote ?? false) && (page.details.remote_qr_path ?? "") !== ""
-        }
+    }
+
+    Kirigami.Dialog {
+        id: qrDialog
+        title: "Parear celular Android"
+        standardButtons: Kirigami.Dialog.Close
+        preferredWidth: 300
+        padding: Kirigami.Units.largeSpacing
+
         ColumnLayout {
-            visible: (page.details.remote ?? false) && (page.details.remote_qr_path ?? "") !== ""
-            Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.largeSpacing
             spacing: Kirigami.Units.smallSpacing
 
             Rectangle {
                 Layout.alignment: Qt.AlignHCenter
-                width: 220
-                height: 220
-                radius: 12
+                width: 196
+                height: 196
+                radius: 10
                 color: "#ffffff"
 
                 Image {
                     anchors.fill: parent
-                    anchors.margins: 10
+                    anchors.margins: 8
                     source: (page.details.remote_qr_path ?? "") !== ""
                         ? `file://${page.details.remote_qr_path}?t=${page.details.remote_qr_stamp ?? 0}`
                         : ""
@@ -98,24 +108,36 @@ FormCard.FormCardPage {
                 text: `PIN: ${page.details.remote_qr_pin ?? ""}`
                 color: Kirigami.Theme.textColor
                 font.bold: true
-                font.pixelSize: 18
+                font.pixelSize: 17
             }
 
             Text {
                 Layout.alignment: Qt.AlignHCenter
                 text: page.details.remote_qr_url ?? ""
                 color: Kirigami.Theme.disabledTextColor
-                font.pixelSize: 12
+                font.pixelSize: 11
                 wrapMode: Text.WrapAnywhere
+                horizontalAlignment: Text.AlignHCenter
+                Layout.fillWidth: true
             }
 
             Text {
                 Layout.alignment: Qt.AlignHCenter
-                text: "Abra o app Kepler no Android › Conectar ao PC › Escanear QR Code"
+                text: "Kepler Android › Conectar ao PC › Escanear QR"
                 color: Kirigami.Theme.disabledTextColor
-                font.pixelSize: 11
+                font.pixelSize: 10
+                horizontalAlignment: Text.AlignHCenter
+                Layout.fillWidth: true
             }
         }
+
+        customFooterActions: [
+            Kirigami.Action {
+                text: "Novo QR"
+                icon.name: "view-refresh"
+                onTriggered: backend.command("/remote pair")
+            }
+        ]
     }
 
     FormCard.FormHeader {
