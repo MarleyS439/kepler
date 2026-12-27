@@ -134,8 +134,27 @@ def is_deflecting_to_user(answer: str) -> bool:
 KONSTELA_ACTION_RETRY = (
     "PARE de mandar o usuário tentar, pesquisar, acessar, clicar ou verificar sozinho. "
     "Quem executa a tarefa é VOCÊ agora usando as ferramentas `konstela` e `browser`. "
-    "Chame imediatamente a ferramenta necessária (`browser` `search`/`visit`, ou "
-    "`konstela` `play`/`navigate`/`search`/`inspect`/`type`/`select`/`click`/`read_page`/`read_screen`) e conclua o pedido."
+    "Chame imediatamente a ferramenta necessária (`konstela` `navigate`/`search`/`inspect`/`type`/`select`/`click`/`play`/`read_page`/`read_screen`, "
+    "ou `browser` `search`/`visit`) e conclua o pedido."
+)
+
+_INTERACTIVE_GOAL_RE = re.compile(
+    r"\b(?:compr\w*|produt\w*|tv|televis\w*|notebook\w*|celular\w*|smartphone\w*|preco\w*|modelo\w*|"
+    r"melhor\w*|barat\w*|ofert\w*|loja\w*|site\w*|entr\w*|acess\w*|naveg\w*|interag\w*|"
+    r"cliqu\w*|escolh\w*|selecion\w*|filtr\w*|orden\w*|compar\w*|avancad\w*|busc\w*|pesquis\w*)\b"
+)
+
+
+def is_interactive_browser_goal(query: str) -> bool:
+    """Indica pedido que exige explorar/abrir sites reais em vez de responder só com snippets de busca."""
+    norm = normalize_input(query or "")
+    return bool(_INTERACTIVE_GOAL_RE.search(norm))
+
+
+KONSTELA_BROWSE_CONTINUE = (
+    "Você ainda só fez uma busca inicial e não abriu nem interagiu com nenhum site para cumprir o objetivo. "
+    "Escolha um link relevante dos resultados e chame `konstela(action='navigate', url=...)` agora mesmo para abrir o site na tela, "
+    "ou use `inspect`/`type`/`select`/`click` para avançar na busca e trazer opções/preços reais."
 )
 
 # "Executando 'identify'...", "Executado 'generate':", "Executando consulta ao status do computador..."

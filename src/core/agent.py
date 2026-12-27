@@ -18,8 +18,8 @@ from config import config
 from core import llm
 from core.code_cache import code_cache, locate_code_hints
 from core.agent_rules import (
-    CHART_HINT, CHART_RETRY, KONSTELA_ACTION_RETRY, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
-    chart_request, has_plot_code, is_deflecting_to_user, is_unsure as is_unsure,
+    CHART_HINT, CHART_RETRY, KONSTELA_ACTION_RETRY, KONSTELA_BROWSE_CONTINUE, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
+    chart_request, has_plot_code, is_deflecting_to_user, is_interactive_browser_goal, is_unsure as is_unsure,
     planned_search as planned_search, planned_search_spec, pretends_tool_use, wants_detail,
 )
 from core.agent_types import AgentOutput, Reply
@@ -303,15 +303,8 @@ class Agent:
                 executed.add(("browser", json.dumps(args, sort_keys=True, ensure_ascii=False)))
                 HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("browser", args)]})
                 search_result = self._execute("browser", args, out, reply)
-            # No modo Konstela ou quando a busca não trouxe trechos lidos de páginas, mantém browser/konstela
-            # para o modelo visitar/interagir e responder com conteúdo real em vez de só links de busca
-            wants_browse = "konstela" in offered and (
-                "[TRECHO DE " not in search_result
-                or bool(re.search(
-                    r"\b(?:abr[ae]|entre|entrar|acess\w*|naveg\w*|v[aá]\s+para|cliqu\w*|interag\w*|digit\w*|preench\w*|filtr\w*|orden\w*|compr\w*|loja|produto|site|p[aá]gina|aba|leia|ler|resum\w*|melhor|pre[cç]o|modelo|compar\w*|etapa\w*|plano|youtube|musica|m[uú]sica|buscador\w*|varios|v[aá]rios|principais)\b",
-                    query, re.IGNORECASE,
-                ))
-            )
+            # No modo Konstela, mantém browser/konstela para entrar nos sites e interagir na tela
+            wants_browse = "konstela" in offered or "[TRECHO DE " not in search_result
             if wants_browse:
                 tools = [t for t in tools if t["function"]["name"] in ("konstela", "browser")]
             else:
@@ -319,25 +312,37 @@ class Agent:
                 tools = []
 
         max_turns = CODE_MAX_TURNS if config.CODE_MODE else (10 if config.KONSTELA_MODE else MAX_TURNS)
+        compact_limit = 1400 if config.KONSTELA_MODE else 380
         for turn in range(max_turns):
             last_turn = turn == max_turns - 1
             # As ferramentas entram logo antes da pergunta, e não no início: assim toda a conversa
             # anterior continua aproveitada do cache do modelo.
             turn_tools = [] if last_turn else tools
-            messages = to_model_messages(HISTORY)
+            messages = to_model_messages(HISTORY, compact_chars=compact_limit)
             messages[turn_start]["content"] = question
             if turn_tools:
                 messages.insert(turn_start, {"role": "system", "content": render_tools(turn_tools, extra_tool_names)})
             hinted = chart and turn == 0 and bool(turn_tools)
             if hinted:
                 messages.insert(len(messages) - 1, {"role": "system", "content": CHART_HINT})
+            elif config.KONSTELA_MODE and turn == 0 and search_spec and turn_tools and is_interactive_browser_goal(query):
+                messages.insert(len(messages) - 1, {"role": "system", "content": KONSTELA_BROWSE_CONTINUE})
             _add_senses(messages, turn_start)
             step = ("Lendo o documento" if document else "Escolhendo o caminho" if turn_tools else "Pensando na resposta") if turn == 0 else "Analisando o resultado"
             out.thinking(step)
             if hinted:
                 content, calls = self._generate_chart(messages, turn_tools, out, reply, started, brief)
             elif config.KONSTELA_MODE and turn_tools and not last_turn:
-                content, calls = self._generate_konstela(messages, turn_tools, out, reply, started, brief)
+                content, calls = self._generate_konstela(
+                    messages, turn_tools, out, reply, started, brief,
+                    need_site=is_interactive_browser_goal(query) and not any(
+                        m.get("role") == "assistant" and any(
+                            tc[0] == "konstela" and tc[1].get("action") in ("navigate", "click", "inspect", "type", "select")
+                            for tc in (m.get("tool_calls") or ())
+                        )
+                        for m in HISTORY[turn_start:]
+                    ),
+                )
             else:
                 tokens_limit = WRITING_TOKENS if (writes or config.CODE_MODE) else 700
                 content, calls = self._generate(messages, turn_tools, out, reply, started, tokens_limit, brief)
@@ -565,10 +570,11 @@ class Agent:
         reply: Reply,
         started: float,
         brief: Optional[int],
+        need_site: bool = False,
     ) -> Tuple[str, List[ToolCall]]:
         """
-        No Konstela, impede respostas passivas ("você pode tentar / pesquisar / acessar"): se o modelo
-        empurrar a tarefa para o usuário sem chamar ferramentas, descarta o rascunho e exige execução real.
+        No Konstela, impede respostas passivas ("você pode tentar / pesquisar / acessar") e evita parar só em
+        snippets genéricos de buscador quando o objetivo pede entrar em um site e escolher na tela.
         """
         held = _HeldOutput(out)
         before = len(reply.text)
@@ -577,15 +583,18 @@ class Agent:
             held.release()
             return content, calls
         wrong = reply.text[before:] or content
-        if not (is_deflecting_to_user(wrong) or is_unsure(wrong) or pretends_tool_use(wrong)):
+        only_searched = bool(need_site and reply.tools and all(t == "browser" for t in reply.tools))
+        deflected = is_deflecting_to_user(wrong) or is_unsure(wrong) or pretends_tool_use(wrong)
+        if not deflected and not only_searched:
             held.release()
             return content, calls
         reply.text = reply.text[:before]
+        hint = KONSTELA_BROWSE_CONTINUE if (only_searched and not deflected) else KONSTELA_ACTION_RETRY
         retry = messages + [
             {"role": "assistant", "content": content or wrong},
-            {"role": "user", "content": KONSTELA_ACTION_RETRY},
+            {"role": "user", "content": hint},
         ]
-        out.thinking("Executando no navegador")
+        out.thinking("Navegando no site" if only_searched else "Executando no navegador")
         retry_held = _HeldOutput(out)
         retry_before = len(reply.text)
         retry_content, retry_calls = self._generate(retry, tools, retry_held, reply, started, 700, brief)  # type: ignore[arg-type]

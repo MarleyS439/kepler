@@ -445,6 +445,54 @@ class KonstelaIntegrationTests(unittest.TestCase):
             out = skill.execute(action="click", query="carrinho")
         self.assertIn("Botão azul com ícone de carrinho", out)
 
+    def test_interactive_shopping_goal_navigates_past_initial_search(self) -> None:
+        from types import SimpleNamespace
+        from core.agent import Agent, AgentOutput
+        from core.agent_rules import is_interactive_browser_goal
+        from memory import memory
+
+        self.assertTrue(is_interactive_browser_goal("pesquise uma TV da Samsung para comprar"))
+
+        host = _FakeHost()
+        host.responses["get_page"] = {
+            "url": "https://loja.example.com/tv-samsung",
+            "title": "Smart TV Samsung 55 4K",
+            "text": "Smart TV Samsung Crystal UHD 55 4K — R$ 2.699.",
+            "elements": [{"index": 1, "kind": "button", "label": "Adicionar ao carrinho"}],
+        }
+        attach_host(host)
+        memory.reset_history()
+
+        def fake_chunk(text="", done=True):
+            return SimpleNamespace(
+                text=text, thinking="", tool_calls=[],
+                done=done, tokens=8, tokens_per_second=12.0, truncated=False,
+            )
+
+        stream_calls = []
+
+        def fake_stream(messages, num_predict=700):
+            stream_calls.append(messages)
+            # 1ª tentativa após search tenta parar nos snippets -> deve ser redirecionada para navegar no site
+            if len(stream_calls) == 1:
+                return (c for c in [fake_chunk("Encontrei estas lojas na busca: Loja Exemplo.")])
+            if len(stream_calls) == 2:
+                return (c for c in [fake_chunk(
+                    '<tool_call>\n{"name": "konstela", "arguments": {"action": "navigate", "url": "https://example.com"}}\n</tool_call>'
+                )])
+            return (c for c in [fake_chunk("Abri a página e a Smart TV Samsung 55 4K está por R$ 2.699.")])
+
+        try:
+            with (
+                mock.patch("skills.browser.skill.BrowserSkill._multi_search", return_value="1. Loja Exemplo\n   Link: https://example.com\n[TRECHO DE https://example.com]\nTVs"),
+                mock.patch("core.llm.stream_chat", side_effect=fake_stream),
+            ):
+                reply = Agent().run("pesquise uma TV da Samsung para comprar", output=AgentOutput())
+            self.assertIn("2.699", reply.text)
+            self.assertIn("konstela", reply.tools)
+        finally:
+            memory.reset_history()
+
 
 if __name__ == "__main__":
     unittest.main()

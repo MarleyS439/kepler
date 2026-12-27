@@ -65,15 +65,19 @@ def render_call(name: str, args: Dict[str, Any]) -> str:
 _COMPACT_TOOL_CHARS = 380
 
 
-def to_model_messages(history: List[Dict[str, Any]], compact_old_tools: bool = True) -> List[Dict[str, str]]:
+def to_model_messages(
+    history: List[Dict[str, Any]],
+    compact_old_tools: bool = True,
+    compact_chars: int = _COMPACT_TOOL_CHARS,
+) -> List[Dict[str, str]]:
     """Converte o histórico interno para mensagens de texto simples, aceitas por qualquer modelo."""
     last_tool_index = max((i for i, msg in enumerate(history) if msg.get("role") == "tool"), default=-1)
     messages = []
     for i, msg in enumerate(history):
         role, content = msg["role"], msg.get("content") or ""
         if role == "tool":
-            if compact_old_tools and i < last_tool_index and len(content) > _COMPACT_TOOL_CHARS + 120:
-                content = content[:_COMPACT_TOOL_CHARS] + "\n... [saída anterior resumida]"
+            if compact_old_tools and i < last_tool_index and len(content) > compact_chars + 120:
+                content = content[:compact_chars] + "\n... [saída anterior resumida]"
             role, content = "user", f"<tool_response>\n{content}\n</tool_response>"
         for name, args in msg.get("tool_calls", ()):
             content = f"{content}\n{render_call(name, args)}".strip()
