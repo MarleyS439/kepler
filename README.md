@@ -17,7 +17,7 @@ O modelo de IA ([Ollama](https://ollama.com)), a transcrição ([Faster-Whisper]
 ╭─ Kepler ───────────────────────────────────────────────────────────────╮
 │ ❯                                                                      │
 ╰────────────────────────────────────────────────────────────────────────╯
-  híbrido · qwen2.5:3b-instruct · online · v1.2.1   / comandos  Tab completa
+  híbrido · qwen2.5:3b-instruct · online · v1.3.0   / comandos  Tab completa
 ```
 
 **Site:** [marleys439.github.io/kepler](https://marleys439.github.io/kepler/) · **Segurança:** [SECURITY.md](SECURITY.md)
