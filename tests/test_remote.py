@@ -67,7 +67,7 @@ def _ws_recv_text(sock: socket.socket, initial: bytes = b"") -> tuple[str, bytes
     return text, bytes(buf[pos + length:])
 
 
-def _handshake(port: int, token: str) -> tuple[socket.socket, str]:
+def _handshake(port: int, token: str) -> tuple[socket.socket, str, bytes]:
     sock = socket.create_connection(("127.0.0.1", port), timeout=3.0)
     key = base64.b64encode(os.urandom(16)).decode("ascii")
     req = (
@@ -86,7 +86,8 @@ def _handshake(port: int, token: str) -> tuple[socket.socket, str]:
         if not chunk:
             break
         buf += chunk
-    return sock, buf.decode("ascii", errors="replace")
+    head, sep, leftover = buf.partition(b"\r\n\r\n")
+    return sock, (head + sep).decode("ascii", errors="replace"), leftover
 
 
 class RemoteGatewayTest(unittest.TestCase):
@@ -100,14 +101,14 @@ class RemoteGatewayTest(unittest.TestCase):
         port = gw.start()
         try:
             # Token inválido deve retornar 401
-            bad_sock, bad_resp = _handshake(port, "token-errado")
+            bad_sock, bad_resp, _ = _handshake(port, "token-errado")
             bad_sock.close()
             self.assertIn("401 Unauthorized", bad_resp)
 
             # Token válido conecta e recebe 'state' inicial
-            sock, ok_resp = _handshake(port, gw.token)
+            sock, ok_resp, leftover = _handshake(port, gw.token)
             self.assertIn("101 Switching Protocols", ok_resp)
-            first_raw, _ = _ws_recv_text(sock)
+            first_raw, leftover = _ws_recv_text(sock, leftover)
             first = json.loads(first_raw)
             self.assertEqual(first["type"], "state")
 
@@ -123,7 +124,7 @@ class RemoteGatewayTest(unittest.TestCase):
 
             t = threading.Thread(target=run_action)
             t.start()
-            outgoing_raw, _ = _ws_recv_text(sock)
+            outgoing_raw, leftover = _ws_recv_text(sock, leftover)
             outgoing = json.loads(outgoing_raw)
             self.assertEqual(outgoing["type"], "device_action")
             self.assertEqual(outgoing["action"], "open_url")
