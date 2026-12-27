@@ -374,13 +374,23 @@ def _remote(arg: str) -> None:
     rt.console.print(Text(f"  PIN de pareamento (3 min): {session.pin_formatted}", "accent"))
     uri = pairing_uri(target_host, port, session, tls=remote_gateway.tls_enabled)
     if events.active():
+        import time as _time
+
         qr_png = render_qr_png(uri)
         if qr_png:
+            ws_url = f"{scheme}://{target_host}:{port}/ws"
+            events.emit(
+                "remote_qr",
+                path=qr_png,
+                pin=session.pin_formatted,
+                url=ws_url,
+                stamp=int(_time.time() * 1000),
+            )
             events.emit(
                 "tool",
                 name="android",
                 title=f"QR Code de pareamento Android · PIN {session.pin_formatted}",
-                detail=f"{scheme}://{target_host}:{port}/ws · PIN {session.pin_formatted}",
+                detail=f"{ws_url} · PIN {session.pin_formatted}",
                 ok=True,
                 seconds=0.0,
                 image=qr_png,

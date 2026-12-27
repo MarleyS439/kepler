@@ -380,9 +380,18 @@ class Bridge:
         from core import cloud
         from skills.mcp import skill as mcp
 
-        from ui.remote import remote_gateway, resolve_remote_host, tailscale_ip
+        from ui.remote import pairing_uri, remote_gateway, render_qr_png, resolve_remote_host, tailscale_ip
 
         active_host = remote_gateway.host if remote_gateway._thread and remote_gateway._thread.is_alive() else resolve_remote_host(config.REMOTE_USE_TAILSCALE)
+        qr_path = ""
+        qr_pin = ""
+        qr_url = ""
+        if config.REMOTE_ENABLED:
+            scheme = "wss" if remote_gateway.tls_enabled else "ws"
+            qr_url = f"{scheme}://{active_host}:{remote_gateway.port}/ws"
+            session = remote_gateway.current_pairing_session()
+            qr_pin = session.pin_formatted
+            qr_path = render_qr_png(pairing_uri(active_host, remote_gateway.port, session, tls=remote_gateway.tls_enabled))
         place, account = location.saved_place(), nextcloud.load_account()
         self.emit(
             "details",
@@ -398,6 +407,10 @@ class Bridge:
             remote_tailscale_ip=tailscale_ip(),
             remote_host=active_host,
             remote_port=remote_gateway.port,
+            remote_qr_path=qr_path,
+            remote_qr_pin=qr_pin,
+            remote_qr_url=qr_url,
+            remote_qr_stamp=int(time.time() * 1000) if qr_path else 0,
             images=self._image_account(),
             mcp=[{"name": server.label, "ok": server.connection is not None, "tools": len(server.tools), "error": server.error}
                  for server in mcp.servers()],

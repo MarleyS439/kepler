@@ -60,12 +60,60 @@ FormCard.FormCardPage {
         }
         FormCard.FormButtonDelegate {
             visible: page.details.remote ?? false
-            text: "Parear celular (QR Code e PIN)"
+            text: "Gerar novo QR Code e PIN"
             icon.name: "view-barcode-qr"
-            description: "Exibe o QR Code e o PIN de 6 dígitos no chat para pareamento rápido"
-            onClicked: {
-                backend.command("/remote pair")
-                backend.openPage("chat")
+            description: "Atualiza o QR Code e o PIN de 6 dígitos para parear o app Android"
+            onClicked: backend.command("/remote pair")
+        }
+        FormCard.FormDelegateSeparator {
+            visible: (page.details.remote ?? false) && (page.details.remote_qr_path ?? "") !== ""
+        }
+        ColumnLayout {
+            visible: (page.details.remote ?? false) && (page.details.remote_qr_path ?? "") !== ""
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.smallSpacing
+
+            Rectangle {
+                Layout.alignment: Qt.AlignHCenter
+                width: 220
+                height: 220
+                radius: 12
+                color: "#ffffff"
+
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    source: (page.details.remote_qr_path ?? "") !== ""
+                        ? `file://${page.details.remote_qr_path}?t=${page.details.remote_qr_stamp ?? 0}`
+                        : ""
+                    fillMode: Image.PreserveAspectFit
+                    cache: false
+                    smooth: false
+                }
+            }
+
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                text: `PIN: ${page.details.remote_qr_pin ?? ""}`
+                color: Kirigami.Theme.textColor
+                font.bold: true
+                font.pixelSize: 18
+            }
+
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                text: page.details.remote_qr_url ?? ""
+                color: Kirigami.Theme.disabledTextColor
+                font.pixelSize: 12
+                wrapMode: Text.WrapAnywhere
+            }
+
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                text: "Abra o app Kepler no Android › Conectar ao PC › Escanear QR Code"
+                color: Kirigami.Theme.disabledTextColor
+                font.pixelSize: 11
             }
         }
     }
