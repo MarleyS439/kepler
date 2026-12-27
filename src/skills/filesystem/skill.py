@@ -8,11 +8,16 @@ novos arquivos no disco dentro dos limites estritos do diretório do usuário (~
 
 import difflib
 import hashlib
+import os
 import time
 from pathlib import Path
 from typing import Any, Dict, Set, Tuple
+from config.paths import BASE_DIR
 from skills.base import Skill
 from skills.guardrails import audit_log, confirm_user_action, is_private_path
+
+UNDO_DIR: Path = BASE_DIR / "undo"
+UNDO_INDEX: Path = UNDO_DIR / "last_edit.json"
 from config.paths import SCRATCH_DIR
 
 
@@ -83,12 +88,13 @@ class FileSystemSkill(Skill):
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["scan", "write", "edit", "append", "list", "read", "search", "scratch"],
+                    "enum": ["scan", "write", "edit", "append", "undo", "list", "read", "search", "scratch"],
                     "description": (
                         "Ação: 'scan' (inventário inteligente agrupando por imagens, PDFs, códigos e planilhas), "
                         "'write' (grava arquivo no disco com 'path' e 'content'), "
-                        "'edit' (em arquivo existente, troca o trecho exato 'old' por 'new'; leia o arquivo antes), "
+                        "'edit' (em arquivo existente, troca trecho único exato 'old' por 'new' com diff e backup; leia o arquivo antes), "
                         "'append' (acrescenta 'content' no fim do arquivo), "
+                        "'undo' (reverte a última edição registrada), "
                         "'list' (listar pasta), 'read' (ler arquivo, inclusive código para análise) "
                         "ou 'scratch' (pasta temporária de rascunho para reduzir tokens)."
                     ),
@@ -315,6 +321,9 @@ class FileSystemSkill(Skill):
         elif action in ("edit", "append"):
             return self._edit_file(p, raw_path, action, kwargs)
 
+        elif action == "undo":
+            return self._undo_last_edit()
+
         elif action == "write":
             content = kwargs.get("content", "")
 
@@ -383,11 +392,15 @@ class FileSystemSkill(Skill):
             changed = text + ("" if not content or text.endswith("\n") else "\n") + content + "\n"
             summary = "conteúdo acrescentado no fim"
         else:
-            if old not in text:
+            count = text.count(old)
+            if count == 0:
                 return (f"Erro: o trecho pedido não existe em {p.name}. Leia o arquivo de novo e copie o trecho "
                         "exato, com a mesma indentação, para 'old'.")
-            changed = text.replace(old, new)
-            summary = f"{text.count(old)} trecho(s) substituído(s)"
+            if count > 1 and not kwargs.get("replace_all"):
+                return (f"Erro: o trecho em 'old' aparece {count} vezes em {p.name}. Inclua mais linhas de contexto "
+                        "para garantir substituição única.")
+            changed = text.replace(old, new) if kwargs.get("replace_all") else text.replace(old, new, 1)
+            summary = f"{count if kwargs.get('replace_all') else 1} trecho(s) substituído(s)"
         if changed == text:
             return "Nada mudou: o novo texto é igual ao atual."
 
@@ -401,14 +414,46 @@ class FileSystemSkill(Skill):
         return f"{p.name}: {summary}.\n{diff}" if diff else f"{p.name}: {summary}."
 
     def _keep_backup(self, p: Path, text: str) -> None:
-        """Guarda, uma vez por arquivo e por sessão, a versão anterior à primeira edição."""
+        """Guarda backup para rollback em ~/.voice_assistant/undo/ e também na pasta de rascunhos."""
+        import json as _json
+        import time as _time
+
         folder = self.SCRATCH_DIR / "backups"
         name = f"{hashlib.sha1(str(p).encode()).hexdigest()[:10]}-{p.name}"
         target = folder / name
-        if target.exists():
-            return
-        folder.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        if not target.exists():
+            folder.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        UNDO_DIR.mkdir(parents=True, exist_ok=True)
+        os.chmod(UNDO_DIR, 0o700)
+        undo_file = UNDO_DIR / f"{int(_time.time() * 1000)}-{name}"
+        fd = os.open(undo_file, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        idx_fd = os.open(UNDO_INDEX, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        with os.fdopen(idx_fd, "w", encoding="utf-8") as fh:
+            _json.dump({"path": str(p), "backup": str(undo_file)}, fh, ensure_ascii=False)
+
+    @staticmethod
+    def _undo_last_edit() -> str:
+        """Reverte a última edição registrada em ~/.voice_assistant/undo/."""
+        import json as _json
+
+        if not UNDO_INDEX.is_file():
+            return "Não há edição anterior registrada para reverter."
+        try:
+            meta = _json.loads(UNDO_INDEX.read_text(encoding="utf-8"))
+            target = Path(str(meta["path"]))
+            backup = Path(str(meta["backup"]))
+            if not backup.is_file():
+                return "Arquivo de backup da última edição não encontrado."
+            target.write_text(backup.read_text(encoding="utf-8"), encoding="utf-8")
+            backup.unlink(missing_ok=True)
+            UNDO_INDEX.unlink(missing_ok=True)
+            audit_log("filesystem", "undo", str(target), "ALLOWED")
+            return f"Edição revertida com sucesso em {target.name}."
+        except (OSError, KeyError, ValueError) as exc:
+            return f"Erro ao reverter última edição: {exc}"
 
     def _is_safe_write_path(self, p: Path, content: str) -> Tuple[bool, str]:
         """

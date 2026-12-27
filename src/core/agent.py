@@ -304,13 +304,22 @@ class Agent:
             tools = [t for t in tools if t["function"]["name"] != "browser"]
 
         extra_tool_names: List[str] = []
-        if tools:
-            shown_names = {t["function"]["name"] for t in tools}
-            extra_tool_names = [
-                t["function"]["name"]
-                for t in registry.to_ollama_tools()
-                if t["function"]["name"] not in shown_names and not (native_search and t["function"]["name"] == "browser")
-            ]
+        # Descoberta em 2 estágios: só adiciona a meta-tool load_tool quando há tools oferecidas
+        # e nunca cai silenciosamente para all_tools fora de turn_tools.
+        load_tool_schema: Dict[str, Any] = {
+            "type": "function",
+            "function": {
+                "name": "load_tool",
+                "description": "Carrega o schema completo de uma ou mais habilidades extras pelo nome antes de chamá-las.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"names": {"type": "array", "items": {"type": "string"}}},
+                    "required": ["names"],
+                },
+            },
+        }
+        if tools and not any(t["function"]["name"] == "load_tool" for t in tools):
+            tools = list(tools) + [load_tool_schema]
 
         # Pedido de gráfico: a ferramenta plot vai junto mesmo num "faz" ou "não plotou nada", e o modelo recebe
         # a instrução de que o gráfico é renderizado por ela
@@ -436,11 +445,38 @@ class Agent:
                 content, calls = self._generate(messages, turn_tools, out, reply, started, tokens_limit, brief)
 
             fresh = []
+            loaded_new_tools = False
             for name, args in calls:
+                if name == "load_tool":
+                    wanted = args.get("names") or []
+                    if isinstance(wanted, str):
+                        wanted = [wanted]
+                    available_map = {t["function"]["name"]: t for t in registry.to_ollama_tools()}
+                    current_names = {t["function"]["name"] for t in tools}
+                    added: List[str] = []
+                    for w in wanted:
+                        w_name = str(w).strip()
+                        if w_name in available_map and w_name not in current_names:
+                            tools.append(available_map[w_name])
+                            current_names.add(w_name)
+                            added.append(w_name)
+                    offered = {t["function"]["name"] for t in tools}
+                    msg = (
+                        f"Ferramentas carregadas: {', '.join(added)}."
+                        if added
+                        else "Nenhuma nova ferramenta encontrada ou carregada."
+                    )
+                    HISTORY.append({"role": "assistant", "content": content, "tool_calls": [(name, args)]})
+                    HISTORY.append({"role": "tool", "content": msg})
+                    loaded_new_tools = True
+                    continue
                 signature = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
                 if signature not in executed and not last_turn:
                     executed.add(signature)
                     fresh.append((name, args))
+
+            if loaded_new_tools and not fresh:
+                continue
 
             if not fresh:
                 if reply.rejected and not rejected_retried and not reply.text.strip() and not last_turn and turn_tools:
@@ -628,9 +664,9 @@ class Agent:
             reply.text = reply.text.rstrip()
             return reply.text[visible_before:].strip(), []
         if text_filter.suppressed and tools:
-            all_tools = registry.to_ollama_tools()
             for name, args in extract_text_tool_calls(content):
-                call = resolve_call(name, args, tools) or resolve_call(name, args, all_tools)
+                # Estritamente restrito às ferramentas oferecidas neste turno (turn_tools | {"load_tool"})
+                call = resolve_call(name, args, tools)
                 if call:
                     calls.append(call)
                 elif name not in reply.rejected:
