@@ -41,7 +41,10 @@ class MediaSkill(Skill):
     @property
     def description(self) -> str:
         """Descrição da ferramenta para o LLM."""
-        return "Controla a música ou o vídeo em reprodução e informa o que está tocando."
+        return (
+            "Controla a música ou o vídeo que JÁ está tocando (pausar, continuar, próxima, anterior) e diz o que toca. "
+            "Não procura nem inicia músicas novas: para tocar algo, abra no YouTube pelo navegador."
+        )
 
     @property
     def parameters(self) -> dict:
@@ -62,7 +65,7 @@ class MediaSkill(Skill):
         action = str(kwargs.get("action") or "status").lower()
         player = self._pick_player()
         if not player:
-            return "Nenhum player de mídia está aberto no momento."
+            return "Erro: nenhum player de mídia está aberto no momento."
 
         if action == "status":
             return self._status(player)

@@ -322,6 +322,8 @@ class Agent:
 
         max_turns = CODE_MAX_TURNS if config.CODE_MODE else (10 if config.KONSTELA_MODE else MAX_TURNS)
         compact_limit = 1400 if config.KONSTELA_MODE else 380
+        rejected_retried = False
+        retry_hint = ""
         for turn in range(max_turns):
             last_turn = turn == max_turns - 1
             if native_search and not cloud.answering():
@@ -355,6 +357,9 @@ class Agent:
             hinted = chart and turn == 0 and bool(turn_tools)
             if hinted:
                 messages.insert(len(messages) - 1, {"role": "system", "content": CHART_HINT})
+            elif retry_hint:
+                messages.insert(len(messages) - 1, {"role": "system", "content": retry_hint})
+                retry_hint = ""
             elif config.KONSTELA_MODE and turn == 0 and search_spec and turn_tools and is_interactive_browser_goal(query):
                 messages.insert(len(messages) - 1, {"role": "system", "content": KONSTELA_BROWSE_CONTINUE})
             _add_senses(messages, turn_start)
@@ -385,6 +390,16 @@ class Agent:
                     fresh.append((name, args))
 
             if not fresh:
+                if reply.rejected and not rejected_retried and not reply.text.strip() and not last_turn and turn_tools:
+                    rejected_retried = True
+                    bad = ", ".join(reply.rejected)
+                    avail = ", ".join(sorted({t["function"]["name"] for t in turn_tools}))
+                    retry_hint = (
+                        f"A ferramenta ({bad}) não existe ou não está disponível agora. "
+                        f"Use apenas uma das ferramentas disponíveis ({avail}) — por exemplo, "
+                        "`browser` com `action='open'` e a URL completa — ou responda em texto."
+                    )
+                    continue
                 if calls and not reply.text:
                     # O modelo insistiu em repetir a mesma chamada: pede a resposta sem ferramentas
                     messages = to_model_messages(HISTORY)
@@ -425,6 +440,12 @@ class Agent:
                 reply.text = (
                     "O raciocínio usou todo o limite antes de chegar à resposta. Tente uma pergunta mais direta, "
                     "ou desligue o raciocínio com /thinking off."
+                )
+            elif reply.rejected:
+                bad = ", ".join(reply.rejected)
+                reply.text = (
+                    f"Não consegui executar esse pedido porque a ferramenta '{bad}' não está disponível agora. "
+                    "Tente pedir de outro jeito ou conecte o recurso correspondente."
                 )
             else:
                 reply.text = "Não consegui concluir esse pedido. Pode reformular?"
@@ -552,11 +573,12 @@ class Agent:
             return reply.text[visible_before:].strip(), []
         if text_filter.suppressed and tools:
             all_tools = registry.to_ollama_tools()
-            resolved = (
-                resolve_call(name, args, tools) or resolve_call(name, args, all_tools)
-                for name, args in extract_text_tool_calls(content)
-            )
-            calls = [call for call in resolved if call]
+            for name, args in extract_text_tool_calls(content):
+                call = resolve_call(name, args, tools) or resolve_call(name, args, all_tools)
+                if call:
+                    calls.append(call)
+                elif name not in reply.rejected:
+                    reply.rejected.append(name)
         emit(text_filter.flush(skill.name for skill in registry.all()))
         reply.notes.extend(text_filter.notes)
         return strip_tool_calls(content), calls

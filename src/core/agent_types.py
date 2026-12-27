@@ -58,3 +58,5 @@ class Reply:
     recalled: int = 0
     # Uma anotação cobre a pergunta quase inteira: a resposta está na memória
     from_memory: bool = False
+    # Ferramentas que o modelo tentou chamar mas não existem ou não estão disponíveis agora
+    rejected: List[str] = field(default_factory=list)
