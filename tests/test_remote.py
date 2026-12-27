@@ -146,6 +146,49 @@ class RemoteGatewayTest(unittest.TestCase):
         if png:
             self.assertTrue(Path(png).is_file())
 
+    def test_kde_connect_pairing_session_and_unique_qr(self) -> None:
+        gw = RemoteGateway(host="127.0.0.1", port=0, pair_approver=lambda _name, _pin: True)
+        s1 = gw.new_pairing_session()
+        s2 = gw.new_pairing_session()
+        self.assertNotEqual(s1.pair_id, s2.pair_id)
+        self.assertNotEqual(pairing_uri("127.0.0.1", 8765, s1), pairing_uri("127.0.0.1", 8765, s2))
+
+        port = gw.start()
+        try:
+            sock = socket.create_connection(("127.0.0.1", port), timeout=3.0)
+            key = base64.b64encode(os.urandom(16)).decode("ascii")
+            req = (
+                f"GET /pair HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{port}\r\n"
+                f"Upgrade: websocket\r\n"
+                f"Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {key}\r\n"
+                f"Sec-WebSocket-Version: 13\r\n\r\n"
+            )
+            sock.sendall(req.encode("ascii"))
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                buf += sock.recv(4096)
+            self.assertIn(b"101 Switching Protocols", buf)
+            _ws_send_text(
+                sock,
+                json.dumps({
+                    "type": "pair_request",
+                    "device_id": "moto-test-1",
+                    "device_name": "Motorola Test",
+                    "pair_id": s2.pair_id,
+                    "pin": s2.pin,
+                    "code": s2.code,
+                }),
+            )
+            reply = json.loads(_ws_recv_text(sock))
+            sock.close()
+            self.assertEqual(reply["type"], "pair_accepted")
+            self.assertTrue(gw.is_valid_token(reply["token"]))
+        finally:
+            gw.unpair_device("moto-test-1")
+            gw.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

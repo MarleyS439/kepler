@@ -7,6 +7,8 @@ clicar em links, pesquisar, ler o texto/links da página e capturar/analisar a j
 """
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Protocol
 import urllib.parse
@@ -131,6 +133,26 @@ def current_host() -> Optional[KonstelaHost]:
     return _HOST
 
 
+def _konstela_bin() -> Optional[str]:
+    found = shutil.which("konstela")
+    if found:
+        return found
+    local_bin = Path.home() / ".local" / "bin" / "konstela"
+    return str(local_bin) if local_bin.is_file() else None
+
+
+def _launch_konstela_visual(url: str = "") -> str:
+    exe = _konstela_bin()
+    if not exe:
+        return "Navegador Konstela não encontrado no sistema."
+    args = [exe] + ([url] if url else [])
+    try:
+        subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as exc:
+        return f"Não consegui abrir o Konstela: {exc}"
+    return f"Abri visualmente no navegador Konstela: {url}" if url else "Abri o navegador Konstela na tela."
+
+
 def _validate_nav_url(raw: str) -> Optional[str]:
     """Valida URL para navegação segura no Konstela (exige HTTPS e bloqueia redes privadas/userinfo)."""
     text = raw.strip()
@@ -246,6 +268,7 @@ class KonstelaSkill(Skill):
                     "enum": [
                         "navigate", "search", "play", "inspect", "type", "select", "click",
                         "links", "copy_link", "tab", "scroll", "read_page", "read_screen", "engines",
+                        "focus", "stay",
                     ],
                     "description": (
                         "Ação: 'navigate' abre URL HTTPS segura e lê conteúdo/elementos, 'search' pesquisa nos motores do Konstela "
@@ -254,7 +277,8 @@ class KonstelaSkill(Skill):
                         "da página, 'type' digita em campo não-sensível (ex: barra de busca da loja) e envia, 'select' escolhe opção "
                         "em filtro/ordenação (<select>), 'click' clica em link/botão (sem checkout/pagamento), 'links' lista links, "
                         "'copy_link' copia URL, 'tab' controla abas, 'scroll' rola a página, 'read_page' lê a aba, "
-                        "'read_screen' captura a janela, 'engines' lista buscadores configurados no Konstela."
+                        "'read_screen' captura a janela, 'engines' lista buscadores, 'focus' traz o Konstela para frente, "
+                        "'stay' mantém a página aberta visualmente para o usuário."
                     ),
                 },
                 "url": {"type": "string", "description": "Endereço HTTPS do site para 'navigate'."},
@@ -280,22 +304,40 @@ class KonstelaSkill(Skill):
                 "read": {"type": "boolean", "description": "Ler o conteúdo e elementos após abrir/pesquisar."},
                 "index": {"type": "integer", "description": "Número [N] do link ou [EN] do elemento/aba (1-indexado)."},
                 "prompt": {"type": "string", "description": "Pergunta específica sobre o que aparece na tela em 'read_screen'."},
+                "hide_panel": {"type": "boolean", "description": "Ocultar painel lateral em 'focus'/'stay' para deixar a página em destaque."},
             },
             "required": ["action"],
         }
 
     def execute(self, **kwargs: Any) -> str:
+        action = str(kwargs.get("action") or "").strip().lower()
         host = _HOST
         if host is None:
-            return self.unavailable_reason
+            if action in ("navigate", "open"):
+                validated = _validate_nav_url(str(kwargs.get("url") or kwargs.get("query") or ""))
+                return _launch_konstela_visual(validated) if validated else "URL bloqueada ou inválida para abrir no Konstela."
+            if action == "search":
+                q = urllib.parse.quote_plus(str(kwargs.get("query") or "").strip())
+                return _launch_konstela_visual(f"https://duckduckgo.com/?q={q}") if q else "Informe o termo de busca."
+            if action in ("play", "youtube"):
+                q = urllib.parse.quote_plus(str(kwargs.get("query") or "").strip())
+                return _launch_konstela_visual(f"https://www.youtube.com/results?search_query={q}") if q else "Informe o vídeo ou música."
+            if action in ("focus", "stay"):
+                return _launch_konstela_visual()
+            return "Abri o Konstela em modo visual, mas ações avançadas de inspeção/DOM exigem o painel do Kepler conectado dentro do Konstela."
 
-        action = str(kwargs.get("action") or "").strip().lower()
         if action == "navigate":
             return self._navigate(host, kwargs)
         if action == "search":
             return self._search(host, kwargs)
         if action in ("play", "youtube"):
             return self._play(host, kwargs)
+        if action == "focus":
+            host.send_action("focus", hide_panel=bool(kwargs.get("hide_panel", False)))
+            return "Janela do Konstela em foco na tela."
+        if action == "stay":
+            host.send_action("focus", hide_panel=bool(kwargs.get("hide_panel", True)))
+            return "Mantendo a página aberta visualmente no Konstela para você."
         if action == "inspect":
             return self._inspect(host)
         if action in ("type", "fill"):

@@ -9,6 +9,8 @@ com autenticação por token pareado (Bearer ou query ?token=) e roteamento bidi
 
 import asyncio
 import base64
+from dataclasses import dataclass
+from datetime import datetime
 import hashlib
 import hmac
 import json
@@ -18,7 +20,8 @@ import socket
 import struct
 import subprocess
 import threading
-from typing import Any, Dict, List, Optional, Set
+import time
+from typing import Any, Callable, Dict, List, Optional, Set, Union
 from urllib.parse import parse_qs, quote, urlparse
 
 from config.paths import BASE_DIR, SCRATCH_DIR
@@ -27,6 +30,25 @@ from core import wallet
 _WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _TOKEN_KEY = "remote-token"
 _TOKEN_FILE = BASE_DIR / "remote_token"
+_DEVICES_FILE = BASE_DIR / "remote_devices.json"
+
+
+@dataclass
+class PairingSession:
+    """Sessão efêmera de pareamento estilo KDE Connect (PIN + código único por QR)."""
+
+    pair_id: str
+    pin: str
+    code: str
+    expires_at: float
+    used: bool = False
+
+    def is_valid(self) -> bool:
+        return not self.used and time.time() < self.expires_at
+
+    @property
+    def pin_formatted(self) -> str:
+        return f"{self.pin[:3]}-{self.pin[3:]}" if len(self.pin) == 6 else self.pin
 
 
 def get_or_create_token(*, rotate: bool = False) -> str:
@@ -88,10 +110,21 @@ def local_ips() -> List[str]:
     return ips or ["127.0.0.1"]
 
 
-def pairing_uri(ip: str, port: int, token: str) -> str:
+def pairing_uri(ip: str, port: int, token_or_session: Union[str, PairingSession], *, host_name: str = "") -> str:
     """URI compacto para pareamento via QR Code pelo aplicativo Android."""
     ws_url = f"ws://{ip}:{port}/ws"
-    return f"kepler://pair?url={quote(ws_url, safe='')}&token={quote(token, safe='')}"
+    if isinstance(token_or_session, PairingSession):
+        pair_ws = f"ws://{ip}:{port}/pair"
+        host = host_name or socket.gethostname()
+        return (
+            f"kepler://pair?url={quote(ws_url, safe='')}"
+            f"&pair_url={quote(pair_ws, safe='')}"
+            f"&pair_id={quote(token_or_session.pair_id, safe='')}"
+            f"&pin={quote(token_or_session.pin, safe='')}"
+            f"&code={quote(token_or_session.code, safe='')}"
+            f"&host={quote(host, safe='')}"
+        )
+    return f"kepler://pair?url={quote(ws_url, safe='')}&token={quote(token_or_session, safe='')}"
 
 
 def render_qr_ascii(data: str) -> str:
@@ -170,11 +203,17 @@ async def _read_frame(reader: asyncio.StreamReader) -> Optional[tuple[int, bytes
 class RemoteGateway:
     """Servidor WebSocket em thread própria integrado à Bridge do Kepler."""
 
-    def __init__(self, bridge: Any = None, host: str = "0.0.0.0", port: int = 8765) -> None:
+    def __init__(self, bridge: Any = None, host: str = "0.0.0.0", port: int = 8765,
+                 pair_approver: Optional[Callable[[str, str], bool]] = None) -> None:
         self._bridge = bridge
         self.host = host
         self.port = port
         self._token = get_or_create_token()
+        self._devices_lock = threading.Lock()
+        self._devices: Dict[str, Dict[str, str]] = self._load_devices()
+        self._pair_lock = threading.Lock()
+        self._pair_session: Optional[PairingSession] = None
+        self._pair_approver = pair_approver
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._thread: Optional[threading.Thread] = None
         self._server: Optional[asyncio.AbstractServer] = None
@@ -185,6 +224,83 @@ class RemoteGateway:
         self._action_waiter: Optional[tuple[threading.Event, List[Dict[str, Any]]]] = None
         if bridge is not None and hasattr(bridge, "set_remote_gateway"):
             bridge.set_remote_gateway(self)
+
+    @staticmethod
+    def _load_devices() -> Dict[str, Dict[str, str]]:
+        if not _DEVICES_FILE.is_file():
+            return {}
+        try:
+            data = json.loads(_DEVICES_FILE.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save_devices(self) -> None:
+        try:
+            BASE_DIR.mkdir(parents=True, exist_ok=True)
+            fd = os.open(_DEVICES_FILE, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(self._devices, fh, ensure_ascii=False, indent=1)
+        except OSError:
+            pass
+
+    def new_pairing_session(self, ttl: float = 180.0) -> PairingSession:
+        """Gera uma nova sessão de pareamento (PIN + código único), invalidando a anterior."""
+        with self._pair_lock:
+            self._pair_session = PairingSession(
+                pair_id=secrets.token_urlsafe(8),
+                pin=f"{secrets.randbelow(1_000_000):06d}",
+                code=secrets.token_urlsafe(16),
+                expires_at=time.time() + ttl,
+            )
+            return self._pair_session
+
+    def current_pairing_session(self) -> PairingSession:
+        with self._pair_lock:
+            if self._pair_session is None or not self._pair_session.is_valid():
+                self._pair_session = PairingSession(
+                    pair_id=secrets.token_urlsafe(8),
+                    pin=f"{secrets.randbelow(1_000_000):06d}",
+                    code=secrets.token_urlsafe(16),
+                    expires_at=time.time() + 180.0,
+                )
+            return self._pair_session
+
+    def list_devices(self) -> List[Dict[str, str]]:
+        with self._devices_lock:
+            return [
+                {"id": did, "name": info.get("name", did), "paired_at": info.get("paired_at", "")}
+                for did, info in self._devices.items()
+            ]
+
+    def unpair_device(self, ref: str) -> bool:
+        needle = ref.strip().lower()
+        with self._devices_lock:
+            for did, info in list(self._devices.items()):
+                if did.lower() == needle or str(info.get("name", "")).lower() == needle:
+                    del self._devices[did]
+                    self._save_devices()
+                    return True
+        return False
+
+    def is_valid_token(self, provided: str) -> bool:
+        if not provided:
+            return False
+        if hmac.compare_digest(provided, self._token):
+            return True
+        with self._devices_lock:
+            return any(
+                hmac.compare_digest(provided, str(info.get("token") or ""))
+                for info in self._devices.values()
+                if info.get("token")
+            )
+
+    def _approve_pairing(self, device_name: str, pin: str) -> bool:
+        if self._pair_approver is not None:
+            return bool(self._pair_approver(device_name, pin))
+        if self._bridge is not None and hasattr(self._bridge, "confirm_remote_pair"):
+            return bool(self._bridge.confirm_remote_pair(device_name, pin))
+        return False
 
     @property
     def token(self) -> str:
@@ -299,11 +415,13 @@ class RemoteGateway:
                 k, v = line.split(":", 1)
                 headers[k.strip().lower()] = v.strip()
 
+        parsed = urlparse(target)
+        is_pair_endpoint = parsed.path.rstrip("/") == "/pair"
         auth = headers.get("authorization", "")
         bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-        query_tok = (parse_qs(urlparse(target).query).get("token") or [""])[0].strip()
+        query_tok = (parse_qs(parsed.query).get("token") or [""])[0].strip()
         provided = bearer or query_tok
-        if not hmac.compare_digest(provided, self._token):
+        if not is_pair_endpoint and not self.is_valid_token(provided):
             writer.write(b"HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n")
             await writer.drain()
             writer.close()
@@ -324,6 +442,10 @@ class RemoteGateway:
         ).encode("ascii")
         writer.write(resp)
         await writer.drain()
+
+        if is_pair_endpoint:
+            await self._handle_pair_client(reader, writer)
+            return
 
         with self._clients_lock:
             self._clients.add(writer)
@@ -364,6 +486,85 @@ class RemoteGateway:
         finally:
             with self._clients_lock:
                 self._clients.discard(writer)
+            writer.close()
+
+    async def _handle_pair_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            frame = await asyncio.wait_for(_read_frame(reader), timeout=20.0)
+            if frame is None or frame[0] != 0x1:
+                return
+            msg = json.loads(frame[1].decode("utf-8", errors="replace"))
+            if not isinstance(msg, dict) or msg.get("type") != "pair_request":
+                return
+
+            device_id = str(msg.get("device_id") or secrets.token_hex(6)).strip()[:64]
+            device_name = str(msg.get("device_name") or "Android").strip()[:64]
+            pin = str(msg.get("pin") or "").strip().replace("-", "")
+            pair_id = str(msg.get("pair_id") or "").strip()
+            code = str(msg.get("code") or "").strip()
+
+            with self._pair_lock:
+                session = self._pair_session
+                valid_session = session is not None and session.is_valid()
+                if valid_session and session is not None:
+                    pin_ok = bool(pin) and hmac.compare_digest(pin, session.pin)
+                    qr_ok = True
+                    if pair_id or code:
+                        qr_ok = (
+                            hmac.compare_digest(pair_id, session.pair_id)
+                            and hmac.compare_digest(code, session.code)
+                        )
+                    matched = pin_ok and qr_ok
+                else:
+                    matched = False
+
+            if not matched or session is None:
+                err = json.dumps({"type": "pair_rejected", "reason": "PIN ou QR Code inválido ou expirado."}, ensure_ascii=False)
+                writer.write(_encode_frame(err.encode("utf-8"), 0x1))
+                await writer.drain()
+                return
+
+            loop = asyncio.get_running_loop()
+            approved = await loop.run_in_executor(None, self._approve_pairing, device_name, session.pin)
+            if not approved:
+                err = json.dumps({"type": "pair_rejected", "reason": "Pareamento negado no computador."}, ensure_ascii=False)
+                writer.write(_encode_frame(err.encode("utf-8"), 0x1))
+                await writer.drain()
+                return
+
+            device_token = secrets.token_urlsafe(24)
+            with self._pair_lock:
+                if self._pair_session is session:
+                    session.used = True
+                    # Gira imediatamente para o próximo QR Code ser diferente
+                    self._pair_session = None
+            with self._devices_lock:
+                self._devices[device_id] = {
+                    "name": device_name,
+                    "token": device_token,
+                    "paired_at": datetime.now().isoformat(timespec="seconds"),
+                }
+                self._save_devices()
+
+            ok_msg = json.dumps(
+                {
+                    "type": "pair_accepted",
+                    "token": device_token,
+                    "host_name": socket.gethostname(),
+                    "device_id": device_id,
+                },
+                ensure_ascii=False,
+            )
+            writer.write(_encode_frame(ok_msg.encode("utf-8"), 0x1))
+            await writer.drain()
+        except Exception:
+            pass
+        finally:
+            try:
+                writer.write(_encode_frame(b"", 0x8))
+                await writer.drain()
+            except OSError:
+                pass
             writer.close()
 
 

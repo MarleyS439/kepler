@@ -569,6 +569,39 @@ class Bridge:
             llm.wake()
         elif kind in ("complete", "details", "rate", "today", "preview"):
             self._queries.put(message)
+        elif kind == "get_details":
+            threading.Thread(target=self.send_remote_details, daemon=True, name="remote-details").start()
+        elif kind == "switch_brain":
+            prov = str(message.get("provider") or "local").strip().lower()
+            chosen = str(message.get("model") or "").strip()
+            label = self._apply_fallback_selection(prov, chosen)
+            self.send_state()
+            self._queries.put({"type": "details"})
+            self.send_remote_details()
+            self.emit("notice", text=f"Cérebro ativo: {label}.", style="ok", quiet=True)
+        elif kind == "list_conversations":
+            q = str(message.get("query") or "")
+            self.emit("conversations_list", items=conversations.listing(q, limit=50))
+        elif kind == "open_conversation":
+            conv_id = str(message.get("id") or "").strip()
+            if conv_id:
+                self._remote_open_conversation(conv_id)
+        elif kind == "new_conversation":
+            from memory.memory import reset_history
+
+            conversations.new_conversation()
+            reset_history()
+            self.emit("clear")
+            self.send_state()
+            self.send_remote_details()
+        elif kind == "clear_conversation":
+            from memory.memory import reset_history
+
+            conversations.delete_current()
+            reset_history()
+            self.emit("clear")
+            self.send_state()
+            self.send_remote_details()
 
     def _read_loop(self) -> None:
         for line in self._in:
@@ -835,6 +868,60 @@ class Bridge:
         """Na janela, as mensagens das setas ficam só na memória dela."""
         if forget:
             self.emit("forget")
+
+    def confirm_remote_pair(self, device_name: str, pin: str) -> bool:
+        """Pede confirmação no computador (estilo KDE Connect) para parear um aparelho Android."""
+        formatted = f"{pin[:3]}-{pin[3:]}" if len(pin) == 6 else pin
+        return self.confirm(
+            f"Parear celular '{device_name}'?",
+            f"PIN de verificação: {formatted}\nAutorize apenas se o mesmo código aparecer no celular.",
+        )
+
+    def send_remote_details(self) -> None:
+        """Envia modelos, cérebros e conversas para o app Android conectado."""
+        from core import cloud
+
+        self.emit(
+            "remote_details",
+            brain=cloud.active() or "local",
+            local_model=config.OLLAMA_MODEL,
+            local_models=list(config.get_model_sizes().keys()),
+            brains=[
+                {
+                    "name": info.name,
+                    "label": info.label,
+                    "company": info.company,
+                    "model": cloud.model(info.name),
+                    "models": cloud.models(info.name),
+                    "configured": bool(cloud.key(info.name)),
+                    "paused": cloud.paused(info.name),
+                }
+                for info in cloud.PROVIDERS.values()
+            ],
+            conversations=conversations.listing(limit=40),
+        )
+
+    def _remote_open_conversation(self, conv_id: str) -> None:
+        from memory.memory import HISTORY
+
+        try:
+            data = conversations.open_conversation(conv_id, HISTORY)
+        except (OSError, ValueError) as exc:
+            self.emit("notice", text=str(exc), style="error")
+            return
+        self.emit("clear")
+        for turn in data.get("turns", []):
+            role = turn.get("role")
+            content = str(turn.get("content") or "")
+            if not content:
+                continue
+            if role == "user":
+                self.emit("user", text=content)
+            elif role == "assistant":
+                self.emit("reply", note="")
+                self.emit("text", delta=content)
+        self.send_state()
+        self.send_remote_details()
 
     def confirm(self, label: str, detail: str) -> bool:
         """Pergunta na janela se uma ação está autorizada. Só vale a resposta a esta pergunta."""
