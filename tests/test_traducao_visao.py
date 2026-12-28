@@ -41,7 +41,7 @@ class ModelGoneTest(unittest.TestCase):
     def test_switches_to_the_suggested_model_and_retries(self):
         calls = []
 
-        def fake(name, messages, num_predict, temperature):
+        def fake(name, messages, num_predict, temperature, **_kwargs):
             calls.append(cloud.model(name))
             if len(calls) == 1:
                 raise cloud.ModelGone("saiu do ar", "gemini-3.5-flash-lite")

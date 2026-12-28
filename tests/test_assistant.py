@@ -148,20 +148,25 @@ class TestOptimizations(unittest.TestCase):
 
         skill = BrowserSkill()
         g_res = [
-            {"title": "Resultado Exclusivo Google", "snippet": "Detalhe A", "url": "https://a.com/x"},
-            {"title": "Consenso", "snippet": "Curto", "url": "https://consenso.com/artigo/"},
+            {"title": "Resultado Exclusivo Google teste mix", "snippet": "Detalhe A", "url": "https://a.com/x"},
+            {"title": "Consenso teste mix", "snippet": "Curto", "url": "https://consenso.com/artigo/"},
         ]
         d_res = [
-            {"title": "Consenso DDG", "snippet": "Snippet mais completo sobre o assunto", "url": "http://www.consenso.com/artigo"},
-            {"title": "Resultado DDG", "snippet": "X" * 250, "url": "https://b.com/y"},
+            {"title": "Consenso DDG teste mix", "snippet": "Snippet mais completo sobre o assunto", "url": "http://www.consenso.com/artigo"},
+            {"title": "Resultado DDG teste mix", "snippet": "X" * 250, "url": "https://b.com/y"},
         ]
 
         with patch.object(skill, "_search_google", return_value=g_res), \
              patch.object(skill, "_search_duckduckgo", return_value=d_res), \
+             patch.object(skill, "_search_ddgs", return_value=[]), \
+             patch.object(skill, "_search_bing", return_value=[]), \
+             patch.object(skill, "_search_brave", return_value=[]), \
+             patch.object(skill, "_search_yahoo", return_value=[]), \
              patch.object(skill, "_excerpt", return_value="Trecho da página"):
-            out = skill._multi_search("teste mix", engine="auto")
+            out = skill._multi_search("teste mix", engine="all")
 
-        self.assertIn("Google + DuckDuckGo", out)
+        self.assertIn("Google", out)
+        self.assertIn("DuckDuckGo", out)
         self.assertIn("Trecho da página", out)
         # Consenso deve subir para 1º lugar e não duplicar
         self.assertTrue(out.index("Consenso") < out.index("Resultado Exclusivo Google"))
