@@ -22,9 +22,10 @@ from core import llm
 from core.privacy import mark_sensitive_turn, reset_sensitive_turn
 from core.code_cache import code_cache, locate_code_hints
 from core.agent_rules import (
-    CHART_HINT, CHART_RETRY, KONSTELA_ACTION_RETRY, KONSTELA_BROWSE_CONTINUE, _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
-    chart_request, has_plot_code, is_deflecting_to_user, is_interactive_browser_goal, is_unsure as is_unsure,
-    planned_search as planned_search, planned_search_spec, pretends_tool_use, wants_detail,
+    CHART_HINT, CHART_RETRY, KONSTELA_ACTION_RETRY, KONSTELA_BROWSE_CONTINUE, NO_TOOLS_RETRY,
+    _COMPOUND_RE, _GEMINI_RE, _THEN_ACT_RE, _cut_point,
+    chart_request, claims_no_tools, has_plot_code, is_deflecting_to_user, is_interactive_browser_goal,
+    is_unsure as is_unsure, planned_search as planned_search, planned_search_spec, pretends_tool_use, wants_detail,
 )
 from core.agent_types import AgentOutput, Reply
 from core.tool_calls import (
@@ -34,7 +35,7 @@ from memory.active_context import active_context
 from memory.fast_cache import fast_cache
 from memory.memory import HISTORY, collapse_turn_tools, estimate_tokens, fit_history, refresh_system_prompt
 from memory.recall import FACT, fold, recall, terms
-from memory.scratch_spill import spill_tool_output
+from memory.scratch_spill import spill_threshold_for, spill_tool_output
 from skills.document import finder
 from skills.guardrails import is_private_path, mark_untrusted_web, note_user_text, reset_turn_taint
 from skills.registry import registry
@@ -43,6 +44,14 @@ from skills.registry import registry
 # precisa de mais passos do que uma pergunta comum, e uma rodada sem chamada nova encerra o loop.
 MAX_TURNS = 8
 CODE_MAX_TURNS = 12
+KONSTELA_MAX_TURNS = 5
+KONSTELA_INTERACTIVE_MAX_TURNS = 8
+_SIMPLE_KONSTELA_TAB_OPS = frozenset({
+    "new", "close", "close_others", "close_duplicates",
+    "next", "prev", "reload", "back", "forward", "stop",
+    "switch", "split", "split_close", "split_swap", "split_orientation",
+    "bookmark", "fullscreen", "zoom_in", "zoom_out", "zoom_reset",
+})
 # Um script completo precisa caber nos argumentos da chamada, senão o JSON chega cortado.
 WRITING_TOKENS = 2048
 # Quanto do resultado de uma habilidade o modelo lê. Nesta classe de CPU, cada 1.000 caracteres custam uns 4 s antes
@@ -52,6 +61,11 @@ TOOL_RESULT_CHARS: Dict[str, int] = {"document": 4400, "filesystem": 6000, "term
 # Resposta simples: passando disto, a geração para no fim da frase e o resto fica para um "continue".
 # O modelo pequeno obedece pouco a "seja breve", e cada token custa cerca de 0,1 s na CPU.
 SHORT_ANSWER_CHARS = 700
+# Habilidades de estado em tempo real: nunca podem ser substituídas por uma resposta antiga da memória
+_LIVE_SKILLS = frozenset({
+    "terminal", "weather", "ports", "docker", "media", "timer",
+    "browser", "news", "ktasks", "nextcloud", "desktop", "eyes", "song",
+})
 # Nome com que a memória pesquisável aparece entre as habilidades usadas (skills/policy.py)
 RECALL_SKILL = "memoria"
 # Quanto da pergunta uma anotação precisa conter para a resposta sair dela, sem ferramentas
@@ -275,18 +289,23 @@ class Agent:
                 out.thinking("Consultando a memória")
                 tools = registry.to_ollama_tools(query=query)
         _ASKS_ABOUT_TOOLS_RE = re.compile(
-            r"\b(?:ferramenta|ferramentas|tool|tools|habilidade|habilidades|skill|skills|recursos?)\b",
+            r"\b(?:ferramenta|ferramentas|tool|tools|habilidade|habilidades|skill|skills|recursos?|mcp|plugins?|conectores?|servidores?)\b",
             re.IGNORECASE,
         )
         asks_tools = bool(_ASKS_ABOUT_TOOLS_RE.search(query))
         if document:
             reply.outside = True
         elif not config.KONSTELA_MODE and not _is_fresh_code(query) and not asks_tools:
-            question = self._recall(query, question, reply, out)
-            if reply.from_memory and not active_context.has_action_intent(query):
-                # "qual o IP do meu servidor?" com o IP anotado: oferecer a ferramenta de rede só faria o modelo
-                # consultar este computador e misturar as respostas
-                tools = []
+            has_live_tool = any(
+                t["function"]["name"] in _LIVE_SKILLS or t["function"]["name"].startswith("mcp_")
+                for t in tools
+            )
+            if not has_live_tool:
+                question = self._recall(query, question, reply, out)
+                if reply.from_memory and not active_context.has_action_intent(query):
+                    # "qual o IP do meu servidor?" com o IP anotado: oferecer a ferramenta de rede só faria o modelo
+                    # consultar este computador e misturar as respostas
+                    tools = []
 
         from core import cloud
 
@@ -374,17 +393,18 @@ class Agent:
                 executed.add(("browser", json.dumps(args, sort_keys=True, ensure_ascii=False)))
                 HISTORY.append({"role": "assistant", "content": "", "tool_calls": [("browser", args)]})
                 search_result = self._execute("browser", args, out, reply)
-            # No modo Konstela, mantém browser/konstela para entrar nos sites e interagir na tela
-            wants_browse = "konstela" in offered or "[TRECHO DE " not in search_result
+            # Mantém browser/konstela para permitir refinar a busca caso o resultado inicial seja ruim ou incompleto
+            wants_browse = "konstela" in offered or "browser" in offered or "[TRECHO DE " not in search_result
             if wants_browse:
                 tools = [t for t in tools if t["function"]["name"] in ("konstela", "browser")]
             else:
-                # Com o resultado em mãos, basta responder: sem schemas, o modelo lê menos texto
                 tools = []
 
-        max_turns = CODE_MAX_TURNS if config.CODE_MODE else (10 if config.KONSTELA_MODE else MAX_TURNS)
+        konstela_turns = KONSTELA_INTERACTIVE_MAX_TURNS if is_interactive_browser_goal(query) else KONSTELA_MAX_TURNS
+        max_turns = CODE_MAX_TURNS if config.CODE_MODE else (konstela_turns if config.KONSTELA_MODE else MAX_TURNS)
         compact_limit = 1400 if config.KONSTELA_MODE else 380
         rejected_retried = False
+        no_tools_retried = False
         retry_hint = ""
         for turn in range(max_turns):
             if self._cancel_event.is_set():
@@ -436,11 +456,19 @@ class Agent:
             _add_senses(messages, turn_start)
             step = ("Lendo o documento" if document else "Escolhendo o caminho" if turn_tools else "Pensando na resposta") if turn == 0 else "Analisando o resultado"
             out.thinking(step)
+            if writes or config.CODE_MODE:
+                tokens_limit = WRITING_TOKENS
+            elif active_provider == "groq":
+                # Mantém margem para chamadas multi-step dentro do limite de 8000 TPM do Groq
+                tokens_limit = 500
+            else:
+                tokens_limit = 700
             if hinted:
                 content, calls = self._generate_chart(messages, turn_tools, out, reply, started, brief)
             elif config.KONSTELA_MODE and turn_tools and not last_turn:
                 content, calls = self._generate_konstela(
                     messages, turn_tools, out, reply, started, brief,
+                    tokens_limit=tokens_limit,
                     need_site=is_interactive_browser_goal(query) and not any(
                         m.get("role") == "assistant" and any(
                             tc[0] == "konstela" and tc[1].get("action") in ("navigate", "click", "inspect", "type", "select")
@@ -450,8 +478,15 @@ class Agent:
                     ),
                 )
             else:
-                tokens_limit = WRITING_TOKENS if (writes or config.CODE_MODE) else 700
-                content, calls = self._generate(messages, turn_tools, out, reply, started, tokens_limit, brief)
+                real_tools = [t for t in turn_tools if t["function"]["name"] != "load_tool"]
+                if not config.KONSTELA_MODE and real_tools and not no_tools_retried and not last_turn:
+                    content, calls = self._generate_with_tool_guard(
+                        messages, turn_tools, out, reply, started, tokens_limit, brief,
+                    )
+                    if calls or reply.text.strip():
+                        no_tools_retried = True
+                else:
+                    content, calls = self._generate(messages, turn_tools, out, reply, started, tokens_limit, brief)
 
             fresh = []
             loaded_new_tools = False
@@ -503,7 +538,7 @@ class Agent:
                     messages = to_model_messages(HISTORY)
                     messages[turn_start]["content"] = question
                     _add_senses(messages, turn_start)
-                    self._generate(messages, [], out, reply, started, 700, brief)
+                    self._generate(messages, [], out, reply, started, 500 if active_provider == "groq" else 700, brief)
                 break
 
             HISTORY.append({
@@ -715,6 +750,41 @@ class Agent:
         out.thinking("Desenhando o gráfico")
         return self._generate(retry, tools, out, reply, started, 700, brief)
 
+    def _generate_with_tool_guard(
+        self,
+        messages: List[Dict[str, Any]],
+        tools: List[Dict[str, Any]],
+        out: AgentOutput,
+        reply: Reply,
+        started: float,
+        num_predict: int,
+        brief: Optional[int],
+    ) -> Tuple[str, List[ToolCall]]:
+        """
+        Impede modelos pequenos de responderem "não há ferramentas / sem acesso" quando há ferramentas
+        ativas no turno: retém o rascunho e retenta uma vez reforçando as ferramentas disponíveis.
+        """
+        held = _HeldOutput(out)
+        before = len(reply.text)
+        content, calls = self._generate(messages, tools, held, reply, started, num_predict, brief)  # type: ignore[arg-type]
+        if calls:
+            # Descarta preâmbulos de enrolação antes do <tool_call> (ex.: "aqui está um exemplo de como usar browser:")
+            reply.text = reply.text[:before]
+            return content, calls
+        wrong = reply.text[before:] or content
+        if not (claims_no_tools(wrong) or is_deflecting_to_user(wrong)):
+            held.release()
+            return content, calls
+        reply.text = reply.text[:before]
+        avail = ", ".join(sorted({t["function"]["name"] for t in tools if t["function"]["name"] != "load_tool"}))
+        hint = NO_TOOLS_RETRY.format(tools=avail)
+        retry = messages + [
+            {"role": "assistant", "content": content or wrong},
+            {"role": "user", "content": hint},
+        ]
+        out.thinking("Acionando ferramenta")
+        return self._generate(retry, tools, out, reply, started, num_predict, brief)
+
     def _generate_konstela(
         self,
         messages: List[Dict[str, Any]],
@@ -723,6 +793,7 @@ class Agent:
         reply: Reply,
         started: float,
         brief: Optional[int],
+        tokens_limit: int = 700,
         need_site: bool = False,
     ) -> Tuple[str, List[ToolCall]]:
         """
@@ -731,7 +802,7 @@ class Agent:
         """
         held = _HeldOutput(out)
         before = len(reply.text)
-        content, calls = self._generate(messages, tools, held, reply, started, 700, brief)  # type: ignore[arg-type]
+        content, calls = self._generate(messages, tools, held, reply, started, tokens_limit, brief)  # type: ignore[arg-type]
         if calls:
             held.release()
             return content, calls
@@ -750,7 +821,7 @@ class Agent:
         out.thinking("Navegando no site" if only_searched else "Executando no navegador")
         retry_held = _HeldOutput(out)
         retry_before = len(reply.text)
-        retry_content, retry_calls = self._generate(retry, tools, retry_held, reply, started, 700, brief)  # type: ignore[arg-type]
+        retry_content, retry_calls = self._generate(retry, tools, retry_held, reply, started, tokens_limit, brief)  # type: ignore[arg-type]
         retry_wrong = reply.text[retry_before:] or retry_content
         if retry_calls or not (is_deflecting_to_user(retry_wrong) and not reply.tools and self._can_search()):
             retry_held.release()
@@ -803,7 +874,12 @@ class Agent:
             if len(result) > limit:
                 result = result[:limit] + "\n... [resultado truncado]"
             agent._tool_seq += 1
-            digest, _ = spill_tool_output(agent._run_id, agent._tool_seq, name, result)
+            from core import cloud
+
+            digest, _ = spill_tool_output(
+                agent._run_id, agent._tool_seq, name, result,
+                threshold=spill_threshold_for(cloud.answering() or "local"),
+            )
             HISTORY.append({"role": "tool", "content": digest})
             results.append(result)
         return results
@@ -834,7 +910,12 @@ class Agent:
         if len(result) > limit:
             result = result[:limit] + "\n... [resultado truncado]"
         agent._tool_seq += 1
-        digest, _ = spill_tool_output(agent._run_id, agent._tool_seq, name, result)
+        from core import cloud
+
+        digest, _ = spill_tool_output(
+            agent._run_id, agent._tool_seq, name, result,
+            threshold=spill_threshold_for(cloud.answering() or "local"),
+        )
         HISTORY.append({"role": "tool", "content": digest})
         return result
 
@@ -847,6 +928,13 @@ class Agent:
         if _COMPOUND_RE.search(normalize_input(query)):
             return False
         for (name, args), result in zip(calls, results):
+            if name == "konstela":
+                act = str(args.get("action") or "")
+                op = str(args.get("op") or "").strip().lower()
+                is_simple_ui = act == "scroll" or (act == "tab" and op in _SIMPLE_KONSTELA_TAB_OPS)
+                if is_simple_ui and not result.startswith(("Erro", "Não consegui", "Navegação bloqueada", "Ação bloqueada")):
+                    continue
+                return False
             skill = registry.get(name)
             if not skill or not skill.is_direct(str(args.get("action") or "")) or result.startswith("Erro"):
                 return False

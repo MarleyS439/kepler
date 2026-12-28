@@ -16,7 +16,7 @@ Message = Dict[str, Any]
 # Teto rígido de tokens de entrada por provedor (para nunca estourar NUM_CTX local nem TPM do Groq).
 PROVIDER_INPUT_BUDGETS: Dict[str, int] = {
     "local": 7000,   # NUM_CTX=8192 com folga segura para resposta
-    "groq": 4200,    # cabe multi-step dentro de 8000 TPM
+    "groq": 3400,    # 2 passos (~3400 in + 500 out) cabem dentro de 8000 TPM do free tier
     "gemini": 14000, # Flash-Lite free tier
     "claude": 16000,
     "openai": 16000,

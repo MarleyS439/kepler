@@ -357,16 +357,68 @@ class BrowserSkill(Skill):
         u = re.sub(r"^https?://(www\.)?", "", url.strip().lower()).rstrip("/")
         return u.split("#", 1)[0]
 
-    def _merge_mix_results(self, batches: List[tuple]) -> List[Dict[str, str]]:
+    @staticmethod
+    def _clean_search_query(query: str) -> str:
+        """Remove saudação/nome do assistente e preenchimentos de fala antes de consultar buscadores."""
+        clean = " ".join((query or "").split()).strip()
+        clean = re.sub(
+            r"^(?:(?:hey|ei|oi|ol[aá]|opa),?\s+)?(?:kepler|assistente),?\s+",
+            "",
+            clean,
+            flags=re.IGNORECASE,
+        )
+        clean = re.sub(
+            r"^(?:por\s+favor,?\s+)?(?:eu\s+)?(?:quero|queria|gostaria\s+de|preciso\s+de|me\s+(?:ajude\s+a|ajud[ea]\s+a|mostre|mostra|diga|diz|traga|traz|busca|busque|pesquisa|pesquise|procura|procure))\s+(?:uma?\s+|o\s+|a\s+|os\s+|as\s+)?",
+            "",
+            clean,
+            flags=re.IGNORECASE,
+        )
+        # Remove enchimentos de posse/conversa no meio da busca ("para o meu", "pra mim", etc.)
+        clean = re.sub(r"\b(?:para\s+o\s+meu|para\s+a\s+minha|para\s+meu|para\s+minha|pra\s+mim|por\s+favor)\b", " ", clean, flags=re.IGNORECASE)
+        clean = re.sub(r"\s+", " ", clean).strip(" ?!.,;:")
+        return clean if len(clean) >= 2 else " ".join((query or "").split()).strip()
+
+    @staticmethod
+    def _compact_keywords(query: str, max_words: int = 5) -> str:
+        stop = {"para", "com", "que", "uma", "um", "uns", "umas", "dos", "das", "por", "meu", "minha", "seu", "sua", "sobre", "como", "mais", "qual", "quais", "esse", "essa", "este", "esta", "isso", "aqui", "de", "da", "do", "no", "na", "em", "o", "a", "os", "as"}
+        words = [w for w in query.split() if w.lower() not in stop]
+        # Mantém termos únicos preservando ordem (evita "Motorola ... Motorola" duplicado)
+        unique: List[str] = []
+        seen = set()
+        for w in words:
+            k = w.lower()
+            if k not in seen:
+                seen.add(k)
+                unique.append(w)
+        return " ".join(unique[:max_words])
+
+    @staticmethod
+    def _query_terms(query: str) -> set:
+        import unicodedata
+
+        plain = unicodedata.normalize("NFKD", query or "").encode("ascii", "ignore").decode().lower()
+        stop = {
+            "para", "com", "que", "uma", "uns", "umas", "dos", "das", "por", "meu", "minha",
+            "seu", "sua", "sobre", "como", "mais", "qual", "quais", "esse", "essa", "este",
+            "esta", "isso", "aqui", "agora", "hoje",
+            # Nomes de lojas não provam relevância do produto (senão a home/"Minha Conta" pontua alto)
+            "mercado", "livre", "amazon", "shopee", "magalu", "magazine", "luiza", "kabum", "aliexpress",
+        }
+        return {tok for tok in re.findall(r"[a-z0-9]{2,}", plain) if tok not in stop and (len(tok) >= 3 or tok.isdigit())}
+
+    def _merge_mix_results(self, batches: List[tuple], query: str = "") -> List[Dict[str, str]]:
         """
-        Mescla resultados de múltiplos motores priorizando consenso (URLs presentes em >1 motor)
-        e mantendo snippets enxutos para baixo consumo de tokens.
+        Mescla resultados de múltiplos motores priorizando relevância lexical à consulta
+        e consenso entre motores, descartando lixo fora do tema (ex.: resultados de 1 palavra do Bing).
         """
+        import unicodedata
+
         merged: Dict[str, Dict[str, Any]] = {}
         order_keys: List[str] = []
+        q_terms = self._query_terms(query)
 
         for eng_name, items in batches:
-            for rank, item in enumerate(items[:4]):
+            for rank, item in enumerate(items[:6]):
                 url = (item.get("url") or "").strip()
                 title = re.sub(r"\s+", " ", (item.get("title") or "").strip())
                 snippet = re.sub(r"\s+", " ", (item.get("snippet") or "").strip())
@@ -374,29 +426,44 @@ class BrowserSkill(Skill):
                     continue
                 key = self._norm_url_key(url) or title.lower()[:60]
                 if key not in merged:
+                    haystack = unicodedata.normalize("NFKD", f"{title} {snippet} {url}").encode("ascii", "ignore").decode().lower()
+                    hay_words = set(re.findall(r"[a-z0-9]{2,}", haystack))
+                    hits = len(q_terms & hay_words) if q_terms else 0
                     merged[key] = {
                         "title": title[:95],
                         "snippet": snippet[:160] + ("..." if len(snippet) > 160 else ""),
                         "url": url,
-                        "score": (4 - rank),
+                        "score": (4 - min(rank, 3)) + hits * 4,
+                        "hits": hits,
                         "engines": [eng_name],
                     }
                     order_keys.append(key)
                 else:
-                    merged[key]["score"] += (4 - rank) + 3  # bônus de consenso entre motores
+                    merged[key]["score"] += (4 - min(rank, 3)) + 3  # bônus de consenso entre motores
                     if eng_name not in merged[key]["engines"]:
                         merged[key]["engines"].append(eng_name)
                     if len(snippet) > len(merged[key]["snippet"]):
                         merged[key]["snippet"] = snippet[:160] + ("..." if len(snippet) > 160 else "")
 
-        ranked = sorted((merged[k] for k in order_keys), key=lambda x: x["score"], reverse=True)
+        candidates = [merged[k] for k in order_keys]
+        if q_terms and len(q_terms) >= 2:
+            max_hits = max((c["hits"] for c in candidates), default=0)
+            if max_hits >= 2:
+                # Filtra resultados que só bateram 1 palavra genérica (ex.: "capa ABNT" ao buscar capa de celular)
+                candidates = [c for c in candidates if c["hits"] >= 2] or candidates
+            elif max_hits == 0:
+                # Nenhum resultado bate com a consulta: não devolve lixo aleatório (ex.: G1/Canva fora do tema)
+                return []
+
+        ranked = sorted(candidates, key=lambda x: x["score"], reverse=True)
         return ranked[:4]
 
     def _multi_search(self, query: str, engine: str = "auto", lang: str = "pt") -> str:
         """
-        Executa pesquisa em modo mix paralelo (Google + DuckDuckGo, com fallback Bing/Yahoo)
-        ou motor específico com fallback automático, retornando até 4 resultados compactos.
+        Executa pesquisa em modo mix paralelo (Google + DuckDuckGo, com fallback DDGS/Bing/Brave/Yahoo)
+        ou motor específico com fallback automático, retornando até 4 resultados relevantes e compactos.
         """
+        query = self._clean_search_query(query)
         if not query:
             return "Erro: Nenhum termo de busca fornecido."
 
@@ -418,23 +485,41 @@ class BrowserSkill(Skill):
 
         if engine == "auto":
             batches: List[tuple] = []
-            names = ("Google", "DuckDuckGo")
+            # Google HTML costuma voltar vazio e Bing costuma truncar queries longas: prioriza DuckDuckGo + DDGS
+            names = ("DuckDuckGo", "DDGS")
             found = _run_parallel(
-                [lambda: self._search_google(query, lang), lambda: self._search_duckduckgo(query, lang)],
-                deadline=3.0, grace=1.0,
+                [lambda: self._search_duckduckgo(query, lang), lambda: self._search_ddgs(query, lang)],
+                deadline=4.5, grace=1.5,
             )
             batches.extend((eng_name, res) for eng_name, res in zip(names, found) if res)
+            results = self._merge_mix_results(batches, query=query) if batches else []
+            engine_used = " + ".join(b[0] for b in batches)
 
-            # Poucos resultados: consulta os buscadores reserva ao mesmo tempo e usa os que responderem
-            if sum(len(b[1]) for b in batches) < 2:
-                names = ("DDGS", "Bing", "Brave Search", "Yahoo")
-                searches = (self._search_ddgs, self._search_bing, self._search_brave, self._search_yahoo)
-                found = _run_parallel([lambda f=f: f(query, lang) for f in searches], deadline=5.0, grace=0.7)
-                batches.extend([(eng_name, res) for eng_name, res in zip(names, found) if res][:2])
+            q_terms = self._query_terms(query)
+            good_hits = sum(1 for r in results if r.get("hits", 0) >= min(2, len(q_terms))) if q_terms else len(results)
+            # Poucos resultados relevantes: consulta buscadores reserva em paralelo
+            if len(results) < 2 or good_hits == 0:
+                extra_names = ("Bing", "Brave Search", "Yahoo", "Google")
+                extra_fns = (self._search_bing, self._search_brave, self._search_yahoo, self._search_google)
+                extra_found = _run_parallel([lambda f=f: f(query, lang) for f in extra_fns], deadline=5.0, grace=1.2)
+                batches.extend((eng_name, res) for eng_name, res in zip(extra_names, extra_found) if res)
+                if batches:
+                    results = self._merge_mix_results(batches, query=query)
+                    engine_used = " + ".join(b[0] for b in batches)
 
-            if batches:
-                results = self._merge_mix_results(batches)
-                engine_used = " + ".join(b[0] for b in batches)
+            # Query longa sem bons resultados: tenta uma vez com palavras-chave enxutas e sem repetições
+            good_hits = sum(1 for r in results if r.get("hits", 0) >= min(2, len(q_terms))) if q_terms else len(results)
+            compact = self._compact_keywords(query, max_words=6)
+            if (not results or good_hits == 0) and compact and compact.lower() != query.lower():
+                retry_batches = []
+                r_names = ("DuckDuckGo", "DDGS", "Bing")
+                r_fns = (self._search_duckduckgo, self._search_ddgs, self._search_bing)
+                r_found = _run_parallel([lambda f=f: f(compact, lang) for f in r_fns], deadline=5.0, grace=1.5)
+                retry_batches.extend((eng_name, res) for eng_name, res in zip(r_names, r_found) if res)
+                if retry_batches:
+                    results = self._merge_mix_results(retry_batches, query=compact)
+                    engine_used = " + ".join(b[0] for b in retry_batches)
+                    query = compact
         elif engine == "mix":
             batches = []
             names = ("Google", "DuckDuckGo", "Bing", "Brave Search")
@@ -456,7 +541,7 @@ class BrowserSkill(Skill):
                 batches.extend([(eng_name, res) for eng_name, res in zip(names, found) if res][:2])
 
             if batches:
-                results = self._merge_mix_results(batches)
+                results = self._merge_mix_results(batches, query=query)
                 engine_used = " + ".join(b[0] for b in batches)
         else:
             priority_order = ["google", "duckduckgo", "bing", "brave", "yahoo"]
@@ -468,7 +553,7 @@ class BrowserSkill(Skill):
                 try:
                     res = eng_func(query, lang)
                     if res:
-                        results = self._merge_mix_results([(eng_name, res)])
+                        results = self._merge_mix_results([(eng_name, res)], query=query)
                         engine_used = eng_name
                         break
                 except Exception:

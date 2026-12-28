@@ -67,7 +67,7 @@ PROVIDERS: Dict[str, Provider] = {
                        ("gpt-5-mini", "gpt-5.1-mini", "gpt-4.1-mini", "gpt-4o-mini"), False,
                        "https://platform.openai.com/api-keys"),
     "groq": Provider("groq", "Groq", "Groq", "GROQ_API_KEY",
-                     ("llama-3.3-70b-versatile", "openai/gpt-oss-120b", "qwen/qwen3-32b", "llama-3.1-8b-instant"),
+                     ("qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3-32b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"),
                      True,
                      "https://console.groq.com/keys"),
 }
@@ -188,6 +188,8 @@ def paused(name: str) -> str:
 
 def resume(name: str) -> None:
     _paused.pop(name, None)
+    for key_pair in [k for k in _model_paused if k[0] == name]:
+        _model_paused.pop(key_pair, None)
 
 
 def pause_model(name: str, chosen: str, reason: str, seconds: float = PAUSE_SECONDS) -> None:
@@ -203,6 +205,81 @@ def model_paused(name: str, chosen: str) -> str:
         _model_paused.pop((name, chosen), None)
         return ""
     return reason
+
+
+def is_network_error(reason: str) -> bool:
+    """Falha de rede/conexão (quando não adianta tentar outras APIs na nuvem)."""
+    low = (reason or "").lower()
+    return any(tok in low for tok in ("não respondeu", "conexão com o serviço caiu", "connectionerror", "timeout"))
+
+
+def is_auth_or_billing_error(reason: str) -> bool:
+    """Erro de chave ou crédito (invalida apenas o mesmo provedor, não os demais)."""
+    low = (reason or "").lower()
+    return any(tok in low for tok in ("recusou a chave", "falta a chave", "sem crédito", "billing", "credit"))
+
+
+def cascade_candidates(
+    primary: str,
+    est_tokens: int,
+    *,
+    max_candidates: int = 4,
+) -> List[Tuple[str, str]]:
+    """
+    Monta a cadeia automática de tentativas na nuvem antes de cair no Ollama local:
+      1) modelo atual do provedor escolhido;
+      2) até 1 modelo alternativo leve do mesmo provedor (ex.: qwen3.8-27b -> gpt-oss-20b);
+      3) demais provedores configurados (cota independente), cada um com seu modelo preferido/atual.
+    """
+    from memory.memory import PROVIDER_INPUT_BUDGETS
+
+    candidates: List[Tuple[str, str]] = []
+    seen: set = set()
+
+    def _add(prov: str, mdl: str) -> None:
+        if not prov or not mdl or (prov, mdl) in seen or len(candidates) >= max_candidates:
+            return
+        budget = PROVIDER_INPUT_BUDGETS.get(prov)
+        if budget and est_tokens > budget:
+            return
+        if model_paused(prov, mdl):
+            return
+        seen.add((prov, mdl))
+        candidates.append((prov, mdl))
+
+    def _alt_model(prov: str, current: str) -> str:
+        pool = models(prov) or list(PROVIDERS[prov].preferred)
+        gone = _gone.get(prov, set())
+        alts = [
+            m for m in pool
+            if m and m != current and m not in gone
+            and not model_paused(prov, m)
+            and not any(noise in m.lower() for noise in _NOISE_MODEL_WORDS)
+        ]
+        if not alts:
+            return ""
+        alts.sort(key=lambda m: _fallback_score(prov, m, quota_err=True))
+        return alts[0]
+
+    # 1) Provedor principal (modelo atual + 1 alternativa do mesmo provedor)
+    if primary in PROVIDERS and not paused(primary):
+        cur = model(primary)
+        _add(primary, cur)
+        alt = _alt_model(primary, cur)
+        if alt:
+            _add(primary, alt)
+
+    # 2) Outros provedores configurados com chave válida e não pausados
+    for other in configured():
+        if other == primary or paused(other):
+            continue
+        cur = model(other)
+        _add(other, cur)
+        alt = _alt_model(other, cur)
+        if alt:
+            _add(other, alt)
+
+    return candidates
 
 
 def is_quota_error(reason: str) -> bool:
@@ -516,6 +593,12 @@ def _parse_retry_after(headers: Any) -> Optional[float]:
         if m:
             num = float(m.group(1))
             return max(1.0, num / 1000.0 if m.group(2) == "ms" else num)
+        # Durações compostas enviadas pelo Groq (ex.: "2h9m36s", "57m36s", "1m12.5s")
+        parts = re.findall(r"(\d+(?:\.\d+)?)(h|m(?!s)|s|ms)", raw)
+        if parts and "".join(f"{n}{u}" for n, u in parts) == raw:
+            units = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
+            total = sum(float(n) * units[u] for n, u in parts)
+            return max(1.0, total)
     return None
 
 
@@ -561,14 +644,23 @@ def _claude_headers(value: str) -> Dict[str, str]:
     return {"x-api-key": value, "anthropic-version": "2023-06-01", "content-type": "application/json"}
 
 
-def stream(name: str, messages: List[Dict[str, Any]], num_predict: int = 700, temperature: float = 0.25) -> Iterator[Chunk]:
+def stream(
+    name: str,
+    messages: List[Dict[str, Any]],
+    num_predict: int = 700,
+    temperature: float = 0.25,
+    *,
+    model_override: Optional[str] = None,
+) -> Iterator[Chunk]:
     """
     Conversa em streaming com o serviço. Se o modelo escolhido saiu do ar, troca pelo melhor que a conta ainda tem e
     tenta de novo uma vez (o erro chega antes de qualquer texto). Raises CloudError.
     """
     try:
-        yield from _stream(name, messages, num_predict, temperature)
+        yield from _stream(name, messages, num_predict, temperature, model_override=model_override)
     except ModelGone as gone:
+        if model_override:
+            raise
         replacement = replace_model(name, gone.suggested)
         if not replacement:
             raise
@@ -591,10 +683,18 @@ def replace_model(name: str, suggested: str = "") -> str:
     return replacement
 
 
-def _stream(name: str, messages: List[Dict[str, Any]], num_predict: int, temperature: float) -> Iterator[Chunk]:
+def _stream(
+    name: str,
+    messages: List[Dict[str, Any]],
+    num_predict: int,
+    temperature: float,
+    *,
+    model_override: Optional[str] = None,
+) -> Iterator[Chunk]:
     from core.privacy import scrub_messages
 
-    info, value, chosen = PROVIDERS[name], key(name), model(name)
+    info, value = PROVIDERS[name], key(name)
+    chosen = model_override or model(name)
     if not value:
         raise CloudError(f"falta a chave do {info.label}")
     # Nunca envia tokens/chaves/passwords em texto claro para APIs externas
@@ -698,8 +798,8 @@ def _gemini(info: Provider, value: str, chosen: str, messages: List[Dict[str, An
 
 
 def _reasons(chosen: str) -> bool:
-    """Modelos da OpenAI que raciocinam (gpt-5, o1, o3, o4...): não aceitam temperatura e gastam tokens pensando."""
-    return chosen.startswith(("gpt-5", "o1", "o3", "o4"))
+    """Modelos que raciocinam antes de responder (gpt-5, o1, o3, o4, gpt-oss): gastam tokens pensando."""
+    return chosen.startswith(("gpt-5", "o1", "o3", "o4", "openai/gpt-oss"))
 
 
 def _openai(info: Provider, value: str, chosen: str, messages: List[Dict[str, Any]], num_predict: int,
@@ -712,7 +812,7 @@ def _openai(info: Provider, value: str, chosen: str, messages: List[Dict[str, An
     else:
         body.update(max_completion_tokens=num_predict, temperature=temperature)
     headers = {"Authorization": f"Bearer {value}"}
-    tokens, truncated = 0, False
+    tokens, prompt_tokens, truncated = 0, 0, False
     endpoint = f"{base_url.rstrip('/')}/chat/completions"
     try:
         response = _post(endpoint, headers, body, info)
@@ -732,4 +832,5 @@ def _openai(info: Provider, value: str, chosen: str, messages: List[Dict[str, An
                     truncated = choice["finish_reason"] == "length"
             if event.get("usage"):
                 tokens = event["usage"].get("completion_tokens", tokens)
-    yield Chunk(done=True, truncated=truncated, tokens=tokens)
+                prompt_tokens = event["usage"].get("prompt_tokens", prompt_tokens)
+    yield Chunk(done=True, truncated=truncated, tokens=tokens, cached_tokens=prompt_tokens)

@@ -102,9 +102,9 @@ class RobustIntentRouter:
         r"o\s+que\s+(?:e|sao|significa)|qual\s+(?:e\s+)?a\s+(?:diferenca|capital)|como\s+funciona|por\s*que|"
         r"(?:escrev(?:a|e)|cri(?:a|e)|faca|faz)\s+(?:um|uma)\s+(?:poema|historia|piada|texto|email|e-mail|mensagem|frase|resumo|legenda))\b"
     )
-    # Sinais de que a pergunta é sobre esta máquina, um arquivo ou dados atuais
+    # Sinais de que a pergunta é sobre esta máquina, um arquivo, MCP ou dados atuais
     _CONCRETE_RE = re.compile(
-        r"\b(?:meu|minha|meus|minhas|neste|nesta|nesse|nessa|aqui|agora|hoje|atual|salv\w+|arquivo|pasta|tela|pesquis\w+|internet)\b|[~/]|\.\w{2,4}\b"
+        r"\b(?:meu|minha|meus|minhas|neste|nesta|nesse|nessa|aqui|agora|hoje|atual|salv\w+|arquivo|pasta|tela|pesquis\w+|internet|mcp|lunacy|lunancy|lunas|figma)\b|[~/]|\.\w{2,4}\b"
     )
     # Pedido para gerar um exemplo de página/jogo/componente web na resposta (não deve abrir shell/arquivo)
     _WEB_SNIPPET_RE = re.compile(
@@ -113,6 +113,10 @@ class RobustIntentRouter:
     )
     _FILE_SAVE_RE = re.compile(
         r"\b(?:salv\w+|grav\w+|arquivo|pasta|diretorio|no disco|em \S+\.\w+)\b|[~/]|/\w",
+        re.IGNORECASE,
+    )
+    _MCP_HINT_RE = re.compile(
+        r"\b(?:mcp|lunacy|lunancy|lunas|lunaci|figma|prototipo|wireframe|mockup|canvas)\b",
         re.IGNORECASE,
     )
 
@@ -160,7 +164,8 @@ class RobustIntentRouter:
 
         if cls._KNOWLEDGE_RE.search(norm_q) and not cls._CONCRETE_RE.search(norm_q):
             return []
-        if cls._WEB_SNIPPET_RE.search(norm_q) and not cls._FILE_SAVE_RE.search(norm_q):
+        has_mcp_intent = bool(cls._MCP_HINT_RE.search(norm_q)) and any(s.startswith("mcp_") for s in available_skills)
+        if cls._WEB_SNIPPET_RE.search(norm_q) and not cls._FILE_SAVE_RE.search(norm_q) and not has_mcp_intent:
             return []
 
         # Expressões com mais de uma palavra não aparecem na tokenização e são buscadas na frase
@@ -199,6 +204,17 @@ class RobustIntentRouter:
         ]
         if not positive_skills and any(p.search(norm_q) for p in conversational_patterns):
             return []
+
+        # Se o usuário citou explicitamente MCP e nenhuma tool específica pontuou, expõe as principais tools MCP conectadas
+        if not positive_skills and re.search(r"\bmcp\b", norm_q):
+            mcp_skills = [
+                (s, cls.SKILL_RULES.get(s, {}).get("weight", 1))
+                for s in available_skills
+                if s.startswith("mcp_")
+            ]
+            if mcp_skills:
+                mcp_skills.sort(key=lambda x: (-x[1], x[0]))
+                return [s for s, _ in mcp_skills[:3]]
 
         # 2. Desempate BM25 quando nenhuma skill pontuou ou a pontuação foi fraca
         if not positive_skills or (max(s for _, s in positive_skills) < 3 and len(positive_skills) <= 1):

@@ -22,6 +22,25 @@ config_error = ""
 _STOPWORDS = {"the", "and", "for", "with", "from", "this", "that", "into", "your", "will", "when", "are", "use", "using",
               "uma", "para", "com", "que", "dos", "das", "por"}
 
+# Operações estritamente de leitura para servidores MCP que não enviam annotations.readOnlyHint (ex.: Lunacy)
+_LUNACY_READ_ONLY_OPS = frozenset({
+    "get", "selected", "area", "viewport", "context", "list", "search",
+    "usage", "content", "request_status", "capabilities", "inspect", "read", "help",
+})
+
+
+def _format_confirm_detail(skill_name_: str, kwargs: Dict[str, Any]) -> str:
+    """Resume payloads grandes (ex.: SVG do Lunacy) para leitura clara no diálogo de autorização."""
+    req = kwargs.get("request")
+    if skill_name_ == "mcp_lunacy_layers" and isinstance(req, dict) and isinstance(req.get("svg"), str):
+        op = str(req.get("operation") or "create_svg")
+        svg = req["svg"]
+        size = re.search(r'width=["\'](\d+)["\'][^>]*height=["\'](\d+)["\']', svg)
+        dims = f" {size.group(1)}×{size.group(2)}" if size else ""
+        preview = svg[:600] + ("…" if len(svg) > 600 else "")
+        return f"Operação: {op} · SVG{dims} ({len(svg)} chars)\n{preview}"
+    return json.dumps(kwargs, ensure_ascii=False)[:2000]
+
 
 def skill_name(server: str, tool: str) -> str:
     return re.sub(r"[^a-z0-9_]+", "_", f"mcp_{server}_{tool}".lower()).strip("_")[:64]
@@ -109,7 +128,7 @@ class McpToolSkill(Skill):
         from skills import policy
         from skills.guardrails import audit_log, confirm_user_action
 
-        # Modelos pequenos (3B/4B) às vezes serializam 'request' como string JSON ou passam 'svg' na raiz
+        # Modelos pequenos (3B/4B) às vezes serializam 'request' como string JSON, passam 'svg' na raiz ou omitem 'operation'
         if isinstance(kwargs.get("request"), str):
             try:
                 parsed = json.loads(kwargs["request"])
@@ -117,14 +136,21 @@ class McpToolSkill(Skill):
                     kwargs["request"] = parsed
             except ValueError:
                 pass
-        if self._name == "mcp_lunacy_layers" and "request" not in kwargs and isinstance(kwargs.get("svg"), str):
-            kwargs = {"request": {"operation": "create_svg", "svg": kwargs["svg"], "x": kwargs.get("x", 0), "y": kwargs.get("y", 0)}}
+        if self._name == "mcp_lunacy_layers":
+            if "request" not in kwargs and isinstance(kwargs.get("svg"), str):
+                kwargs = {"request": {"operation": "create_svg", "svg": kwargs["svg"], "x": kwargs.get("x", 0), "y": kwargs.get("y", 0)}}
+            elif isinstance(kwargs.get("request"), dict) and "operation" not in kwargs["request"] and isinstance(kwargs["request"].get("svg"), str):
+                kwargs["request"] = {"operation": "create_svg", **kwargs["request"]}
+
+        req = kwargs.get("request")
+        op = str(req.get("operation") or "").lower() if isinstance(req, dict) else ""
+        is_lunacy_read = self.server.name.lower() == "lunacy" and op in _LUNACY_READ_ONLY_OPS
 
         # "perguntar" e "desligada" já foram tratados pelo registro; sem escolha, só o que lê roda direto
-        if not self.read_only and not policy.chosen(self.name):
-            detail = json.dumps(kwargs, ensure_ascii=False)
-            if not confirm_user_action(f"{self.server.label} · {self.title} (MCP)", detail[:2000]):
-                audit_log(self.name, "", detail[:500], "DENIED_BY_USER")
+        if not self.read_only and not is_lunacy_read and not policy.chosen(self.name):
+            detail = _format_confirm_detail(self._name, kwargs)
+            if not confirm_user_action(f"{self.server.label} · {self.title} (MCP)", detail):
+                audit_log(self.name, op, json.dumps(kwargs, ensure_ascii=False)[:500], "DENIED_BY_USER")
                 return f"Aviso: você não autorizou {self.title} ({self.server.label})."
         try:
             return self.server.call(self.tool["name"], kwargs)
@@ -143,7 +169,7 @@ def _register(server: Server) -> List[str]:
     weight = 3
     if "lunacy" in server_words:
         server_words |= {
-            "lunacy", "lunancy", "figma", "design", "layout", "prototipo", "wireframe",
+            "lunacy", "lunancy", "lunas", "lunaci", "figma", "design", "layout", "prototipo", "wireframe",
             "mockup", "canvas", "frame", "vetor", "interface", "camada", "camadas",
             "componente", "componentes", "estilo", "estilos", "variavel", "variaveis",
             "documento", "documentos", "pagina", "paginas", "biblioteca", "bibliotecas",

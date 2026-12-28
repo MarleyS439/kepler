@@ -113,8 +113,29 @@ def normalize_for_speech(text: str) -> str:
     s = re.sub(r"!{2,}", "!", s)
     s = re.sub(r"\?{2,}", "?", s)
 
+    # 11. Remove frases de enchimento inúteis para quem está só ouvindo e deduplica frases repetidas
+    filler_re = re.compile(
+        r"^(?:aqui est[aã]o (?:algumas?|as) (?:op[cç][oõ]es|informa[cç][oõ]es|links|resultados)[^.!?]*[.!?]?|"
+        r"voc[eê] pode (?:acessar|conferir|clicar|verificar) (?:os |nos |esses )?(?:links|endere[cç]os|sites)[^.!?]*[.!?]?|"
+        r"caso (?:continue|queira|prefira)[^.!?]*(?:site|link|p[aá]gina)[^.!?]*[.!?]?|"
+        r"para (?:mais detalhes|mais informa[cç][oõ]es),?\s*(?:acesse|consulte|visite)[^.!?]*[.!?]?)$",
+        re.IGNORECASE,
+    )
+    parts = re.split(r"(?<=[.!?])\s+|\n+", s)
+    kept = []
+    seen = set()
+    for part in parts:
+        cleaned = part.strip()
+        if not cleaned or filler_re.match(cleaned):
+            continue
+        key = re.sub(r"\W+", "", cleaned.lower())
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        kept.append(cleaned)
+    s = " ".join(kept)
+
     # Normaliza espaços em branco
     s = re.sub(r"[ \t]+", " ", s)
-    s = re.sub(r"\n{2,}", "\n", s)
 
     return s.strip()

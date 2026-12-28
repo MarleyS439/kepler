@@ -6,9 +6,13 @@ Só fica disponível quando o Kepler está rodando conectado ao painel lateral d
 clicar em links, pesquisar, ler o texto/links da página e capturar/analisar a janela aberta.
 """
 
+import os
 import re
 import shutil
 import subprocess
+import tempfile
+import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Protocol
 import urllib.parse
@@ -94,10 +98,12 @@ def attach_host(host: Optional[KonstelaHost]) -> None:
                 "loja", "comprar", "produto", "preco", "preço",
                 "print", "screenshot", "captura", "capturar", "capture",
                 "web", "internet", "copiar", "copia", "copie", "ver", "veja", "olhar", "olha", "olhe",
+                "dividir", "divida", "divisao", "lado", "split", "empilhar", "empilhado", "duplicada", "duplicadas",
             },
             "konstela navegador aba abas pagina tela janela leitura captura print screenshot zoom rolar "
             "voltar avancar recarregar favorito resumir navegar clicar link links pesquisar buscar site web internet "
-            "inspecionar digitar preencher selecionar filtrar ordenar buscadores duckduckgo google bing brave loja produto",
+            "inspecionar digitar preencher selecionar filtrar ordenar buscadores duckduckgo google bing brave loja produto "
+            "dividir lado split empilhado duplicada",
             weight=4,
         )
     else:
@@ -141,6 +147,65 @@ def _konstela_bin() -> Optional[str]:
     return str(local_bin) if local_bin.is_file() else None
 
 
+def focus_konstela_window() -> bool:
+    """Traz a janela do Konstela para frente e ativa acima das demais (KDE Wayland via KWin e fallback X11)."""
+    if shutil.which("qdbus6"):
+        js = (
+            "const wins = workspace.windowList ? workspace.windowList() : workspace.clientList();\n"
+            "for (let i = 0; i < wins.length; i++) {\n"
+            "  const w = wins[i];\n"
+            "  const cls = String(w.resourceClass || '').toLowerCase();\n"
+            "  const df = String(w.desktopFileName || '').toLowerCase();\n"
+            "  const cap = String(w.caption || '').toLowerCase();\n"
+            "  if (cls.includes('konstela') || df.includes('konstela') || cap.includes('konstela')) {\n"
+            "    if (w.minimized) w.minimized = false;\n"
+            "    if (workspace.activeWindow !== undefined) workspace.activeWindow = w;\n"
+            "    else workspace.activeClient = w;\n"
+            "    break;\n"
+            "  }\n"
+            "}\n"
+        )
+        plugin = f"kepler_focus_{os.getpid()}_{int(time.monotonic() * 1000)}"
+        tmp_path = ""
+        try:
+            fd, tmp_path = tempfile.mkstemp(prefix="kepler_focus_", suffix=".js")
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(js)
+            os.chmod(tmp_path, 0o600)
+            load = subprocess.run(
+                ["qdbus6", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript", tmp_path, plugin],
+                capture_output=True, text=True, timeout=2.0, check=False,
+            )
+            if load.returncode == 0:
+                subprocess.run(
+                    ["qdbus6", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.start"],
+                    capture_output=True, timeout=2.0, check=False,
+                )
+                subprocess.run(
+                    ["qdbus6", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", plugin],
+                    capture_output=True, timeout=2.0, check=False,
+                )
+                return True
+        except (OSError, subprocess.SubprocessError):
+            pass
+        finally:
+            if tmp_path:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+    if shutil.which("xdotool"):
+        try:
+            r = subprocess.run(
+                ["xdotool", "search", "--name", "Konstela", "windowactivate"],
+                capture_output=True, timeout=2.0, check=False,
+            )
+            return r.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return False
+
+
 def _launch_konstela_visual(url: str = "") -> str:
     exe = _konstela_bin()
     if not exe:
@@ -150,6 +215,11 @@ def _launch_konstela_visual(url: str = "") -> str:
         subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError as exc:
         return f"Não consegui abrir o Konstela: {exc}"
+    # Garante foco imediato se já estava aberto em segundo plano e novo reforço após a janela subir
+    focus_konstela_window()
+    timer = threading.Timer(0.9, focus_konstela_window)
+    timer.daemon = True
+    timer.start()
     return f"Abri visualmente no navegador Konstela: {url}" if url else "Abri o navegador Konstela na tela."
 
 
@@ -195,10 +265,14 @@ def _format_page_response(resp: Dict[str, Any], *, prefix: str = "Página", max_
     parts = [header]
     elements = resp.get("elements") or []
     if elements:
+        # Prioriza controles interativos (input/select/button/checkbox) antes de links genéricos/breadcrumbs
+        prio = {"input": 0, "select": 1, "checkbox": 2, "button": 3, "link": 4}
+        ordered = sorted(
+            (item for item in elements if isinstance(item, dict)),
+            key=lambda it: (prio.get(str(it.get("kind") or "link"), 5), int(it.get("index", 999)) if str(it.get("index", "")).isdigit() else 999),
+        )
         el_lines = []
-        for item in elements[:30]:
-            if not isinstance(item, dict):
-                continue
+        for item in ordered[:15]:
             idx = item.get("index", "?")
             kind = str(item.get("kind") or "el")
             label = str(item.get("label") or item.get("href") or "").strip()
@@ -212,7 +286,7 @@ def _format_page_response(resp: Dict[str, Any], *, prefix: str = "Página", max_
             if item.get("options"):
                 extra.append("opções: " + ", ".join(str(o) for o in item["options"][:6]))
             if item.get("href") and not item.get("sensitive"):
-                extra.append(str(item["href"])[:90])
+                extra.append(str(item["href"])[:80])
             suffix = f" ({'; '.join(extra)})" if extra else ""
             el_lines.append(f"  [E{idx}] {kind}: {label}{suffix}")
         if el_lines:
@@ -289,10 +363,20 @@ class KonstelaSkill(Skill):
                 "op": {
                     "type": "string",
                     "enum": [
-                        "new", "close", "close_others", "next", "prev", "reload", "back", "forward", "stop",
-                        "list", "switch", "bookmark", "fullscreen", "find", "zoom_in", "zoom_out", "zoom_reset",
+                        "new", "close", "close_others", "close_duplicates", "next", "prev", "reload", "back", "forward", "stop",
+                        "list", "switch", "split", "split_close", "split_swap", "split_orientation",
+                        "bookmark", "fullscreen", "find", "zoom_in", "zoom_out", "zoom_reset",
                     ],
-                    "description": "Operação de aba quando action='tab' ('close_others' fecha abas abertas na pesquisa mantendo a atual).",
+                    "description": (
+                        "Operação de aba quando action='tab': 'split' abre duas abas lado a lado (use index, query, url ou vazio), "
+                        "'split_close' fecha divisão, 'split_swap' inverte lados, 'split_orientation' alterna lado a lado/empilhada, "
+                        "'close_duplicates' fecha abas duplicadas mantendo a atual, 'close_others' fecha abas extras da pesquisa."
+                    ),
+                },
+                "orientation": {
+                    "type": "string",
+                    "enum": ["horizontal", "vertical"],
+                    "description": "Orientação para 'split': 'horizontal' (lado a lado) ou 'vertical' (empilhada).",
                 },
                 "direction": {
                     "type": "string",
@@ -647,12 +731,34 @@ class KonstelaSkill(Skill):
         if kwargs.get("query"):
             payload["query"] = str(kwargs["query"])
         if kwargs.get("url"):
-            payload["url"] = str(kwargs["url"])
+            raw_url = str(kwargs["url"]).strip()
+            if op == "split":
+                validated = _validate_nav_url(raw_url)
+                if not validated:
+                    return "Navegação bloqueada por segurança: apenas sites públicos HTTPS confiáveis são permitidos."
+                payload["url"] = validated
+            else:
+                payload["url"] = raw_url
+        if kwargs.get("orientation") in ("horizontal", "vertical"):
+            payload["orientation"] = str(kwargs["orientation"])
+        if op == "split":
+            resp = host.request("split_tabs", **payload)
+            if isinstance(resp, dict):
+                if resp.get("error"):
+                    return str(resp["error"])
+                if resp.get("ok"):
+                    first = str(resp.get("first") or "").strip()
+                    second = str(resp.get("second") or "").strip()
+                    orient = "empilhadas" if resp.get("orientation") == "vertical" else "lado a lado"
+                    if first and second:
+                        return f"Abas {orient}: '{first}' e '{second}'."
+                    return f"Modo {orient} ativado no Konstela."
         host.send_action("tab", **payload)
         labels = {
             "new": "Abrindo nova aba.",
             "close": "Fechando a aba.",
             "close_others": "Fechando abas extras da pesquisa e mantendo a aba atual.",
+            "close_duplicates": "Fechando abas duplicadas e mantendo a aba atual.",
             "next": "Indo para a próxima aba.",
             "prev": "Voltando para a aba anterior.",
             "reload": "Recarregando a página.",
@@ -660,6 +766,10 @@ class KonstelaSkill(Skill):
             "forward": "Avançando na página.",
             "stop": "Parando o carregamento.",
             "switch": "Trocando para a aba solicitada.",
+            "split": "Modo lado a lado ativado no Konstela (ação concluída).",
+            "split_close": "Fechando o modo lado a lado.",
+            "split_swap": "Invertendo os lados da divisão.",
+            "split_orientation": "Alternando entre lado a lado e empilhada.",
             "bookmark": "Alternando favorito desta página.",
             "fullscreen": "Alternando tela cheia.",
             "find": "Procurando na página.",

@@ -958,8 +958,12 @@ class CliRemoteAdapter:
 
             live_browser.takeover()
         elif kind == "new":
+            from core.agent import agent
             from memory.memory import HISTORY
+            from skills.konstela.live import live_browser
 
+            live_browser.cancel()
+            agent.cancel()
             HISTORY.clear()
             self._gw.broadcast({"type": "clear"})
             self.send_state()
@@ -985,12 +989,16 @@ class CliRemoteAdapter:
             q = str(message.get("query") or "").strip()
             self._gw.broadcast({"type": "conversations_list", "items": conversations.listing(query=q, limit=40)})
         elif kind == "open_conversation":
+            from core.agent import agent
             from memory import conversations
             from memory.memory import HISTORY
+            from skills.konstela.live import live_browser
 
             conv_id = str(message.get("id") or "").strip()
             if not conv_id:
                 return
+            live_browser.cancel()
+            agent.cancel()
             try:
                 data = conversations.open_conversation(conv_id, HISTORY)
             except (OSError, ValueError) as exc:
@@ -1010,12 +1018,17 @@ class CliRemoteAdapter:
             self.send_state()
             self.send_remote_details()
         elif kind == "delete_conversation":
+            from core.agent import agent
             from memory import conversations
             from memory.memory import reset_history
+            from skills.konstela.live import live_browser
 
             conv_id = str(message.get("id") or "").strip()
             if conv_id:
                 was_current = conv_id == conversations.current()
+                if was_current:
+                    live_browser.cancel()
+                    agent.cancel()
                 conversations.delete(conv_id)
                 if was_current:
                     reset_history()

@@ -241,7 +241,9 @@ class BrainTest(unittest.TestCase):
         cloud.resume("claude")
 
     def test_empty_cloud_reply_falls_back(self):
+        cloud.resume("gemini")
         with patch.object(llm, "_cloud", return_value="gemini"), \
+                patch.object(cloud, "configured", return_value=["gemini"]), \
                 patch.object(cloud, "stream", return_value=iter([llm.Chunk(text=""), llm.Chunk(done=True)])), \
                 patch.object(llm._session, "post", return_value=self._local()), patch.object(llm, "_fallback_notice") as warned:
             self.assertEqual(llm.complete(MESSAGES), "local")

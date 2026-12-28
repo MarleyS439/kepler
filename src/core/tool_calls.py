@@ -44,7 +44,7 @@ For each function call, return a json object with function name and arguments wi
 {{"name": <function-name>, "arguments": <args-json-object>}}
 </tool_call>
 
-Se o próximo pedido depende de uma dessas funções, responda SOMENTE com o <tool_call>, sem explicar como fazer. Caso contrário, responda normalmente."""
+Se o próximo pedido depende de uma dessas funções, responda SOMENTE com o <tool_call>, sem explicar como fazer. Essas ferramentas ESTÃO ativas agora — nunca diga que não há ferramentas ou que não tem acesso. Caso contrário, responda normalmente."""
 
 
 def render_tools(tools: List[Dict[str, Any]], extra_names: Optional[Iterable[str]] = None) -> str:
@@ -84,7 +84,13 @@ def to_model_messages(
             limit = min(compact_chars, 200) if i < current_turn_start else compact_chars
             if compact_old_tools and i < last_tool_index and len(content) > limit + 120:
                 content = content[:limit] + "\n... [saída anterior resumida]"
-            role, content = "user", f"<tool_response>\n{content}\n</tool_response>"
+            guide = ""
+            if i == last_tool_index and i >= current_turn_start and not content.startswith("Ferramentas carregadas:"):
+                guide = (
+                    "\n[DADOS ACIMA: responda diretamente ao usuário usando estes dados; "
+                    "só chame outra ferramenta se faltar informação ou o resultado for irrelevante.]"
+                )
+            role, content = "user", f"<tool_response>\n{content}\n</tool_response>{guide}"
         for name, args in msg.get("tool_calls", ()):
             content = f"{content}\n{render_call(name, args)}".strip()
         messages.append({"role": role, "content": content})

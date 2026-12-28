@@ -649,31 +649,49 @@ class Bridge:
             q = str(message.get("query") or "")
             self.emit("conversations_list", items=conversations.listing(q, limit=50))
         elif kind == "open_conversation":
+            from core.agent import agent
+            from skills.konstela.live import live_browser
+
             conv_id = str(message.get("id") or "").strip()
             if conv_id:
+                live_browser.cancel()
+                agent.cancel()
                 self._remote_open_conversation(conv_id)
         elif kind == "new_conversation":
+            from core.agent import agent
             from memory.memory import reset_history
+            from skills.konstela.live import live_browser
 
+            live_browser.cancel()
+            agent.cancel()
             conversations.new_conversation()
             reset_history()
             self.emit("clear")
             self.send_state()
             self.send_remote_details()
         elif kind == "clear_conversation":
+            from core.agent import agent
             from memory.memory import reset_history
+            from skills.konstela.live import live_browser
 
+            live_browser.cancel()
+            agent.cancel()
             conversations.delete_current()
             reset_history()
             self.emit("clear")
             self.send_state()
             self.send_remote_details()
         elif kind == "delete_conversation":
+            from core.agent import agent
             from memory.memory import reset_history
+            from skills.konstela.live import live_browser
 
             conv_id = str(message.get("id") or "").strip()
             if conv_id:
                 was_current = conv_id == conversations.current()
+                if was_current:
+                    live_browser.cancel()
+                    agent.cancel()
                 conversations.delete(conv_id)
                 if was_current:
                     reset_history()
@@ -778,11 +796,20 @@ class Bridge:
                 # Fora de um turno ocupado, pode estar ouvindo o microfone em Interaction.read() -> listen()
                 if not self._busy:
                     self._cancel_listen = True
+                    # No modo de voz contínua, clicar em parar/cancelar encerra a escuta contínua até o usuário religar
+                    if config.LISTEN_ENABLED:
+                        config.set_mode("hibrido" if config.SPEAK_ENABLED else "texto")
+                        self._keep_mode()
+                        self.send_state()
                     self._skip.set()
                     self._messages.put(("", False, None, True))
                     self.emit("status", activity="", label="", levels=[], speaking=False)
                 return
             self._interrupted_this_turn = True
+        if config.LISTEN_ENABLED:
+            config.set_mode("hibrido" if config.SPEAK_ENABLED else "texto")
+            self._keep_mode()
+            self.send_state()
         # Só um sinal na própria thread principal interrompe uma leitura de rede em andamento
         signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
 

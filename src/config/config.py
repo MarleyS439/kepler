@@ -49,11 +49,14 @@ DEFAULT_CPU_PROFILE: str = "equilibrado"
 CPU_PROFILE: str = settings.load().get("cpu") if settings.load().get("cpu") in CPU_PROFILES else DEFAULT_CPU_PROFILE
 NUM_THREAD: int = int(os.getenv("KEPLER_NUM_THREAD", "0")) or CPU_PROFILES[CPU_PROFILE][0]
 
-# Configurações do Faster-Whisper (Carregamento Lazy / sob demanda)
+# Configurações do Faster-Whisper / Groq Whisper (Carregamento Lazy / sob demanda)
 WHISPER_MODELS: Dict[str, str] = {
+    "groq": "nuvem Groq (whisper-large-v3-turbo): mais preciso e rápido, com fallback no 'small' local",
     "base": "mais rápida e leve, erra mais nomes",
     "small": "entende melhor, leva o triplo do tempo e usa cerca de 700 MB a mais de RAM",
 }
+GROQ_WHISPER_MODEL: str = os.getenv("KEPLER_GROQ_WHISPER_MODEL", "whisper-large-v3-turbo")
+WHISPER_FALLBACK_MODEL: str = "small"
 WHISPER_MODEL_SIZE: str = os.getenv("WHISPER_MODEL_SIZE") or (
     settings.load().get("whisper") if settings.load().get("whisper") in WHISPER_MODELS else "base"
 )
@@ -62,14 +65,20 @@ WHISPER_LANG: str = os.getenv("WHISPER_LANG", "pt")
 AUDIO_IDLE_SECONDS: float = float(os.getenv("KEPLER_AUDIO_IDLE", "180"))
 
 
+def local_whisper_model() -> str:
+    """Modelo local efetivo: quando 'groq' está ativo, o fallback offline/erro é sempre 'small'."""
+    return WHISPER_FALLBACK_MODEL if WHISPER_MODEL_SIZE == "groq" else WHISPER_MODEL_SIZE
+
+
 def whisper_needs_download() -> bool:
-    """Indica se o modelo de transcrição ainda não está no disco."""
-    if os.path.isdir(WHISPER_MODEL_SIZE):
+    """Indica se o modelo local de transcrição ainda não está no disco."""
+    target = local_whisper_model()
+    if os.path.isdir(target):
         return False
     from faster_whisper.utils import download_model
 
     try:
-        return not (Path(download_model(WHISPER_MODEL_SIZE, local_files_only=True)) / "model.bin").exists()
+        return not (Path(download_model(target, local_files_only=True)) / "model.bin").exists()
     except Exception:
         return True
 
@@ -79,11 +88,12 @@ def _load_whisper() -> Any:
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
     from faster_whisper import WhisperModel
 
+    target = local_whisper_model()
     missing = whisper_needs_download()
     if missing and OFFLINE_MODE:
         raise RuntimeError("o modelo de transcrição ainda não foi baixado; use /online uma vez")
     return WhisperModel(
-        model_size_or_path=WHISPER_MODEL_SIZE,
+        model_size_or_path=target,
         device="cpu",
         compute_type="int8",
         cpu_threads=NUM_THREAD,
@@ -538,7 +548,8 @@ TOOL_BRIEFS: Dict[str, str] = {
         "Opera o Konstela: 'navigate' abre URL HTTPS e lê página/elementos, 'search' pesquisa nos buscadores do "
         "Konstela (engine: mix/ddg/google/bing/brave/yt/w/gh/aw/aur), 'play' busca e inicia música/vídeo no YouTube, "
         "'inspect' lista botões/inputs/filtros [E1..En] da tela, 'type' preenche busca/filtro não-sensível e envia, "
-        "'select' escolhe opção em <select>, 'click' clica em link/botão (query ou index), 'links', 'copy_link', 'tab', "
+        "'select' escolhe opção em <select>, 'click' clica em link/botão (query ou index), 'links', 'copy_link', 'tab' "
+        "(inclui 'split'/'split_close'/'split_swap'/'split_orientation' lado a lado e 'close_duplicates'), "
         "'scroll', 'read_page', 'read_screen', 'engines'."
     ),
 }
@@ -611,10 +622,9 @@ def build_system_prompt(is_offline: bool = False) -> str:
             f"Hoje é {_WEEKDAYS[today.weekday()]}, {today.strftime('%d/%m/%Y')}.\n"
             "Responda em português do Brasil correto e natural, de forma objetiva em Markdown.\n\n"
             "REGRAS DO NAVEGADOR:\n"
-            "- ATITUDE DE EXECUÇÃO DIRETA: você está aqui para SERVIR e CONCLUIR o objetivo do usuário, nunca para "
-            "mandar o usuário tentar fazer por conta própria. É PROIBIDO responder dizendo \"você pode tentar\", "
-            "\"tente pesquisar\", \"acesse o site\", \"clique em\", \"procure por\", \"verifique lá\" ou dando passos "
-            "para o usuário executar. Em vez de sugerir, USE agora as ferramentas `konstela` e `browser` até cumprir o objetivo.\n"
+            "- ATITUDE DE EXECUÇÃO DIRETA: aja primeiro, fale depois. Não narre o que vai fazer, não dê tutoriais, "
+            "não repita o pedido e nunca mande o usuário fazer sozinho. Use imediatamente `konstela` e `browser` até cumprir o objetivo. "
+            "Na resposta final, entregue só o que resolve o pedido com clareza e precisão (entendendo o que o usuário realmente quer).\n"
             "- Você opera apenas o navegador Konstela e a pesquisa na web usando exclusivamente as ferramentas "
             "`konstela` e `browser`.\n"
             "- FLUXO PARA COMPRAS E BUSCAS AVANÇADAS: 1) Busque com `browser(action='search', engine='mix')` ou "
@@ -641,6 +651,10 @@ def build_system_prompt(is_offline: bool = False) -> str:
             "do site, `select` para ordenar/filtrar opções, `click` para abrir produtos ou abas, `scroll`, `read_page` e "
             "`read_screen` para conferir o que está visível. Encadeie quantos passos forem necessários até obter dados reais.\n"
             "- Nunca responda apenas listando nomes de lojas ou links genéricos sem conteúdo real das páginas lidas.\n"
+            "- BUSCAS CURTAS E DOM PRIMEIRO: ao pesquisar, envie apenas 3 a 6 palavras-chave (nunca a frase inteira com "
+            "\"Kepler, eu quero...\"); ignore resultados fora do tema (ex.: capa ABNT/Canva/dicionário) e refaça a busca "
+            "se necessário. Para ler preços, variantes e detalhes de páginas normais, prefira `read_page`/`inspect` em vez "
+            "de `read_screen` (OCR), usando `read_screen` só se o texto DOM vier vazio.\n"
             "- SEGURANÇA E PRIVACIDADE OBRIGATÓRIAS: nunca tente acessar sites bloqueados, não-HTTPS ou com alerta de "
             "segurança do Konstela; nunca preencha senhas, CPF, CNPJ, cartões, e-mail, telefone, endereço ou dados pessoais; "
             "nunca finalize compras, pagamentos ou exclusões de conta — se chegar nessa etapa, pare e peça ao usuário.\n"
@@ -653,8 +667,9 @@ def build_system_prompt(is_offline: bool = False) -> str:
             prompt += "\n- Modo OFFLINE ativo: pesquisas na web estão bloqueadas até /online."
         if SPEAK_ENABLED:
             prompt += (
-                "\n- MODO DE VOZ ATIVO: fale em frases naturais, claras e objetivas como um assistente de voz "
-                "(sem ditar URLs nem listas mecânicas; links e detalhes ficam visíveis na tela)."
+                "\n- MODO DE VOZ ATIVO: fale APENAS o essencial em 1 a 3 frases curtas e naturais. Nunca repita a pergunta, "
+                "nunca repita ideias, nunca diga 'aqui estão algumas opções', 'clique no link abaixo', 'como assistente', "
+                "nem narre passos técnicos ou URLs — diga só a conclusão útil."
             )
         return prompt
     prompt = (
@@ -732,5 +747,10 @@ def build_system_prompt(is_offline: bool = False) -> str:
     if is_offline:
         prompt += (
             "\n- Você está OFFLINE: sem pesquisa, mapas, clima, Nextcloud ou Gemini. Se pedirem isso, avise que /online reativa."
+        )
+    if SPEAK_ENABLED:
+        prompt += (
+            "\n- MODO DE VOZ ATIVO: fale APENAS o essencial em 1 a 3 frases curtas e naturais. "
+            "Sem repetir a pergunta, sem frases de preenchimento e sem ditar URLs ou listas longas."
         )
     return prompt

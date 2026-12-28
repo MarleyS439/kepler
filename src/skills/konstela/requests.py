@@ -27,6 +27,16 @@ _TAB_ACTIONS: Tuple[Tuple[re.Pattern, str], ...] = (
     (re.compile(r"^(?:diminu(?:a|i|ir)|reduz(?:a|ir))\s+(?:o\s+)?zoom$|^zoom\s+(?:menos|-)$"), "zoom_out"),
     (re.compile(r"^(?:reset(?:a|e|ar)|restaur(?:a|e|ar)|zer(?:a|e|ar))\s+(?:o\s+)?zoom$|^zoom\s+(?:normal|100%?)$"), "zoom_reset"),
     (re.compile(r"^(?:list(?:a|e|ar)|quais(?:\s+sao)?|mostr(?:a|e|ar))\s+(?:as\s+)?abas(?:\s+abertas)?$"), "list"),
+    (re.compile(r"^(?:fech(?:a|e|ar)|remov(?:a|e|er))\s+(?:as\s+)?abas?\s+duplicadas?$"), "close_duplicates"),
+    (re.compile(r"^(?:fech(?:a|e|ar)|sair\s+d[eo]|desativ(?:a|e|ar))\s+(?:o\s+)?(?:modo\s+)?(?:lado\s+a\s+lado|divisao|split)$"), "split_close"),
+    (re.compile(r"^(?:troc(?:a|ue|ar)|invert(?:a|e|er))\s+(?:os\s+)?lados(?:\s+da\s+divisao)?$"), "split_swap"),
+)
+
+_SPLIT_HORIZONTAL_RE = re.compile(
+    r"^(?:(?:abr(?:a|e|ir)|coloc(?:a|ue|ar)|bot(?:a|e|ar)|poe|ponha|ativ(?:a|e|ar)|entr(?:a|e|ar)\s+em|divid(?:a|e|ir)|deix(?:a|e|ar))\s+(?:as\s+abas\s+|a\s+tela\s+|em\s+|no\s+)?(?:modo\s+)?)?(?:lado\s+a\s+lado|split|tela\s+dividida)$"
+)
+_SPLIT_VERTICAL_RE = re.compile(
+    r"^(?:(?:abr(?:a|e|ir)|coloc(?:a|ue|ar)|bot(?:a|e|ar)|poe|ponha|ativ(?:a|e|ar)|divid(?:a|e|ir)|deix(?:a|e|ar))\s+(?:as\s+abas\s+|a\s+tela\s+|em\s+|no\s+)?(?:modo\s+)?)?(?:empilhad[oa]|dividid[oa]\s+vertical|vertical)$"
 )
 
 _SCROLL_ACTIONS: Tuple[Tuple[re.Pattern, str], ...] = (
@@ -43,9 +53,11 @@ _INSPECT_RE = re.compile(r"^(?:inspecion(?:a|e|ar)|ver|list(?:a|e|ar)|mostr(?:a|
 _ENGINES_RE = re.compile(r"^(?:quais(?:\s+sao)?|list(?:a|e|ar)|mostr(?:a|e|ar))\s+(?:os\s+)?(?:buscadores|motores(?:\s+de\s+(?:busca|pesquisa))?)(?:\s+do\s+konstela)?$")
 _PLAY_MEDIA_RE = re.compile(
     r"^(?:"
-    r"(?:toc(?:a|ue|ar)|coloc(?:a|ue|ar)|bot(?:a|e|ar)|ponha|poe|põe|reproduz(?:a|ir)?|ouv(?:ir|e)|escut(?:a|e|ar))\s+(?:pra\s+mim\s+|para\s+mim\s+)?"
-    r"(?:(?:uma?\s+)?(?:musica|música|som|faixa|playlist|video|vídeo|clipe)(?:\s+(?:d[eao]|chamada|sobre|no\s+youtube))?\s*)?(?P<q1>.*?)(?:\s+no\s+youtube)?"
-    r"|(?:abr(?:a|e|ir))\s+(?:um(?:a)?\s+)?(?:musica|música|video|vídeo|clipe)\s+(?:d[eao]\s+)?(?P<q2>.+?)(?:\s+no\s+youtube)?"
+    r"(?:toc(?:a|ue|ar)|reproduz(?:a|ir)?|ouv(?:ir|e)|escut(?:a|e|ar))\s+(?:pra\s+mim\s+|para\s+mim\s+)?"
+    r"(?:(?:uma?\s+)?(?:musica|música|som|faixa|playlist|video|vídeo|clipe|podcast)(?:\s+(?:d[eao]|chamada|sobre|no\s+youtube))?\s*)?(?P<q1>.*?)(?:\s+no\s+youtube)?"
+    r"|(?:coloc(?:a|ue|ar)|bot(?:a|e|ar)|ponha|poe|põe|abr(?:a|e|ir))\s+(?:pra\s+mim\s+|para\s+mim\s+)?"
+    r"(?:uma?\s+)?(?:musica|música|som|faixa|playlist|video|vídeo|clipe|podcast)(?:\s+(?:(?:d[eao]|chamada|sobre)\s+)?(?P<q2>.+?))?(?:\s+no\s+youtube)?"
+    r"|(?:coloc(?:a|ue|ar)|bot(?:a|e|ar)|ponha|poe|põe)\s+(?:pra\s+mim\s+|para\s+mim\s+)?(?P<q3>.+?)\s+no\s+youtube"
     r")$"
 )
 _COPY_LINK_RE = re.compile(r"^copi(?:a|e|ar)\s+(?:o\s+)?(?:link|url|endereco)(?:\s+(?:(?P<idx>\d+)|(?:da|dessa|desta)\s+(?:pagina|aba)))?$")
@@ -66,6 +78,12 @@ def handle(text: str, run: _Run) -> Optional[str]:
     folded = fold(text).strip()
     if not folded:
         return None
+
+    if _SPLIT_HORIZONTAL_RE.fullmatch(folded):
+        return run("konstela", action="tab", op="split", orientation="horizontal")
+
+    if _SPLIT_VERTICAL_RE.fullmatch(folded):
+        return run("konstela", action="tab", op="split", orientation="vertical")
 
     for pattern, op in _TAB_ACTIONS:
         if pattern.fullmatch(folded):
@@ -97,8 +115,8 @@ def handle(text: str, run: _Run) -> Optional[str]:
 
     m = _PLAY_MEDIA_RE.fullmatch(folded)
     if m:
-        q = (m.group("q1") or m.group("q2") or "").strip()
-        if not re.fullmatch(r"(?:aba|pagina|link|links|site|zoom|tela|janela|menu|configuracoes)", q):
+        q = (m.group("q1") or m.group("q2") or m.group("q3") or "").strip()
+        if not re.search(r"\b(?:lado\s+a\s+lado|split|empilhad[oa]|dividid[oa]|duplicad[oa]|tela\s+cheia|modo\s+escuro|modo\s+claro)\b", q) and not re.fullmatch(r"(?:aba|pagina|link|links|site|zoom|tela|janela|menu|configuracoes)", q):
             if re.fullmatch(r"(?:pra mim|para mim|aqui|ai|aí|algo|uma)?", q):
                 q = "playlist musicas mais tocadas"
             return run("konstela", action="play", query=q)

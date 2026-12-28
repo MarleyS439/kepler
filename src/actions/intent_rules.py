@@ -153,8 +153,10 @@ SKILL_RULES: Dict[str, Dict[str, Any]] = {
             "youtube", "navegador", "browser", "ouvir", "escutar", "musica", "musicas", "cancao",
             "rock", "pop", "rap", "jazz", "blues", "lofi", "playlist", "podcast", "clipe", "video", "videos", "assistir",
             "preco", "precos", "quanto custa", "valor", "comprar", "loja", "review", "especificacoes", "comparar",
+            "capinha", "reais", "orcamento", "mercado livre", "amazon", "shopee", "magalu", "kabum",
             "github", "reddit", "stackoverflow",
-            "receita", "artigo", "wikipedia", "cotacao", "dolar", "euro", "bitcoin", "placar", "lancamento", "abra o site",
+            "receita", "artigo", "wikipedia", "cotacao", "dolar", "euro", "bitcoin", "placar", "lancamento", "lancamentos",
+            "novidade", "novidades", "atualizacao", "atualizacoes", "abra o site",
             "abrir site", "abra no navegador", "abrir no navegador"
         },
         "patterns": [
@@ -165,6 +167,8 @@ SKILL_RULES: Dict[str, Dict[str, Any]] = {
             re.compile(r"\b(abra|abre|abrir)\s+(o\s+)?\w+\s+(resultado|link|site)\b"),
             re.compile(r"\b(poe|coloca|bota|toca|roda|passa)\s+(um|uma|o|a|uns|umas)?\s*(musica|som|rock|pop|rap|funk|jazz|blues|eletronica|sertanejo|pagode|samba|lofi|lo-fi|playlist|video|clipe|podcast|youtube)\b"),
             re.compile(r"\b(quero|queria|to\s+querendo|estou\s+querendo)\s+(ouvir|escutar|assistir)\b"),
+            re.compile(r"\b(?:quero|queria|preciso\s+de)\s+(?:comprar\s+)?(?:um|uma)\s+(?:capinha|capa|celular|smartphone|notebook|tv|televisao|fone|headset|monitor|mouse|teclado|cadeira|geladeira|fogao|tenis|sapato)\b"),
+            re.compile(r"\b(?:ate|abaixo\s+de|no\s+maximo)\s+(?:r\$\s*)?\d+\s*(?:reais|mil|conto)?\b|\br\$\s*\d+"),
             re.compile(r"\b(no|pelo|via|na)\s+(youtube|navegador|browser|konstela|chrome|firefox|chromium)\b"),
             re.compile(r"https?:\/\/[a-z0-9_\-\.]+"),
         ],

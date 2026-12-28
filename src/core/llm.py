@@ -169,62 +169,125 @@ def _log_perf(provider_used: str, model: str, *, cached_tokens: int = 0, tokens:
         pass
 
 
+def _format_pause(seconds: float) -> str:
+    secs = max(1, int(round(min(seconds, 900.0))))
+    if secs < 60:
+        return f"{secs} segundos"
+    mins = max(1, round(secs / 60))
+    return f"{mins} minuto" if mins == 1 else f"{mins} minutos"
+
+
 def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Iterator[Chunk]:
     """
-    Conversa com o modelo em streaming: o serviço na nuvem escolhido ou o Ollama.
+    Conversa com o modelo em streaming com cascata automática entre modelos/APIs configurados até chegar no Ollama local.
 
-    Se o serviço falhar antes de mandar texto, o modelo local responde no lugar, e o serviço fica de lado por alguns
-    minutos. Fechar o gerador antes do fim encerra a conexão, e o modelo interrompe a geração.
+    - Turnos sensíveis ou modo offline vão direto para o modelo local.
+    - Erro de rede pula o restante da nuvem e vai direto para o local.
+    - Erro de cota/429, limite de entrada, modelo indisponível ou resposta vazia avança automaticamente para o
+      próximo modelo/provedor configurado (ex.: Groq → Groq alt → Gemini → Gemini lite → Ollama local).
+    - Fechar o gerador antes do fim encerra a conexão e interrompe a geração.
 
     Raises:
         LLMError: Servidor indisponível, modelo ausente ou erro durante a geração.
     """
     problem = ""
-    name = _cloud()
-    if name == "groq":
+    primary = _cloud()
+    if primary:
+        from core import cloud
         from memory.memory import PROVIDER_INPUT_BUDGETS, estimate_tokens
 
         est_in = sum(estimate_tokens(str(m.get("content") or "")) for m in messages)
-        if est_in > PROVIDER_INPUT_BUDGETS["groq"]:
-            # Evita bater em 413/429 no free tier do Groq: vai direto para fallback local
-            problem = f"entrada ({est_in} tok) acima do limite Groq ({PROVIDER_INPUT_BUDGETS['groq']})"
-            name = ""
-    if name:
-        from core import cloud
+        primary_budget = PROVIDER_INPUT_BUDGETS.get(primary)
+        primary_over_budget = bool(primary_budget and est_in > primary_budget)
+        if primary_over_budget:
+            problem = f"entrada ({est_in} tok) acima do limite {cloud.PROVIDERS[primary].label} ({primary_budget})"
 
-        replies: Iterator[Chunk] = iter(())
-        start: List[Chunk] = []
-        try:
-            replies = cloud.stream(name, messages, num_predict)
-            # Espera o primeiro texto: até ali, ainda dá para trocar pelo modelo local sem a pessoa ver pela metade
-            for chunk in replies:
-                start.append(chunk)
-                if chunk.text.strip() or chunk.done:
+        candidates = cloud.cascade_candidates(primary, est_in)
+        blocked_providers: set = set()
+        last_failed_prov = primary
+        last_failed_model = cloud.model(primary)
+        last_pause_secs = float(cloud.PAUSE_SECONDS)
+
+        for idx, (cand_prov, cand_model) in enumerate(candidates):
+            if cand_prov in blocked_providers:
+                continue
+            replies: Iterator[Chunk] = iter(())
+            start: List[Chunk] = []
+            try:
+                if cand_prov == primary and cand_model == cloud.model(primary):
+                    replies = cloud.stream(cand_prov, messages, num_predict)
+                else:
+                    replies = cloud.stream(cand_prov, messages, num_predict, model_override=cand_model)
+                # Espera o primeiro texto: até ali ainda dá para trocar para a próxima API/modelo sem cortar a resposta
+                for chunk in replies:
+                    start.append(chunk)
+                    if chunk.text.strip() or chunk.done:
+                        break
+                if not any(chunk.text.strip() for chunk in start):
+                    raise cloud.CloudError(f"o {cloud.PROVIDERS[cand_prov].label} mandou uma resposta vazia")
+            except cloud.CloudError as exc:
+                getattr(replies, "close", lambda: None)()
+                problem = str(exc)
+                last_failed_prov = cand_prov
+                last_failed_model = cand_model
+                pause_secs = float(getattr(exc, "retry_after", None) or cloud.PAUSE_SECONDS)
+                last_pause_secs = pause_secs
+                cloud.pause_model(cand_prov, cand_model, problem, seconds=pause_secs)
+                # Falha de rede: não perde tempo dando timeout em outras APIs, vai direto para o local
+                if cloud.is_network_error(problem):
+                    cloud.pause(cand_prov, problem, seconds=pause_secs)
                     break
-            if not any(chunk.text.strip() for chunk in start):
-                raise cloud.CloudError(f"o {cloud.PROVIDERS[name].label} mandou uma resposta vazia")
-        except cloud.CloudError as exc:
-            getattr(replies, "close", lambda: None)()
-            problem = str(exc)
-            failed_model = cloud.model(name)
-            pause_secs = getattr(exc, "retry_after", None) or cloud.PAUSE_SECONDS
-            cloud.pause(name, problem, seconds=pause_secs)
-            cloud.pause_model(name, failed_model, problem, seconds=pause_secs)
-            label = cloud.PROVIDERS[name].label
-            _fallback_notice(f"{problem}. Respondo com o modelo local ({config.OLLAMA_MODEL}) e tento o "
-                             f"{label} de novo em {cloud.PAUSE_SECONDS // 60} minutos.",
-                             f"/brain {name}", f"Voltar ao {label} agora")
+                if cloud.is_auth_or_billing_error(problem):
+                    cloud.pause(cand_prov, problem, seconds=pause_secs)
+                    blocked_providers.add(cand_prov)
+                # Pausa o provedor apenas quando não há mais alternativas saudáveis nele nesta cascata
+                if not any(p == cand_prov and m != cand_model and not cloud.model_paused(p, m) for p, m in candidates[idx + 1:]):
+                    cloud.pause(cand_prov, problem, seconds=pause_secs)
+                continue
+            else:
+                if idx > 0 or primary_over_budget:
+                    from_label = cloud.PROVIDERS[primary].label
+                    to_label = cloud.PROVIDERS[cand_prov].label
+                    reason_prefix = f"{problem}. " if problem else f"O {from_label} falhou. "
+                    _fallback_notice(
+                        f"{reason_prefix}Fallback automático: respondo com {to_label} ({cand_model}).",
+                        f"/brain {cand_prov}", to_label,
+                    )
+                out_tokens, in_tokens = 0, 0
+                for chunk in start:
+                    if chunk.done:
+                        out_tokens, in_tokens = chunk.tokens, chunk.cached_tokens
+                    yield chunk
+                try:
+                    for chunk in replies:
+                        if chunk.done:
+                            out_tokens, in_tokens = chunk.tokens, chunk.cached_tokens
+                        yield chunk
+                except cloud.CloudError as exc:
+                    cloud.pause(cand_prov, str(exc), seconds=getattr(exc, "retry_after", None))
+                    raise
+                _log_perf(cand_prov, cand_model, cached_tokens=in_tokens, tokens=out_tokens)
+                return
+
+        if problem:
+            label = cloud.PROVIDERS[last_failed_prov].label
+            wait_text = _format_pause(last_pause_secs)
+            _fallback_notice(
+                f"{problem}. Respondo com o modelo local ({config.OLLAMA_MODEL}) e tento o "
+                f"{label} de novo em {wait_text}.",
+                f"/brain {last_failed_prov}", f"Voltar ao {label} agora",
+            )
             try:
                 from ui import events
 
-                options = cloud.fallback_options(name, failed_model, config.OLLAMA_MODEL, problem)
-                alts = [opt["model"] for opt in options if opt.get("provider") == name]
+                options = cloud.fallback_options(last_failed_prov, last_failed_model, config.OLLAMA_MODEL, problem)
+                alts = [opt["model"] for opt in options if opt.get("provider") == last_failed_prov]
                 events.emit("state_refresh")
                 events.emit(
                     "api_fallback",
-                    provider=name,
+                    provider=last_failed_prov,
                     label=label,
-                    failed_model=failed_model,
+                    failed_model=last_failed_model,
                     reason=problem,
                     quota=cloud.is_quota_error(problem),
                     options=options,
@@ -233,16 +296,6 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
                 )
             except Exception:
                 pass
-        else:
-            yield from start
-            try:
-                yield from replies
-            except cloud.CloudError as exc:
-                # A resposta já apareceu em parte: não dá para trocar no meio, mas a próxima vem do modelo local
-                cloud.pause(name, str(exc), seconds=getattr(exc, "retry_after", None))
-                raise
-            _log_perf(name, cloud.model(name))
-            return
     try:
         yield from _stream_local(messages, num_predict)
     except LLMError as exc:

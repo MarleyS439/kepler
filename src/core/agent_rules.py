@@ -84,7 +84,15 @@ def planned_search_spec(query: str, offered: Set[str]) -> Optional[tuple]:
     groups = match.groupdict()
     raw_eng = (groups.get("eng") or groups.get("eng2") or "").strip().lower()
     engine = _ENGINE_MAP.get(raw_eng, "auto")
-    return match["query"].strip(), engine
+    term = match["query"].strip()
+    # Remove preenchimentos coloquiais no início ("aí", "para mim") e preposição solta antes de loja/site
+    # ("no mercado livre capa..." -> "mercado livre capa...", evitando o buscador focar na palavra "no")
+    term = re.sub(r"^(?:a[ií]|pfv|por\s+favor|para\s+mim|pra\s+mim)\s+", "", term, flags=re.IGNORECASE).strip()
+    term = re.sub(r"^(?:sobre|a\s+respeito\s+de|por)\s+", "", term, flags=re.IGNORECASE).strip()
+    term = re.sub(r"^(?:n[ao]s?|em|pel[ao]s?)\s+(?=\S+\s+\S+)", "", term, flags=re.IGNORECASE).strip()
+    if len(term) < 2:
+        return None
+    return term, engine
 
 
 def planned_search(query: str, offered: Set[str]) -> Optional[str]:
@@ -112,12 +120,39 @@ def is_unsure(answer: str) -> bool:
     return bool(_UNSURE_RE.search(normalize_input(answer[:250])))
 
 
+_NO_TOOLS_RE = re.compile(
+    r"\b(?:nao\s+(?:ha|existe[mn]?|possuo|tenho(?:\s+acesso)?|consigo\s+(?:acessar|usar|ativar|chamar|pesquisar|criar))|"
+    r"sem\s+(?:acesso\s+a|ferramentas?|tools?)|"
+    r"nao\s+e\s+possivel\b.{0,80}\bsem\s+(?:usar\s+)?ferramentas?|"
+    r"nao\s+posso\s+(?:usar|acessar|ativar|chamar))\b.{0,60}"
+    r"\b(?:ferramentas?|tools?|mcp|mcp_\w+|internet|web|recursos?\s+externos?|plugins?|componentes?\s+visuais?)\b"
+    r"|\b(?:precisaria|preciso)\s+(?:de\s+)?(?:ferramentas?|tools?|mcp_\w+)\b"
+    r"|\bcomo\s+(?:um\s+)?assistente\s+local\b.{0,60}\b(?:sem\s+acesso|nao\s+(?:tenho|posso|consigo))\b"
+)
+
+
+def claims_no_tools(answer: str) -> bool:
+    """Detecta quando o modelo afirma falsamente não ter ferramentas/MCP/internet disponíveis no turno."""
+    norm = normalize_input(answer or "")
+    if not norm or "modo offline" in norm:
+        return False
+    return bool(_NO_TOOLS_RE.search(norm))
+
+
+NO_TOOLS_RETRY = (
+    "ERRO INTERNO: você afirmou que não há ferramentas ou que não tem acesso, mas as ferramentas ESTÃO ATIVAS E PRONTAS neste turno: {tools}. "
+    "NUNCA diga que não tem acesso ou que não pode usar ferramentas. "
+    "Execute agora o pedido do usuário respondendo SOMENTE com <tool_call>{{\"name\": \"...\", \"arguments\": {{...}}}}</tool_call>."
+)
+
+
 _SECURITY_BLOCK_RE = re.compile(
     r"\b(?:bloquead[ao] por (?:seguranca|privacidade)|conclua essa etapa (?:manualmente|voce mesmo))\b"
 )
 _DEFLECT_RE = re.compile(
-    r"\b(?:voce|vc) (?:pode|precisa|deve|consegue) (?:tentar )?(?:pesquisar|buscar|procurar|acessar|entrar|abrir|clicar|verificar|conferir|consultar|olhar|navegar|visitar|digitar|selecionar|filtrar|ir|usar|fazer)\b"
-    r"|\b(?:tente|tenta|experimente|sugiro que|recomendo (?:que )?|basta|vale) (?:voce )?(?:tentar )?(?:pesquisar|buscar|procurar|acessar|entrar|abrir|clicar|verificar|conferir|consultar|olhar|navegar|visitar|digitar|selecionar|filtrar|fazer)\b"
+    r"\b(?:voce|vc) (?:pode|precisa|deve|consegue) (?:tentar )?(?:pesquisar|buscar|procurar|acessar|entrar|abrir|clicar|verificar|conferir|consultar|olhar|navegar|visitar|digitar|selecionar|filtrar|ir|usar|fazer|executar|rodar)\b"
+    r"|\b(?:tente|tenta|experimente|sugiro que|sugerimos|recomendo (?:que )?|basta|vale) (?:voce )?(?:tentar )?(?:pesquisar|buscar|procurar|acessar|entrar|abrir|clicar|verificar|conferir|consultar|olhar|navegar|visitar|digitar|selecionar|filtrar|fazer|executar|rodar)\b"
+    r"|\b(?:por favor,?\s+)?(?:execute|rode) (?:um |o |este |esse )?(?:desses |estes |esses )?comandos?\b"
     r"|\b(?:para (?:isso|encontrar|ver|saber|obter|comprar|conferir)(?:\s+\w+){0,2}|se preferir|nesse caso)[,:]?\s*(?:voce pode\s+)?(?:acesse|acessar|visite|visitar|abra|abrir|entre n[ao]|va para|clique em|pesquise|pesquisar|busque|buscar|procure|procurar)\b"
     r"|\bnao (?:consigo|posso|tenho acesso) (?:a )?(?:acessar|navegar|clicar|pesquisar|buscar|ver em tempo real|abrir)\b"
 )

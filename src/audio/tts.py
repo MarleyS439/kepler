@@ -103,6 +103,7 @@ class SpeechSession:
         self._buffer = ""
         self._in_code = False
         self._spoke = False
+        self._seen_spoken: set = set()
         self._wave: List[int] = []
         self._wave_start = 0.0
         self._threads = [
@@ -141,9 +142,14 @@ class SpeechSession:
 
     def _enqueue(self, text: str) -> None:
         spoken = normalize_for_speech(text).strip()
-        if re.search(r"\w", spoken):
-            self._spoke = True
-            self._texts.put(spoken)
+        if not re.search(r"\w", spoken):
+            return
+        key = re.sub(r"\W+", "", spoken.lower())
+        if not key or key in self._seen_spoken:
+            return
+        self._seen_spoken.add(key)
+        self._spoke = True
+        self._texts.put(spoken)
 
     def finish(self) -> None:
         """Avisa que não haverá mais texto; a reprodução continua até esvaziar a fila."""
