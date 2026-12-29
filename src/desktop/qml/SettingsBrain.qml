@@ -30,6 +30,21 @@ FormCard.FormCardPage {
             currentIndex: Math.max(0, items.findIndex(item => item.name === (page.details.brain ?? "local")))
             onActivated: index => backend.command(`/brain ${items[index].name}`)
         }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormComboBoxDelegate {
+            readonly property var engines: [
+                { name: "kepler", text: "Kepler padrão (mais leve)" },
+                { name: "antigravity", text: "Antigravity (ferramentas avançadas de código)" }
+            ]
+            text: "Motor do assistente"
+            description: "No modo Código (kepler --code / CLI), o motor Antigravity é sempre usado com proteção contra sudo e comandos destrutivos."
+            enabled: page.details.antigravity_available !== false
+            model: engines
+            textRole: "text"
+            valueRole: "name"
+            currentIndex: Math.max(0, engines.findIndex(item => item.name === (page.details.engine ?? "kepler")))
+            onActivated: index => backend.setEngine(engines[index].name)
+        }
         FormCard.FormTextDelegate {
             readonly property var failing: page.brains.find(item => item.name === page.details.brain && item.paused)
 

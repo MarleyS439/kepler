@@ -58,9 +58,8 @@ WRITING_TOKENS = 2048
 # da primeira palavra; a maioria das habilidades já devolve bem menos, e o documento precisa do texto
 MAX_TOOL_RESULT_CHARS = 3000
 TOOL_RESULT_CHARS: Dict[str, int] = {"document": 4400, "filesystem": 6000, "terminal": 4000}
-# Resposta simples: passando disto, a geração para no fim da frase e o resto fica para um "continue".
-# O modelo pequeno obedece pouco a "seja breve", e cada token custa cerca de 0,1 s na CPU.
-SHORT_ANSWER_CHARS = 700
+# Resposta normal: permite respostas completas e úteis sem cortar ideias no meio.
+SHORT_ANSWER_CHARS = 4000
 # Habilidades de estado em tempo real: nunca podem ser substituídas por uma resposta antiga da memória
 _LIVE_SKILLS = frozenset({
     "terminal", "weather", "ports", "docker", "media", "timer",
@@ -69,7 +68,7 @@ _LIVE_SKILLS = frozenset({
 # Nome com que a memória pesquisável aparece entre as habilidades usadas (skills/policy.py)
 RECALL_SKILL = "memoria"
 # Quanto da pergunta uma anotação precisa conter para a resposta sair dela, sem ferramentas
-ANSWERED_COVERAGE = 0.75
+ANSWERED_COVERAGE = 0.85
 
 
 _FRESH_CODE_RE = re.compile(
@@ -78,7 +77,10 @@ _FRESH_CODE_RE = re.compile(
     r"|\b(?:codigo|script|programa|exemplo)\s+(?:em|de)\s+(?:python|java|js|javascript|html|css|bash|c|cpp|ts|go|rust)\b",
     re.IGNORECASE,
 )
-_MEMORY_HINT_RE = re.compile(r"\b(?:lembr\w*|antes|anterior|ontem|meu|minha|salvo|conversa)\b", re.IGNORECASE)
+_MEMORY_HINT_RE = re.compile(
+    r"\b(?:lembr\w*|antes|anterior\w*|ontem|meu|minha|meus|minhas|salvo|salvei|guardei|anot\w*|prefer\w*|conversa\w*|esquec\w*)\b",
+    re.IGNORECASE,
+)
 
 
 def _is_fresh_code(query: str) -> bool:
@@ -263,6 +265,23 @@ class Agent:
         HISTORY.append({"role": "assistant", "content": reply.text})
 
     def _converse(self, query: str, out: AgentOutput, reply: Reply, started: float, document: Optional[Path] = None) -> None:
+        # No modo Código (CLI/Desktop --code) usa sempre o motor Antigravity com proteção de sudo/comandos;
+        # fora dele, só usa se o usuário selecionou o motor nas configurações.
+        if not config.KONSTELA_MODE and not document:
+            from core import antigravity_engine
+
+            if antigravity_engine.should_use():
+                if antigravity_engine.run_turn(
+                    query,
+                    out,
+                    reply,
+                    system_prompt=config.build_system_prompt(),
+                    cancel_event=self._cancel_event,
+                ):
+                    if reply.text:
+                        HISTORY.append({"role": "assistant", "content": reply.text})
+                    return
+
         tools: List[Dict[str, Any]] = []
         question = query
         if document:
@@ -300,7 +319,7 @@ class Agent:
                 t["function"]["name"] in _LIVE_SKILLS or t["function"]["name"].startswith("mcp_")
                 for t in tools
             )
-            if not has_live_tool:
+            if not has_live_tool and _MEMORY_HINT_RE.search(normalize_input(query)):
                 question = self._recall(query, question, reply, out)
                 if reply.from_memory and not active_context.has_action_intent(query):
                     # "qual o IP do meu servidor?" com o IP anotado: oferecer a ferramenta de rede só faria o modelo
