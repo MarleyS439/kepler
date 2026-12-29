@@ -189,12 +189,22 @@ class FileSystemSkill(Skill):
         elif action == "scratch":
             self.SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
             sub = kwargs.get("subaction", "read")
-            filename = Path(kwargs.get("path") or "memo.txt").name
-            scratch_file = self.SCRATCH_DIR / filename
+            raw_name = Path(kwargs.get("path") or "memo.txt").name
+            if not raw_name or raw_name in (".", "..") or "/" in raw_name or "\\" in raw_name:
+                return "Erro: nome de rascunho inválido."
+            scratch_file = (self.SCRATCH_DIR / raw_name).resolve()
+            if not scratch_file.is_relative_to(self.SCRATCH_DIR.resolve()):
+                return "Erro: caminho de rascunho inválido."
+            filename = raw_name
 
             if sub == "write":
                 content = kwargs.get("content", "")
-                scratch_file.write_text(content, encoding="utf-8")
+                if len(content.encode("utf-8")) > self.MAX_WRITE_SIZE:
+                    return "Erro: rascunho excede o limite de tamanho (5 MB)."
+                flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(str(scratch_file), flags, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(content)
                 return f"Rascunho temporário salvo com sucesso em '{filename}' ({len(content)} caracteres)."
             elif sub == "clear":
                 cleared = 0
@@ -443,11 +453,16 @@ class FileSystemSkill(Skill):
             return "Não há edição anterior registrada para reverter."
         try:
             meta = _json.loads(UNDO_INDEX.read_text(encoding="utf-8"))
-            target = Path(str(meta["path"]))
-            backup = Path(str(meta["backup"]))
-            if not backup.is_file():
-                return "Arquivo de backup da última edição não encontrado."
-            target.write_text(backup.read_text(encoding="utf-8"), encoding="utf-8")
+            target = Path(str(meta["path"])).resolve()
+            backup = Path(str(meta["backup"])).resolve()
+            if not backup.is_relative_to(UNDO_DIR.resolve()) or not backup.is_file():
+                return "Arquivo de backup da última edição inválido ou não encontrado."
+            restored = backup.read_text(encoding="utf-8")
+            safe, reason = FileSystemSkill()._is_safe_write_path(target, restored)
+            if not safe or is_private_path(target):
+                audit_log("filesystem", "undo", str(target), f"BLOCKED: {reason or 'private_path'}")
+                return "🛡️ Bloqueio de Segurança: reversão impedida para este caminho."
+            target.write_text(restored, encoding="utf-8")
             backup.unlink(missing_ok=True)
             UNDO_INDEX.unlink(missing_ok=True)
             audit_log("filesystem", "undo", str(target), "ALLOWED")
@@ -507,10 +522,16 @@ class FileSystemSkill(Skill):
         if name_lower == ".env" or name_lower.startswith(".env."):
             return False, f"arquivo de segredos '{resolved.name}' bloqueado"
 
-        if any(tok in name_lower for tok in ("id_rsa", "id_ed25519", "id_ecdsa", "credentials", "secret")):
+        if name_lower in (".netrc", ".pgpass") or name_lower.endswith((".pem", ".key", ".p12", ".pfx", ".kdbx")):
+            return False, f"arquivo de credenciais '{resolved.name}' bloqueado"
+
+        if any(tok in name_lower for tok in ("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "credentials", "secret", "kwallet")):
             return False, f"arquivo potencialmente sensível '{resolved.name}' bloqueado"
 
         if p_str in {"/etc/shadow", "/etc/gshadow", "/etc/sudoers"} or p_str.startswith("/etc/sudoers.d/"):
             return False, "arquivo crítico de autenticação do sistema bloqueado"
+
+        if p_str.startswith("/proc/") and p_str.endswith("/environ"):
+            return False, "variáveis de ambiente de processo bloqueadas"
 
         return True, ""
