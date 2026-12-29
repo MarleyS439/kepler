@@ -5,6 +5,7 @@
 *.pem
 *.log
 .venv/
+.venv-antigravity/
 __pycache__/
 *.pyc
 .idea/

@@ -377,7 +377,7 @@ class Bridge:
 
     def _send_details(self) -> None:
         """Envia o que só aparece nas telas de configuração e de habilidades."""
-        from core import cloud
+        from core import antigravity_engine, cloud
         from skills.mcp import skill as mcp
 
         from ui.remote import pairing_uri, remote_gateway, render_qr_png, resolve_remote_host, tailscale_ip
@@ -418,6 +418,9 @@ class Bridge:
                  for server in mcp.servers()],
             mcp_error=mcp.config_error,
             brain=cloud.active() or "local",
+            engine=config.ENGINE,
+            active_engine=config.active_engine(),
+            antigravity_available=antigravity_engine.is_available(),
             brains=self._describe_brains(),
             wallet=wallet.available(),
             images_quota=self._image_quota(),
@@ -624,6 +627,12 @@ class Bridge:
         elif kind == "brain_model":
             threading.Thread(target=self._set_brain_model, args=(str(message.get("provider") or ""), str(message.get("model") or "")),
                              daemon=True, name="cerebro-modelo").start()
+        elif kind == "set_engine":
+            chosen = str(message.get("engine") or "kepler").strip().lower()
+            config.set_engine(chosen)
+            self.emit("notice", text=f"Motor do assistente: {'Antigravity' if config.ENGINE == 'antigravity' else 'Kepler padrão'}.", style="ok", quiet=True)
+            self.send_state()
+            self._send_details()
         elif kind == "image_account":
             threading.Thread(target=self._save_image_account, args=(str(message.get("account") or ""), str(message.get("token") or "")),
                              daemon=True, name="imagens-conta").start()

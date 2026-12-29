@@ -346,6 +346,23 @@ def wake_word() -> Tuple[str, Path]:
 BRAIN: str = str(settings.load().get("brain") or "local")
 # Modelo escolhido em cada serviço na nuvem
 BRAIN_MODELS: Dict[str, str] = dict(settings.load().get("brain_models") or {})
+# Motor de execução: "kepler" (padrão) ou "antigravity" (sempre usado no modo Código / CLI --code)
+ENGINE: str = str(settings.load().get("engine") or "kepler").strip().lower()
+if ENGINE not in ("kepler", "antigravity"):
+    ENGINE = "kepler"
+
+
+def set_engine(name: str) -> None:
+    """Escolhe o motor do assistente ('kepler' ou 'antigravity') e guarda a escolha."""
+    global ENGINE
+    val = (name or "kepler").strip().lower()
+    ENGINE = val if val in ("kepler", "antigravity") else "kepler"
+    settings.save(engine=ENGINE)
+
+
+def active_engine() -> str:
+    """Motor efetivo agora: no modo Código é sempre 'antigravity'."""
+    return "antigravity" if CODE_MODE else ENGINE
 
 
 def set_brain(name: str, model: str = "") -> None:

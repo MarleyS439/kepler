@@ -651,6 +651,11 @@ class Backend(QObject):
         """Modelo de um serviço na nuvem, sem mudar quem responde."""
         self.engine.send("brain_model", provider=provider, model=model)
 
+    @Slot(str)
+    def setEngine(self, engine: str) -> None:
+        """Alterna o motor do assistente ('kepler' ou 'antigravity')."""
+        self.engine.send("set_engine", engine=engine)
+
     @Slot(str, str)
     def saveImageAccount(self, account: str, token: str) -> None:
         """Conta e token da Cloudflare para gerar imagens; vão direto ao assistente, fora da conversa."""

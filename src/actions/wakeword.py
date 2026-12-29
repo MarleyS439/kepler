@@ -6,10 +6,40 @@ de áudio de 80ms a 16kHz mono. Permite ativação/desativação instantânea
 em tempo real ou parada do modo sentinela através de comandos ou teclas.
 """
 
+import fcntl
 import os
 import sys
+from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Optional
+from typing import Any, Optional, Tuple
+
+
+def _wake_lock_path() -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    if runtime and os.path.isdir(runtime):
+        return Path(runtime) / "kepler-wake.lock"
+    return Path(f"/tmp/kepler-wake-{os.getuid()}.lock")
+
+
+def _try_acquire_wake_lock(owner: str = "kepler") -> Tuple[Optional[int], str]:
+    """Trava exclusiva compartilhada com o Konstela para evitar dupla ativação por voz."""
+    path = _wake_lock_path()
+    fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        try:
+            holder = os.pread(fd, 128, 0).decode("utf-8", errors="ignore").strip()
+        except OSError:
+            holder = "outra instância"
+        os.close(fd)
+        return None, (holder or "outra instância")
+    try:
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, f"{owner}:{os.getpid()}\n".encode("utf-8"), 0)
+    except OSError:
+        pass
+    return fd, ""
 
 from rich.text import Text
 
@@ -90,6 +120,12 @@ class WakeWordDetector:
         if not self._is_enabled or not config.LISTEN_ENABLED or not self._ensure_model():
             return None
 
+        lock_fd, holder = _try_acquire_wake_lock("kepler")
+        if lock_fd is None:
+            label = "Konstela" if holder.startswith("konstela") else holder
+            notice(f"Escuta por palavra pausada: já está ativa em {label}.", "warn", "·")
+            return None
+
         import sounddevice as sd
 
         try:
@@ -115,6 +151,10 @@ class WakeWordDetector:
         except Exception as exc:
             notice(f"Detector da palavra de ativação: {exc}", "warn", "·")
         finally:
+            try:
+                os.close(lock_fd)
+            except OSError:
+                pass
             clear_line()
         return None
 
