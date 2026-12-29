@@ -23,8 +23,22 @@ def _wake_lock_path() -> Path:
 
 def _try_acquire_wake_lock(owner: str = "kepler") -> Tuple[Optional[int], str]:
     """Trava exclusiva compartilhada com o Konstela para evitar dupla ativação por voz."""
+    import stat
+
     path = _wake_lock_path()
-    fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags, 0o600)
+    except OSError:
+        return None, "arquivo de trava inválido"
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            os.close(fd)
+            return None, "arquivo de trava inseguro"
+    except OSError:
+        os.close(fd)
+        return None, "erro ao verificar trava"
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:

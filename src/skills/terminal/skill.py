@@ -28,7 +28,7 @@ class TerminalSkill(Skill):
 
     # Lista de padrões e comandos de alto risco bloqueados por segurança (nunca permitidos)
     DANGEROUS_PATTERNS: List[str] = [
-        r"\b(sudo|doas|su)\b",
+        r"\b(sudo|doas|su|pkexec|run0)\b",
         r"(?:^|[\s;|&`/\\])r['\"]?m\s+.*(-[a-zA-Z]*[rfRF]|--recursive|--force)",
         r"(?:^|[\s;|&`/\\])r['\"]?m\s+(?:-[a-zA-Z]+\s+)*(?:\.{1,2}(?:/\*?)?|/|~|\*|\$HOME|\$\{HOME\})(?:\s|$|[;|&])",
         r"\bfind\b.*(?:-delete|-exec\s+(?:/\S*/)?rm\b)",
@@ -42,8 +42,9 @@ class TerminalSkill(Skill):
         r"\b(shutdown|reboot|poweroff|halt|init\s+[06])\b",
         r"\bsystemctl\s+(poweroff|reboot|halt)\b",
         r":\(\)\s*\{\s*:\|:&\s*\};:",
-        # Qualquer shell após um pipe de download (sh, bash, zsh, dash, ksh...)
+        # Qualquer shell após um pipe de download ou substituição de processo (sh, bash, zsh, dash, ksh...)
         r"(curl|wget)\s+.*\|\s*[a-z]*sh\b",
+        r"\b(?:ba|z|da)?sh\s*<\s*\(\s*(?:curl|wget)\b",
         # chmod com permissões perigosas (aceita zeros à esquerda e flags intermediárias) sobre raiz/home/cwd
         r"\bchmod\s+(?:-[a-zA-Z]+\s+)*0*(?:777|000)\s+(?:/|~|\$HOME|\.)",
         # chown recursivo (flag em qualquer posição) sobre raiz ou home
@@ -212,6 +213,9 @@ class TerminalSkill(Skill):
             svc = svc.strip().replace("service ", "").replace("systemctl ", "").replace("status ", "").replace(".service", "")
             if not svc:
                 return "Erro: Especifique o nome do serviço a ser verificado (ex: 'mariadb', 'docker', 'ollama')."
+            if svc.startswith("-") or not re.fullmatch(r"[A-Za-z0-9@._:-]+", svc):
+                audit_log("terminal", "service", svc, "BLOCKED: invalid_service_name")
+                return "Erro: Nome de serviço inválido."
 
             try:
                 # Verifica status oficial via systemd
@@ -392,6 +396,8 @@ class TerminalSkill(Skill):
         index, subcommand = 0, ""
         while index < len(args):
             token = args[index]
+            if token in ("-c", "--config-env") or token.startswith(("-c=", "--config-env=")):
+                return False
             if token == "-C":
                 index += 2
                 continue

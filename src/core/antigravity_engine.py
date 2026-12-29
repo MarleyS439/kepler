@@ -14,9 +14,11 @@ Características:
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import threading
@@ -35,43 +37,70 @@ _FIRST_TOKEN_TIMEOUT = 40.0
 _HARD_BLOCK_CMD_RE = re.compile(
     r"(?:^|[\s;|&`/\\])(?:sudo|su|pkexec|doas|run0)\b|"
     r"(?:^|[\s;|&`/\\])r['\"]?m\s+.*(-[a-zA-Z]*[rfRF]|--recursive|--force)\s+(?:/|~|\$HOME|\$\{HOME\}|\.\.?)(?:\s|$|[;|&/])|"
-    r"(?:^|[\s;|&`/\\])(?:mkfs(?:\.[a-z0-9]+)?|wipefs|fdisk|parted|sfdisk)\b|"
+    r"(?:^|[\s;|&`/\\])(?:mkfs(?:\.[a-z0-9]+)?|wipefs|fdisk|parted|sfdisk|shutdown|reboot|poweroff|halt)\b|"
     r"\bdd\s+.*of=/dev/|"
-    r"\bchmod\s+(-[a-zA-Z]*R[a-zA-Z]*\s+)?777\s+/|"
+    r"\bchmod\s+(-[a-zA-Z]*R[a-zA-Z]*\s+)?0*777\s+/|"
     r"\bchown\s+-[a-zA-Z]*R[a-zA-Z]*\s+.*\s+/|"
     r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:|"
-    r"\b(?:curl|wget)\b[^|;\n]*\|\s*(?:sh|bash|zsh|dash|python3?)\b|"
-    r"/etc/(?:shadow|sudoers|passwd|gshadow)|"
-    r"~/\.(?:ssh|gnupg|aws)|"
-    r"/\.ssh/|/\.gnupg/",
+    r"\b(?:curl|wget)\b[^|;\n]*\|\s*(?:[a-z]*sh|python3?|perl|ruby|node)\b|"
+    r"\b(?:bash|sh|zsh|dash)\s*<\s*\(\s*(?:curl|wget)\b|"
+    r"\bfind\b.*\s-(?:delete|exec|execdir|ok|okdir|fprint|fprintf|fls)\b|"
+    r"/etc/(?:shadow|sudoers|passwd|gshadow|ssl/private)|"
+    r"/proc/(?:\d+|self)/environ\b|"
+    r"(?:^|[\s/'\"])\.env(?:\.[A-Za-z0-9_-]+)?(?:\s|$|['\"/])|"
+    r"~/\.(?:ssh|gnupg|aws|netrc|pgpass)|"
+    r"/\.ssh/|/\.gnupg/|/\.netrc\b|/\.pgpass\b|kwallet|"
+    r"\bgit\b.*\s(?:-c|--config-env)(?:\s|=)|"
+    r"\bgit\b.*\s--(?:output|ext-diff|textconv)(?:\s|=)",
     re.IGNORECASE,
 )
 
 # Inspeções de leitura/teste seguras que não precisam de confirmação manual
 _READONLY_CMD_RE = re.compile(
     r"^\s*(?:git\s+(?:status|diff|log|branch|show|rev-parse)|"
-    r"ls(?:\s+-[lahtr]+)?|pwd|whoami|uname|cat|head|tail|wc|rg|grep|find\s+[^;|&]*(?!-delete|-exec)|"
+    r"ls(?:\s+-[lahtr]+)?|pwd|whoami|uname|cat|head|tail|wc|rg|grep|find|"
     r"python3?\s+-m\s+(?:py_compile|unittest)|pytest|ruff\s+check)\b",
     re.IGNORECASE,
 )
 
 _PRIVATE_PATH_RE = re.compile(
-    r"(?:^|/)(?:\.ssh|\.gnupg|\.aws|\.kube|\.config/kwallet|\.env(?:\..+)?|id_rsa|id_ed25519|authorized_keys)$|"
-    r"^/etc/(?:shadow|sudoers|gshadow|ssl/private)",
+    r"(?:^|/)(?:\.ssh|\.gnupg|\.aws|\.kube|\.config/kwallet|\.env(?:\..+)?|"
+    r"\.netrc|\.pgpass|\.bashrc|\.bash_profile|\.profile|\.zshrc|\.zshenv|"
+    r"\.git/(?:hooks|config)|id_rsa|id_ed25519|id_ecdsa|id_dsa|authorized_keys)$|"
+    r"\.(?:pem|p12|pfx|kdbx)$|"
+    r"^/etc/(?:shadow|sudoers|passwd|gshadow|ssl/private)|"
+    r"^/proc/(?:\d+|self)/environ$",
     re.IGNORECASE,
 )
+
+_CRITICAL_WRITE_NAMES = frozenset({
+    ".bashrc", ".bash_profile", ".bash_login", ".profile",
+    ".zshrc", ".zshenv", ".pam_environment", "authorized_keys",
+})
 
 
 def is_private_path_str(raw_path: str) -> bool:
     """Bloqueia leitura/escrita de segredos, chaves SSH, KWallet e arquivos críticos do sistema."""
     text = (raw_path or "").strip()
-    if not text:
+    if not text or "\x00" in text:
         return True
     expanded = os.path.expanduser(text)
     normalized = expanded.replace("\\", "/")
     if _PRIVATE_PATH_RE.search(normalized):
         return True
-    if any(tok in normalized.lower() for tok in ("/.env", "shadow", "sudoers", "kwallet", ".ssh/", ".gnupg/")):
+    parts_low = {p.lower() for p in normalized.split("/") if p}
+    if parts_low & {".ssh", ".gnupg", ".aws", ".kube", "kwallet"}:
+        return True
+    if "/.git/hooks/" in normalized.lower() or normalized.lower().endswith("/.git/config"):
+        return True
+    return False
+
+
+def _is_critical_write_target(fp: Path) -> bool:
+    if fp.name in _CRITICAL_WRITE_NAMES:
+        return True
+    norm = str(fp).replace("\\", "/").lower()
+    if "/.git/hooks/" in norm or norm.endswith("/.git/config") or norm.endswith("/.git/hooks"):
         return True
     return False
 
@@ -88,9 +117,13 @@ def check_command_safety(command: str) -> Tuple[str, str]:
         return "block", "Comando vazio."
     if _HARD_BLOCK_CMD_RE.search(cmd):
         return "block", "Comando bloqueado por segurança (escalação de privilégio, comando destrutivo ou caminho sensível)."
-    if any(sep in cmd for sep in (";", "&&", "||", "`", "$(")):
+    if any(sep in cmd for sep in (";", "&&", "||", "`", "$(", "<(", ">(", "\n", "\r")):
         return "confirm", "Comando encadeado exige confirmação."
-    if _READONLY_CMD_RE.match(cmd) and not any(bad in cmd for bad in (" -delete", " -exec", " >", ">>")):
+    if any(ch in cmd for ch in (">", "<", "|")):
+        return "confirm", "Redirecionamento ou pipe exige confirmação."
+    if _READONLY_CMD_RE.match(cmd):
+        if re.search(r"\bfind\b", cmd, re.IGNORECASE) and re.search(r"\s-(?:delete|exec|execdir|ok|okdir|fprint|fprintf|fls)\b", cmd, re.IGNORECASE):
+            return "block", "Opção perigosa em find bloqueada."
         return "allow", "Inspeção/teste seguro."
     return "confirm", "Execução de comando exige confirmação."
 
@@ -145,23 +178,81 @@ def should_use() -> bool:
     return getattr(config, "ENGINE", "kepler") == "antigravity" and is_available()
 
 
+_ALLOWED_PROXY_BASES = frozenset({
+    "https://api.groq.com/openai/v1",
+    "https://api.openai.com/v1",
+})
+_ALLOWED_PROXY_PATHS = frozenset({
+    "/chat/completions",
+    "/responses",
+    "/models",
+    "/embeddings",
+})
+_MAX_PROXY_BODY_BYTES = 8 * 1024 * 1024
+_SECRET_ENV_KEYS = frozenset({
+    "GEMINI_API_KEY",
+    "GROQ_API_KEY",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GOOGLE_API_KEY",
+})
+
+
 class _LocalAuthProxy:
     """Proxy efêmero só em 127.0.0.1 para injetar Authorization Bearer em APIs OpenAI-compatíveis."""
 
     def __init__(self, target_base_url: str, api_key: str) -> None:
-        self._target_base = target_base_url.rstrip("/")
+        normalized = (target_base_url or "").strip().rstrip("/")
+        if normalized not in _ALLOWED_PROXY_BASES:
+            raise ValueError(f"Destino de proxy não permitido: {target_base_url}")
+        self._target_base = normalized
         self._api_key = api_key
+        self._token = secrets.token_urlsafe(24)
+        self._prefix = f"/{self._token}/v1"
         parent = self
 
         class _Handler(BaseHTTPRequestHandler):
             def log_message(self, *_args: Any) -> None:
                 pass
 
+            def _send_json_error(self, code: int, message: str) -> None:
+                msg = json.dumps({"error": {"message": message}}).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(msg)))
+                self.end_headers()
+                self.wfile.write(msg)
+
             def do_POST(self) -> None:
-                length = int(self.headers.get("Content-Length") or 0)
+                port = parent._server.server_address[1]
+                host_hdr = (self.headers.get("Host") or "").strip().lower()
+                if host_hdr not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+                    self._send_json_error(403, "Forbidden host")
+                    return
+                if "?" in self.path or "#" in self.path or "\\" in self.path or ".." in self.path or "%2e" in self.path.lower() or "%2f" in self.path.lower():
+                    self._send_json_error(400, "Invalid path")
+                    return
+                if not self.path.startswith(parent._prefix + "/"):
+                    self._send_json_error(403, "Unauthorized")
+                    return
+                tok_part = self.path[1:].split("/", 1)[0]
+                if not hmac.compare_digest(tok_part, parent._token):
+                    self._send_json_error(403, "Unauthorized")
+                    return
+                suffix = self.path[len(parent._prefix):]
+                if suffix not in _ALLOWED_PROXY_PATHS:
+                    self._send_json_error(404, "Endpoint not allowed")
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    self._send_json_error(400, "Invalid Content-Length")
+                    return
+                if length < 0 or length > _MAX_PROXY_BODY_BYTES:
+                    self._send_json_error(413, "Payload too large")
+                    return
                 body = self.rfile.read(length)
-                suffix = self.path.removeprefix("/v1")
-                url = parent._target_base + (suffix if suffix.startswith("/") else "/" + suffix)
+                url = parent._target_base + suffix
                 req = urllib.request.Request(
                     url,
                     data=body,
@@ -174,29 +265,24 @@ class _LocalAuthProxy:
                 )
                 try:
                     with urllib.request.urlopen(req, timeout=40) as resp:
-                        data = resp.read()
+                        data = resp.read(_MAX_PROXY_BODY_BYTES)
                         self.send_response(resp.status)
                         self.send_header("Content-Type", resp.headers.get("Content-Type", "application/json"))
                         self.send_header("Content-Length", str(len(data)))
                         self.end_headers()
                         self.wfile.write(data)
                 except urllib.error.HTTPError as exc:
-                    data = exc.read()
+                    data = exc.read(1024 * 1024)
                     self.send_response(exc.code)
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
-                except Exception as exc:
-                    msg = json.dumps({"error": {"message": str(exc)}}).encode("utf-8")
-                    self.send_response(502)
-                    self.send_header("Content-Type", "application/json")
-                    self.send_header("Content-Length", str(len(msg)))
-                    self.end_headers()
-                    self.wfile.write(msg)
+                except Exception:
+                    self._send_json_error(502, "Upstream request failed")
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self.base_url = f"http://127.0.0.1:{self._server.server_address[1]}/v1"
+        self.base_url = f"http://127.0.0.1:{self._server.server_address[1]}{self._prefix}"
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True, name="kp-auth-proxy")
         self._thread.start()
 
@@ -411,9 +497,17 @@ def _worker_main() -> int:
         return box[0]
 
     def _build_code_tools() -> List[Callable[..., Any]]:
+        ws_root = Path(workspace).resolve()
+
         def _resolve(path_str: str) -> Path:
             p = Path(os.path.expanduser(path_str))
-            return p if p.is_absolute() else (Path(workspace) / p).resolve()
+            return (p if p.is_absolute() else (ws_root / p)).resolve()
+
+        def _inside_workspace(fp: Path) -> bool:
+            try:
+                return fp.is_relative_to(ws_root)
+            except ValueError:
+                return False
 
         def read_file(path: str, max_chars: int = 16000) -> str:
             """Lê o conteúdo de um arquivo do projeto (bloqueia arquivos privados como .ssh, .env e /etc/shadow)."""
@@ -434,13 +528,20 @@ def _worker_main() -> int:
             t0 = time.monotonic()
             emit("tool_start", name="code.write_file", args={"path": path})
             try:
-                fp = _resolve(path)
-                if is_private_path_str(path) or is_private_path_str(str(fp)):
+                raw_target = Path(os.path.expanduser(path))
+                candidate = raw_target if raw_target.is_absolute() else (ws_root / raw_target)
+                fp = candidate.resolve()
+                if is_private_path_str(path) or is_private_path_str(str(fp)) or _is_critical_write_target(fp):
                     return "Bloqueado por segurança: não é permitido gravar em caminho sensível."
-                if not str(fp).startswith(str(Path(workspace).resolve())):
+                if not _inside_workspace(fp):
                     return "Bloqueado: escrita restrita ao workspace do projeto."
+                if candidate.is_symlink() and not _inside_workspace(candidate.resolve()):
+                    return "Bloqueado: link simbólico aponta para fora do workspace."
                 fp.parent.mkdir(parents=True, exist_ok=True)
-                fp.write_text(content, encoding="utf-8")
+                flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(str(fp), flags, 0o644)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(content)
                 return f"Arquivo salvo: {fp}"
             finally:
                 emit("tool_end", name="code.write_file", result="ok", seconds=round(time.monotonic() - t0, 2))
@@ -451,16 +552,19 @@ def _worker_main() -> int:
             emit("tool_start", name="code.edit_file", args={"path": path})
             try:
                 fp = _resolve(path)
-                if is_private_path_str(path) or is_private_path_str(str(fp)):
+                if is_private_path_str(path) or is_private_path_str(str(fp)) or _is_critical_write_target(fp):
                     return "Bloqueado por segurança: caminho sensível."
-                if not str(fp).startswith(str(Path(workspace).resolve())):
+                if not _inside_workspace(fp):
                     return "Bloqueado: edição restrita ao workspace do projeto."
                 if not fp.is_file():
                     return f"Arquivo não encontrado: {path}"
                 text = fp.read_text(encoding="utf-8", errors="replace")
                 if target not in text:
                     return "Trecho alvo não encontrado no arquivo."
-                fp.write_text(text.replace(target, replacement, 1), encoding="utf-8")
+                flags = os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(str(fp), flags)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(text.replace(target, replacement, 1))
                 return f"Trecho atualizado em {fp}"
             finally:
                 emit("tool_end", name="code.edit_file", result="ok", seconds=round(time.monotonic() - t0, 2))
@@ -471,7 +575,7 @@ def _worker_main() -> int:
             emit("tool_start", name="code.list_files", args={"subdir": subdir})
             try:
                 base = _resolve(subdir)
-                if is_private_path_str(str(base)) or not base.is_dir():
+                if is_private_path_str(subdir) or is_private_path_str(str(base)) or not base.is_dir():
                     return f"Diretório inválido: {subdir}"
                 items: List[str] = []
                 skip = {".git", ".venv", ".venv-antigravity", "__pycache__", "node_modules"}
@@ -496,9 +600,11 @@ def _worker_main() -> int:
                     return f"Bloqueado por segurança: {reason}"
                 if status == "confirm" and not _ask_confirm(command):
                     return "Comando negado pelo usuário."
+                clean_env = {k: v for k, v in os.environ.items() if k not in _SECRET_ENV_KEYS}
                 proc = subprocess.run(
                     ["bash", "-c", command],
-                    cwd=workspace,
+                    cwd=str(ws_root),
+                    env=clean_env,
                     capture_output=True,
                     text=True,
                     timeout=60,
