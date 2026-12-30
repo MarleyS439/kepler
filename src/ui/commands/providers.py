@@ -34,6 +34,7 @@ def _brain(arg: str) -> None:
         if choice in ("ollama", "llamafile"):
             rt.config.set_local_backend(choice)
         rt.config.set_brain("local")
+        fast_cache.clear()
         rt.llm.warmup_async()
         rt.notice(f"Respondendo com o modelo local ({rt.config.local_model_label()}).")
         return
@@ -45,6 +46,7 @@ def _brain(arg: str) -> None:
         rt.notice(f"Falta a chave do {info.label}: /key {info.name} <chave>, ou em Configurações → Quem responde. Crie em {info.keys_url}.", "warn", "·")
         return
     rt.config.set_brain(info.name, words[1] if len(words) > 1 else "")
+    fast_cache.clear()
     # Escolher de novo é pedir para tentar já, sem esperar a pausa depois de uma falha
     cloud.resume(info.name)
     rt.llm.warmup_async()

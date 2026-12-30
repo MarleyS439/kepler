@@ -467,6 +467,12 @@ def set_brain(name: str, model: str = "") -> None:
     if model and name != "local":
         BRAIN_MODELS[name] = model
     settings.save(brain=name, brain_models=BRAIN_MODELS)
+    try:
+        from memory.memory import refresh_system_prompt
+
+        refresh_system_prompt()
+    except Exception:
+        pass
 
 
 def set_local_backend(backend: str) -> str:

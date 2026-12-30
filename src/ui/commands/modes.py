@@ -222,6 +222,8 @@ def _llamafile(arg: str) -> None:
 
     if low in ("on", "start", "iniciar", "ativar"):
         rt.config.set_local_backend("llamafile")
+        if rt.config.BRAIN != "local":
+            rt.config.set_brain("local")
         fast_cache.clear()
         activity.start("Iniciando llamafile")
         try:
@@ -237,6 +239,8 @@ def _llamafile(arg: str) -> None:
         target_url = raw.split(None, 1)[1].strip() if low.startswith("url ") else raw
         rt.config.set_llamafile_url(target_url)
         rt.config.set_local_backend("llamafile")
+        if rt.config.BRAIN != "local":
+            rt.config.set_brain("local")
         fast_cache.clear()
         rt.notice(f"Motor local: llamafile via servidor externo ({rt.config.LLAMAFILE_URL}).")
         return
@@ -247,6 +251,8 @@ def _llamafile(arg: str) -> None:
         rt.notice(str(exc), "error", "✗")
         return
     rt.config.set_local_backend("llamafile")
+    if rt.config.BRAIN != "local":
+        rt.config.set_brain("local")
     fast_cache.clear()
     rt.llm.warmup_async()
     rt.notice(f"{msg} (motor local alternado para llamafile; iniciando em segundo plano)")
@@ -272,10 +278,17 @@ def _model(arg: str) -> None:
     if rt.config.OLLAMA_MODEL == previous and not previous.lower().startswith(arg.lower()):
         rt.notice(message, "error", "✗")
         return
+    switched_provider = False
+    if rt.config.LOCAL_BACKEND != "ollama":
+        rt.config.set_local_backend("ollama")
+    if rt.config.BRAIN != "local":
+        rt.config.set_brain("local")
+        switched_provider = True
     settings.save(model=rt.config.OLLAMA_MODEL)
     fast_cache.clear()
     rt.llm.warmup_async()
-    rt.notice(f"{message} (carregando em segundo plano)")
+    extra = " · provedor alterado para Local (Ollama)" if switched_provider else ""
+    rt.notice(f"{message}{extra} (carregando em segundo plano)")
 
 
 def _performance(arg: str) -> None:

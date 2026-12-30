@@ -233,6 +233,50 @@ class KeplerCodeToolsTests(unittest.TestCase):
             finally:
                 config.CODE_MODE, config.CODE_APPROVAL, config.CODE_WORKSPACE = prev
 
+    def test_switching_to_local_model_from_gemini_updates_brain_and_engine_mid_session(self) -> None:
+        from core import cloud
+        from ui import commands
+
+        prev = (
+            config.CODE_MODE,
+            config.BRAIN,
+            config.LOCAL_BACKEND,
+            config.OLLAMA_MODEL,
+            config.CODE_ENGINE_OVERRIDE,
+            config.OFFLINE_MODE,
+        )
+        try:
+            config.CODE_MODE = True
+            config.OFFLINE_MODE = False
+            config.CODE_ENGINE_OVERRIDE = ""
+            config.BRAIN = "gemini"
+            config.LOCAL_BACKEND = "llamafile"
+            self.assertEqual(config.active_engine(), "antigravity")
+
+            with (
+                patch.object(config, "get_available_models", return_value=["qwen2.5-coder:3b"]),
+                patch("core.settings.save"),
+                patch("core.llm.warmup_async"),
+                patch("ui.commands._runtime.notice"),
+            ):
+                handled = commands.handle_command("/model qwen2.5-coder:3b")
+
+            self.assertTrue(handled)
+            self.assertEqual(config.BRAIN, "local")
+            self.assertEqual(config.LOCAL_BACKEND, "ollama")
+            self.assertEqual(config.OLLAMA_MODEL, "qwen2.5-coder:3b")
+            self.assertEqual(cloud.answering(), "")
+            self.assertEqual(config.active_engine(), "kepler")
+        finally:
+            (
+                config.CODE_MODE,
+                config.BRAIN,
+                config.LOCAL_BACKEND,
+                config.OLLAMA_MODEL,
+                config.CODE_ENGINE_OVERRIDE,
+                config.OFFLINE_MODE,
+            ) = prev
+
 
 if __name__ == "__main__":
     unittest.main()
