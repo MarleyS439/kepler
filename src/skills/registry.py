@@ -116,6 +116,8 @@ class SkillRegistry:
         from config import config
         if config.KONSTELA_MODE and skill_name not in config.KONSTELA_SKILLS:
             return "No modo navegador do Konstela, apenas ações do navegador e pesquisa na web estão ativas."
+        if config.CODE_MODE and skill_name not in config.CODE_SKILLS:
+            return "No modo Kepler Code, apenas ferramentas de código, arquivos, terminal e pesquisa estão ativas."
         if config.OFFLINE_MODE and skill_name in config.ONLINE_SKILLS:
             return (
                 f"Aviso: A ferramenta '{skill_name}' está desativada no momento "
@@ -229,6 +231,8 @@ class SkillRegistry:
         available_names = [name for name, skill in self._skills.items() if policy.own_level(name) != policy.OFF and skill.available()]
         if config.KONSTELA_MODE:
             available_names = [name for name in available_names if name in config.KONSTELA_SKILLS]
+        elif config.CODE_MODE:
+            available_names = [name for name in available_names if name in config.CODE_SKILLS]
         if query:
             target_skills = intent_router.filter_skills(query, available_names, is_offline=config.OFFLINE_MODE)
         else:

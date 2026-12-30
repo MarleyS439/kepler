@@ -91,6 +91,33 @@ def _is_fresh_code(query: str) -> bool:
     return bool(_FRESH_CODE_RE.search(norm) and not _MEMORY_HINT_RE.search(norm))
 
 
+_WORKSPACE_ACTION_RE = re.compile(
+    r"(?:\b[\w.-]+\.(?:py|qml|js|ts|tsx|jsx|java|c|cpp|h|hpp|rs|go|sh|json|toml|ya?ml|md|html|css|sql)\b)|"
+    r"\b(?:arquivo|arquivos|pasta|diretorio|repositorio|projeto|workspace|git|diff|branch|commit|"
+    r"edite|editar|altera|altere|modifique|corrija|corrigir|conserte|salve|salvar|grave|gravar|"
+    r"rode|rodar|execute|executar|teste|testes|pytest|unittest|ruff|linter|build|compile|leia|ler|liste|buscar|busque|"
+    r"aqui\s+na\s+pasta|neste\s+projeto|nesse\s+projeto|neste\s+repo)\b",
+    re.IGNORECASE,
+)
+
+
+_SNIPPET_ONLY_RE = re.compile(
+    r"\b(?:quero|me\s+d[ae]|mostr[ae]|explic[ae]|exemplo\s+de|como\s+(?:fazer|escrever|implementar|funciona))\b.*"
+    r"\b(?:codigo|programa|script|funcao|classe|algoritmo|exemplo|python|java|javascript|typescript|rust|go|sql|html|css|bash|shell)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_code_snippet_only(query: str, hints: str = "") -> bool:
+    """Verdadeiro quando o usuário pediu apenas um exemplo/explicação de código sem mexer no projeto."""
+    if hints:
+        return False
+    norm = normalize_input(query)
+    if _WORKSPACE_ACTION_RE.search(norm):
+        return False
+    return _is_fresh_code(query) or bool(_SNIPPET_ONLY_RE.search(norm))
+
+
 class _HeldOutput:
     """Repassa os eventos, mas guarda o texto: se o modelo errar o gráfico, a resposta errada nem aparece."""
 
@@ -237,7 +264,7 @@ class Agent:
         # Alguns comandos diretos consultam a internet e levam alguns segundos
         out.thinking("Pensando")
         source, answer = "instantâneo", handle_deterministic_command(query)
-        if not answer and not config.KONSTELA_MODE and not _is_fresh_code(query):
+        if not answer and not config.KONSTELA_MODE and not config.CODE_MODE and not _is_fresh_code(query):
             source, answer = "cache", fast_cache.get(query)
         if not answer:
             return False
@@ -332,23 +359,30 @@ class Agent:
 
         native_search = cloud.has_native_search()
 
+        hints = ""
         if config.CODE_MODE and not document:
             hints = locate_code_hints(query)
             if hints:
                 question = f"{question}\n\n[Pistas no repositório atual]\n{hints}"
 
         turn_start = len(HISTORY) - 1
-        # No modo Kepler Code (motor Python / offline / llamafile), filesystem e terminal ficam sempre disponíveis
-        # para permitir inspecionar, editar e testar o projeto em qualquer turno de engenharia.
+        # No modo Kepler Code (motor Python / offline / llamafile):
+        # - Pedidos puros de exemplo/snippet de código (sem citar arquivo, pasta, git, teste ou edição no projeto)
+        #   rodam sem schemas de ferramentas para evitar que modelos pequenos (3B) inventem JSON de tool falsa.
+        # - Qualquer tarefa sobre o projeto/workspace garante filesystem e terminal disponíveis.
+        snippet_only = config.CODE_MODE and not document and _is_code_snippet_only(query, hints)
         if config.CODE_MODE:
-            present = {t["function"]["name"] for t in tools}
-            missing = {"filesystem", "terminal"} - present
-            if missing:
-                tools = list(tools) + [t for t in registry.to_ollama_tools() if t["function"]["name"] in missing]
+            if snippet_only:
+                tools = []
+            else:
+                present = {t["function"]["name"] for t in tools}
+                missing = {"filesystem", "terminal"} - present
+                if missing:
+                    tools = list(tools) + [t for t in registry.to_ollama_tools() if t["function"]["name"] in missing]
         if native_search and tools:
             tools = [t for t in tools if t["function"]["name"] != "browser"]
 
-        all_available_tools = registry.to_ollama_tools() if (asks_tools or config.CODE_MODE) else []
+        all_available_tools = registry.to_ollama_tools() if (asks_tools or (config.CODE_MODE and not snippet_only)) else []
         present_names = {t["function"]["name"] for t in tools}
         extra_tool_names: List[str] = [
             t["function"]["name"] for t in all_available_tools if t["function"]["name"] not in present_names

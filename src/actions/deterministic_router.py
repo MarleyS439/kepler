@@ -449,24 +449,29 @@ def handle_deterministic_command(query: str) -> Optional[str]:
     text = _SUFFIX_RE.sub("", _PREFIX_RE.sub("", text))
     folded = fold(text)
 
-    from skills.ktasks import requests as ktasks
-    from skills.news import requests as news
-    from skills.nextcloud import requests as agenda
+    from config import config
 
-    # Com a integração ligada, os pedidos de tarefas vão para o KTasks, a não ser que a frase cite o Nextcloud
-    tasks_run = ktasks.router_for(text, _run)
-    from skills.eyes import requests as eyes_requests
-    from skills.image import requests as image_requests
-    from skills.konstela import requests as konstela_requests
-    from skills.plot import requests as plot_requests
-    from skills.song import requests as song_requests
+    if config.CODE_MODE:
+        answer = algebra.solve(folded)
+    else:
+        from skills.ktasks import requests as ktasks
+        from skills.news import requests as news
+        from skills.nextcloud import requests as agenda
 
-    answer = (_pending_search(text, folded) or agenda.answer_pending(text, tasks_run) or konstela_requests.handle(text, _run)
-              or eyes_requests.handle(text, _run)
-              or song_requests.handle(text, _run)
-              # Antes das imagens: "desenhe o gráfico de x²" é gráfico, não ilustração
-              or plot_requests.handle(text, _run) or algebra.solve(folded) or image_requests.handle(text, _run)
-              or ktasks.handle(text, _run) or news.handle(text, _run))
+        # Com a integração ligada, os pedidos de tarefas vão para o KTasks, a não ser que a frase cite o Nextcloud
+        tasks_run = ktasks.router_for(text, _run)
+        from skills.eyes import requests as eyes_requests
+        from skills.image import requests as image_requests
+        from skills.konstela import requests as konstela_requests
+        from skills.plot import requests as plot_requests
+        from skills.song import requests as song_requests
+
+        answer = (_pending_search(text, folded) or agenda.answer_pending(text, tasks_run) or konstela_requests.handle(text, _run)
+                  or eyes_requests.handle(text, _run)
+                  or song_requests.handle(text, _run)
+                  # Antes das imagens: "desenhe o gráfico de x²" é gráfico, não ilustração
+                  or plot_requests.handle(text, _run) or algebra.solve(folded) or image_requests.handle(text, _run)
+                  or ktasks.handle(text, _run) or news.handle(text, _run))
     if answer:
         return answer
     for pattern, handler in _RULES:
@@ -480,4 +485,6 @@ def handle_deterministic_command(query: str) -> Optional[str]:
         response = handler(_Request(match, text))
         if response:
             return response
+    if config.CODE_MODE:
+        return None
     return agenda.handle(text, tasks_run)
