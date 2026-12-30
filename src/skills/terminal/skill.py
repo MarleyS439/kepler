@@ -299,7 +299,22 @@ class TerminalSkill(Skill):
                 audit_log("terminal", "exec", cmd, f"BLOCKED: {reason}")
                 return f"🛡️ Bloqueio de Segurança: O comando '{cmd}' foi impedido ({reason})."
 
-            if self._requires_confirmation(cmd) and not self._confirm_destructive_command(cmd):
+            from config import config
+
+            code_approved = bool(kwargs.get("_code_approved", False))
+            if config.CODE_MODE:
+                from core import code_tools
+
+                status, code_reason = code_tools.check_command_safety(
+                    cmd, approval_mode=getattr(config, "CODE_APPROVAL", "ask")
+                )
+                if status == "block":
+                    audit_log("terminal", "exec", cmd, f"BLOCKED_CODE_MODE: {code_reason}")
+                    return f"🛡️ {code_reason}"
+                if status == "confirm" and not code_approved and not self._confirm_destructive_command(cmd):
+                    audit_log("terminal", "exec", cmd, "DENIED_BY_USER")
+                    return f"🛡️ Autorização Negada: O comando '{cmd}' exige confirmação explícita do usuário e foi cancelado."
+            elif self._requires_confirmation(cmd) and not self._confirm_destructive_command(cmd):
                 audit_log("terminal", "exec", cmd, "DENIED_BY_USER")
                 return f"🛡️ Autorização Negada: O comando '{cmd}' exige confirmação explícita do usuário e foi cancelado."
 
@@ -308,21 +323,23 @@ class TerminalSkill(Skill):
             try:
                 from core.agent import agent
 
+                run_cwd = str(config.active_workspace()) if config.CODE_MODE else str(os.path.expanduser("~"))
+                run_timeout = 30.0 if config.CODE_MODE else 8.0
                 proc = subprocess.Popen(
                     cmd,
                     shell=True,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     text=True,
-                    cwd=str(os.path.expanduser("~")),
+                    cwd=run_cwd,
                 )
                 agent.register_process(proc)
                 try:
-                    stdout, stderr = proc.communicate(timeout=8.0)
+                    stdout, stderr = proc.communicate(timeout=run_timeout)
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.communicate()
-                    return f"Tempo limite esgotado (8s) na execução de: {cmd}"
+                    return f"Tempo limite esgotado ({int(run_timeout)}s) na execução de: {cmd}"
                 finally:
                     agent.unregister_process(proc)
                 output = (stdout or "").strip() or (stderr or "").strip()

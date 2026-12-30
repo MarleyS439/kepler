@@ -188,8 +188,12 @@ KONSTELA_SKILLS = frozenset({"konstela", "browser"})
 KONSTELA_MODE: bool = False    # Ativo apenas quando embutido no painel lateral do navegador Konstela
 OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e clima
 WAKEWORD_ENABLED: bool = False # Se True, aguarda a palavra de ativação antes de abrir o microfone
-# Modo de programação no terminal (kp code): ativado automaticamente fora da janela (--bridge)
+# Modo de programação no terminal (kepler-code / kp code): ativado automaticamente fora da janela (--bridge)
 CODE_MODE: bool = False
+_saved_approval = str(os.getenv("KEPLER_CODE_APPROVAL") or settings.load().get("code_approval") or "ask").strip().lower()
+CODE_APPROVAL: str = _saved_approval if _saved_approval in ("ask", "auto-edit", "plan") else "ask"
+CODE_WORKSPACE: str = ""
+CODE_ENGINE_OVERRIDE: str = ""
 # A resposta aparece numa janela que mostra Markdown (src/desktop); definido pela ponte com a janela
 RICH_REPLIES: bool = False
 # Raciocínio antes de responder ("thinking"), nos modelos que têm esse modo. Desligado por padrão: na CPU,
@@ -367,8 +371,93 @@ def set_engine(name: str) -> None:
 
 
 def active_engine() -> str:
-    """Motor efetivo agora: no modo Código é sempre 'antigravity'."""
-    return "antigravity" if CODE_MODE else ENGINE
+    """Motor efetivo agora.
+
+    No modo Código: respeita override explícito (`/engine kepler|antigravity`).
+    Sem override: usa Antigravity SDK para APIs na nuvem (Gemini/Groq/OpenAI) e
+    Kepler Python nativo para modelos locais offline (Ollama/llamafile), onde o
+    tool-calling nativo `/api/chat` é mais rápido e confiável em CPU.
+    """
+    if CODE_MODE:
+        if CODE_ENGINE_OVERRIDE:
+            return CODE_ENGINE_OVERRIDE
+        if OFFLINE_MODE or BRAIN == "local" or BRAIN == "claude":
+            return "kepler"
+        return "antigravity"
+    return ENGINE
+
+
+def set_code_engine_override(name: str) -> str:
+    """Sobrescreve o motor na sessão atual de Kepler Code ('kepler' ou 'antigravity')."""
+    global CODE_ENGINE_OVERRIDE
+    val = (name or "").strip().lower()
+    if val not in ("kepler", "antigravity"):
+        raise ValueError("Use 'kepler' (Python) ou 'antigravity' (SDK).")
+    CODE_ENGINE_OVERRIDE = val
+    return f"Motor do Kepler Code: {'Antigravity SDK' if val == 'antigravity' else 'Kepler Python (offline/local)'}."
+
+
+def active_workspace() -> Path:
+    """Diretório de trabalho atual do modo Kepler Code."""
+    if CODE_WORKSPACE:
+        p = Path(os.path.expanduser(CODE_WORKSPACE))
+        if p.is_dir():
+            return p.resolve()
+    return Path.cwd().resolve()
+
+
+def set_code_workspace(path: str) -> str:
+    """Define o diretório de trabalho da sessão atual de Kepler Code."""
+    global CODE_WORKSPACE
+    cleaned = os.path.expanduser((path or "").strip())
+    target = Path(cleaned).resolve()
+    if not target.is_dir():
+        raise FileNotFoundError(f"Diretório não encontrado: {target}")
+    CODE_WORKSPACE = str(target)
+    try:
+        os.chdir(target)
+    except OSError:
+        pass
+    try:
+        from memory.memory import refresh_system_prompt
+
+        refresh_system_prompt()
+    except Exception:
+        pass
+    return f"Workspace ativo: {target}"
+
+
+def set_code_approval(mode: str) -> str:
+    """Define a política de aprovação do Kepler Code ('ask', 'auto-edit' ou 'plan')."""
+    global CODE_APPROVAL
+    val = (mode or "").strip().lower()
+    aliases = {
+        "perguntar": "ask",
+        "confirmar": "ask",
+        "auto": "auto-edit",
+        "autoedit": "auto-edit",
+        "editar": "auto-edit",
+        "leitura": "plan",
+        "readonly": "plan",
+        "plano": "plan",
+    }
+    val = aliases.get(val, val)
+    if val not in ("ask", "auto-edit", "plan"):
+        raise ValueError("Use: ask (perguntar antes), auto-edit (editar no workspace sem perguntar) ou plan (somente leitura).")
+    CODE_APPROVAL = val
+    settings.save(code_approval=val)
+    try:
+        from memory.memory import refresh_system_prompt
+
+        refresh_system_prompt()
+    except Exception:
+        pass
+    desc = {
+        "ask": "pede aprovação com diff antes de editar arquivos ou rodar comandos mutantes",
+        "auto-edit": "aplica edições no workspace automaticamente (com diff e /undo) e pede aprovação só para comandos mutantes",
+        "plan": "somente leitura: bloqueia edições de arquivos e comandos mutantes",
+    }[val]
+    return f"Política de aprovação ({val}): {desc}."
 
 
 def set_brain(name: str, model: str = "") -> None:
@@ -797,17 +886,43 @@ def build_system_prompt(is_offline: bool = False) -> str:
             "responda com um bloco ```html autocontido."
         )
     if CODE_MODE:
-        prompt += (
-            "\n\nMODO KP CODE (programação no terminal ativo):\n"
-            f"- Diretório atual de trabalho: {os.getcwd()}\n"
-            "- Investigue antes de responder ou editar: leia os arquivos relevantes (filesystem) e rode consultas "
-            "de leitura (terminal 'exec' com rg, ls, cat, git status, git diff, git log) antes de afirmar como o "
-            "código funciona. Nunca chute caminhos, símbolos ou saídas.\n"
-            "- Prefira edições pequenas e cirúrgicas (filesystem 'edit_file') e, depois de alterar código, rode os "
-            "testes ou linters do projeto (pytest, unittest, ruff, npm test, cargo test...) pelo terminal para validar.\n"
-            "- Formate código em blocos ``` com a linguagem e cite caminhos de arquivos e números de linha exatos, "
-            "indo direto ao ponto sem rodeios."
+        from core.code_tools import workspace_summary
+
+        ws_info = workspace_summary(active_workspace())
+        approval_note = {
+            "ask": "ask (edições e comandos mutantes passam por aprovação com diff)",
+            "auto-edit": "auto-edit (edições no workspace aplicam direto com diff e undo; comandos mutantes pedem aprovação)",
+            "plan": "plan (somente leitura — não edite arquivos nem rode comandos mutantes; apenas analise e planeje)",
+        }.get(CODE_APPROVAL, CODE_APPROVAL)
+        if active_engine() == "kepler":
+            tools_guide = (
+                "Ferramentas: `filesystem` (`list`, `read`, `edit` com `path`/`old`/`new`, `write` com `path`/`content`, `search`) "
+                "e `terminal` (`exec` com `command` para rodar testes/linters/git)."
+            )
+        else:
+            tools_guide = (
+                "Ferramentas: `list_files`, `search_code`, `read_file`, `edit_file`, `write_file`, `undo_edit` e `run_command`."
+            )
+        code_prompt = (
+            f"Você é o Kepler Code, engenheiro de software sênior autônomo no terminal ({DISTRO}). "
+            "Responda em português do Brasil, de forma curta e técnica.\n"
+            f"MODO KEPLER CODE:\n"
+            f"{ws_info}\n"
+            f"Política de aprovação: {approval_note}\n"
+            f"{tools_guide}\n"
+            "FLUXO OBRIGATÓRIO:\n"
+            "1. Leia o(s) arquivo(s) relevante(s) antes de editar — nunca chute código ou caminhos.\n"
+            "2. Fora do modo `plan`, APLIQUE a correção diretamente chamando a ferramenta de edição (`edit`/`edit_file` ou `write`/`write_file`). "
+            "NUNCA responda apenas explicando o passo a passo ou colando código em texto sem editar o arquivo.\n"
+            "3. Valide rodando testes ou checagens (unittest, pytest, ruff, py_compile, npm test, cargo test) via terminal.\n"
+            "4. Nunca use sudo/su/pkexec, caminhos fora do workspace ou arquivos privados (.env, .ssh, chaves).\n"
+            "5. Ao terminar, resuma em 2-4 linhas o que mudou e o resultado da validação."
         )
+        if is_offline:
+            code_prompt += "\nModo OFFLINE ativo (100% local, sem internet)."
+        if custom:
+            code_prompt += "\n\nINSTRUÇÕES PERSONALIZADAS DO USUÁRIO:\n" + custom
+        return code_prompt
     if is_offline:
         prompt += (
             "\n- Você está OFFLINE: sem pesquisa, mapas, clima, Nextcloud ou Gemini. Se pedirem isso, avise que /online reativa."

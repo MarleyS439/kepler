@@ -298,11 +298,32 @@ def _captured_image(result: str) -> str:
     return ""
 
 
+def render_diff(diff_text: str, *, max_lines: int = 28) -> None:
+    """Exibe um unified diff compacto com cores (+ verde, - vermelho, @@ destaque)."""
+    if not diff_text or events.active():
+        return
+    lines = diff_text.splitlines()
+    shown = lines[:max_lines]
+    for raw in shown:
+        if raw.startswith(("+++", "---")):
+            console.print(Text(f"{_GUTTER}  {raw}", "dim2"))
+        elif raw.startswith("@@"):
+            console.print(Text(f"{_GUTTER}  {raw}", "accent"))
+        elif raw.startswith("+"):
+            console.print(Text(f"{_GUTTER}  {raw}", "ok"))
+        elif raw.startswith("-"):
+            console.print(Text(f"{_GUTTER}  {raw}", "error"))
+        else:
+            console.print(Text(f"{_GUTTER}  {raw}", "dim2"))
+    if len(lines) > max_lines:
+        console.print(Text(f"{_GUTTER}  … (+{len(lines) - max_lines} linhas)", "dim2"))
+
+
 def tool_line(name: str, args: Dict[str, Any], result: str, seconds: float) -> None:
     """Linha que registra uma ferramenta executada e o início do resultado."""
     from skills import policy
 
-    failed = result.startswith(("Erro", "🛡️", "Falha"))
+    failed = result.startswith(("Erro", "🛡️", "Falha", "Bloqueado", "Comando negado", "Edição negada", "Escrita negada"))
     about = policy.info(name)
     action = str(args.get("action") or "")
     label = policy.action_label(name, action)
@@ -327,6 +348,9 @@ def tool_line(name: str, args: Dict[str, Any], result: str, seconds: float) -> N
     console.print(line)
     if failed:
         console.print(Text(f"{_GUTTER}  {result.splitlines()[0][:200]}", "dim2"))
+    elif "\n--- " in result and "\n+++ " in result:
+        diff_start = result.index("\n--- ") + 1
+        render_diff(result[diff_start:])
 
 
 _SECRET_RE = re.compile(r"^(/images\s+cloudflare\s+\S+\s+|/key\s+\S+\s+|/mcp\s+(?:segredo|secret)\s+\S+\s+)(?!(?:sair|exit|apagar|delete|remove|forget|off)\b)\S+", re.IGNORECASE)
@@ -380,19 +404,37 @@ def banner() -> None:
         "híbrido": "Digite e ouça a resposta. Enter interrompe a fala.",
         "voz": "Pode falar ou digitar. Enter conclui a fala; / mostra os comandos.",
     }
-    state = [
-        mode_name(),
-        *(["kp code"] if config.CODE_MODE else []),
-        config.model_label(),
-        "offline" if config.OFFLINE_MODE else "online",
-        *([f"espera '{config.wake_word()[0]}'"] if config.WAKEWORD_ENABLED else []),
-        version.short(),
-    ]
-    title = f"{' '.join(config.ASSISTANT_NAME.upper())} · KP CODE" if config.CODE_MODE else " ".join(config.ASSISTANT_NAME.upper())
+    if config.CODE_MODE:
+        from core.code_tools import git_info
+
+        ws = config.active_workspace()
+        ginfo = git_info(ws)
+        ws_label = ws.name + (f" ({ginfo['branch']})" if ginfo["is_git"] else "")
+        eng_label = "Antigravity SDK" if config.active_engine() == "antigravity" else "Kepler Python"
+        state = [
+            ws_label,
+            config.model_label(),
+            eng_label,
+            f"aprovação: {config.CODE_APPROVAL}",
+            "offline" if config.OFFLINE_MODE else "online",
+            version.short(),
+        ]
+        hint_line = "Comandos: /approval  /diff  /undo  /engine  /offline  /llamafile  /brain  /help"
+        title = f"{' '.join(config.ASSISTANT_NAME.upper())} · CODE"
+    else:
+        state = [
+            mode_name(),
+            config.model_label(),
+            "offline" if config.OFFLINE_MODE else "online",
+            *([f"espera '{config.wake_word()[0]}'"] if config.WAKEWORD_ENABLED else []),
+            version.short(),
+        ]
+        hint_line = hints[mode_name()]
+        title = " ".join(config.ASSISTANT_NAME.upper())
     grid = Table.grid(padding=(0, 3))
     grid.add_row(Text(art[0], p.accent), Text(title, f"bold {p.accent}"))
     grid.add_row(Text(art[1], p.accent), Text(" · ".join(state), p.dim))
-    grid.add_row(Text(art[2], p.accent), Text(hints[mode_name()]))
+    grid.add_row(Text(art[2], p.accent), Text(hint_line))
     console.print()
     console.print(grid)
     console.print()

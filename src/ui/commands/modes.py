@@ -64,7 +64,7 @@ def _thinking(arg: str) -> None:
 
 
 def _code(arg: str) -> None:
-    """Liga ou desliga o modo kp code (programação no terminal); sem argumento, mostra o estado."""
+    """Liga ou desliga o modo kepler-code (programação no terminal); sem argumento, mostra o estado."""
     word = normalize_input(arg)
     if word.startswith(("desativ", "deslig", "disab")) or word in ("off", "nao", "0", "no", "false"):
         rt.config.set_code_mode(False)
@@ -73,8 +73,85 @@ def _code(arg: str) -> None:
     elif word:
         rt.notice("Use /code on ou /code off.", "warn", "·")
         return
-    rt.notice("Modo kp code ligado: leitura de arquivos, edição cirúrgica e testes no diretório atual."
-              if rt.config.CODE_MODE else "Modo kp code desligado.")
+    rt.notice(
+        f"Modo kepler-code ligado · workspace {rt.config.active_workspace()} · aprovação: {rt.config.CODE_APPROVAL} · motor: {rt.config.active_engine()}."
+        if rt.config.CODE_MODE
+        else "Modo kepler-code desligado."
+    )
+
+
+def _approval(arg: str) -> None:
+    """Define a política de aprovação do Kepler Code: ask, auto-edit ou plan."""
+    if not arg.strip():
+        rt.notice(
+            f"Política de aprovação atual: {rt.config.CODE_APPROVAL}. "
+            "Opções: /approval ask | auto-edit | plan.",
+            "dim2",
+            "·",
+        )
+        return
+    try:
+        rt.notice(rt.config.set_code_approval(arg))
+    except ValueError as exc:
+        rt.notice(str(exc), "warn", "·")
+
+
+def _engine(arg: str) -> None:
+    """Alterna o motor entre Kepler Python (offline/leve) e Antigravity SDK."""
+    word = normalize_input(arg)
+    if not word:
+        rt.notice(
+            f"Motor ativo: {rt.config.active_engine()} (padrão GUI: {rt.config.ENGINE}). "
+            "Troque com /engine kepler ou /engine antigravity.",
+            "dim2",
+            "·",
+        )
+        return
+    if word in ("python", "padrao", "default", "local"):
+        word = "kepler"
+    elif word in ("sdk", "ag", "agy"):
+        word = "antigravity"
+    if rt.config.CODE_MODE:
+        try:
+            rt.notice(rt.config.set_code_engine_override(word))
+        except ValueError as exc:
+            rt.notice(str(exc), "warn", "·")
+        return
+    if word not in ("kepler", "antigravity"):
+        rt.notice("Use /engine kepler ou /engine antigravity.", "warn", "·")
+        return
+    rt.config.set_engine(word)
+    rt.notice(f"Motor alterado para {word}.")
+
+
+def _diff(_: str) -> None:
+    """Mostra o status e diff resumido do repositório no workspace atual."""
+    from core.code_tools import git_diff_summary
+
+    summary = git_diff_summary(rt.config.active_workspace())
+    rt.console.print()
+    for line in summary.splitlines():
+        rt.console.print(Text(f"  {line}", "dim2"))
+
+
+def _undo(_: str) -> None:
+    """Desfaz a última edição de arquivo feita no Kepler Code."""
+    from core.code_tools import undo_last_edit
+
+    msg = undo_last_edit(rt.config.active_workspace())
+    style = "error" if msg.startswith("Erro") else ("dim2" if "Nenhuma" in msg else "ok")
+    rt.notice(msg, style)
+
+
+def _workspace(arg: str) -> None:
+    """Mostra ou altera o diretório de trabalho do Kepler Code."""
+    if not arg.strip():
+        rt.notice(f"Workspace atual: {rt.config.active_workspace()}", "dim2", "·")
+        return
+    try:
+        rt.notice(rt.config.set_code_workspace(arg))
+    except FileNotFoundError as exc:
+        rt.notice(str(exc), "error", "✗")
 
 
 def _model_names() -> List[Tuple[str, str]]:

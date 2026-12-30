@@ -268,8 +268,8 @@ class Agent:
         HISTORY.append({"role": "assistant", "content": reply.text})
 
     def _converse(self, query: str, out: AgentOutput, reply: Reply, started: float, document: Optional[Path] = None) -> None:
-        # No modo Código (CLI/Desktop --code) usa sempre o motor Antigravity com proteção de sudo/comandos;
-        # fora dele, só usa se o usuário selecionou o motor nas configurações.
+        # No modo Código (CLI/Desktop --code) usa o motor Antigravity por padrão (respeitando override),
+        # com fallback automático para o motor Python se o runtime/modelo local não suportar o SDK.
         if not config.KONSTELA_MODE and not document and not active_context.attached:
             from core import antigravity_engine
 
@@ -279,6 +279,7 @@ class Agent:
                     out,
                     reply,
                     system_prompt=config.build_system_prompt(),
+                    workspace=config.active_workspace(),
                     cancel_event=self._cancel_event,
                 ):
                     if reply.text:
@@ -337,13 +338,13 @@ class Agent:
                 question = f"{question}\n\n[Pistas no repositório atual]\n{hints}"
 
         turn_start = len(HISTORY) - 1
-        # Aplica poda de ferramentas para TODOS os modelos (locais e nuvem) para economizar tokens/TPM e latência.
-        # As demais ferramentas vão apenas pelo nome em extra_tool_names e seguem acessíveis via resolve_call.
-        if config.CODE_MODE and tools:
+        # No modo Kepler Code (motor Python / offline / llamafile), filesystem e terminal ficam sempre disponíveis
+        # para permitir inspecionar, editar e testar o projeto em qualquer turno de engenharia.
+        if config.CODE_MODE:
             present = {t["function"]["name"] for t in tools}
             missing = {"filesystem", "terminal"} - present
             if missing:
-                tools = tools + [t for t in registry.to_ollama_tools() if t["function"]["name"] in missing]
+                tools = list(tools) + [t for t in registry.to_ollama_tools() if t["function"]["name"] in missing]
         if native_search and tools:
             tools = [t for t in tools if t["function"]["name"] != "browser"]
 

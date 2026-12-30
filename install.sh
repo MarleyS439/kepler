@@ -18,6 +18,7 @@ TARGET="${KEPLER_HOME:-$DATA_HOME/kepler}"
 VOICES="$HOME/.local/share/piper-voices"
 COMMAND="$HOME/.local/bin/kepler"
 SHORT_COMMAND="$HOME/.local/bin/kp"
+CODE_COMMAND="$HOME/.local/bin/kepler-code"
 DESKTOP_FILE="$DATA_HOME/applications/kepler.desktop"
 ICON_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
 DBUS_NAME="io.github.marleys439.Kepler"
@@ -359,6 +360,7 @@ PY
 
 write_command() {
     local path="$1"
+    local extra="${2:-}"
     if [ -e "$path" ] && ! grep -q "criado pelo instalador do Kepler" "$path" 2>/dev/null; then
         warn "$path já existe e é de outro programa; não mexi nele."
         return
@@ -368,7 +370,11 @@ write_command() {
         echo '# criado pelo instalador do Kepler'
         [ "$WITH_AUDIO" = 1 ] || echo '[ $# -gt 0 ] || set -- --text'
         echo 'export KEPLER_COMMAND="${0##*/}"'
-        printf 'exec %q "$@"\n' "$TARGET/run.sh"
+        if [ -n "$extra" ]; then
+            printf 'exec %q %s "$@"\n' "$TARGET/run.sh" "$extra"
+        else
+            printf 'exec %q "$@"\n' "$TARGET/run.sh"
+        fi
     } >"$path"
     chmod +x "$path"
 }
@@ -417,6 +423,7 @@ install_theme_icons() {
 create_launchers() {
     mkdir -p "$(dirname "$COMMAND")" "$(dirname "$DESKTOP_FILE")" "$ICON_DIR"
     write_command "$COMMAND"
+    write_command "$CODE_COMMAND" "--code"
     # Um 'kp' de outro programa, em qualquer lugar do PATH, tem preferência
     local other
     other="$(command -v kp || true)"

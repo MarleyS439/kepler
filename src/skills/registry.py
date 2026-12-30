@@ -130,8 +130,11 @@ class SkillRegistry:
         refusal = self._refusal(skill_name, kwargs)
         if refusal:
             return refusal
+        call_kwargs = dict(kwargs)
+        if config.CODE_MODE and skill_name in ("terminal", "filesystem"):
+            call_kwargs["_code_approved"] = True
         try:
-            return skill.execute(**kwargs)
+            return skill.execute(**call_kwargs)
         except Exception as e:
             return f"Erro ao executar {skill_name}: {e}"
 
@@ -144,18 +147,65 @@ class SkillRegistry:
 
     @staticmethod
     def _refusal(name: str, args: Dict[str, Any]) -> str:
-        """Aplica a permissão escolhida pelo usuário. Retorna vazio se a habilidade pode ser usada."""
+        """Aplica a permissão escolhida pelo usuário (e a política do modo Kepler Code)."""
+        from config import config
+
         action = str(args.get("action") or "")
         level = policy.level(name, action)
-        if level == policy.FREE:
-            return ""
         title = policy.info(name).title
         label = f"{name}:{action}" if action else name
+
+        # Política dedicada do Kepler Code (plan / auto-edit / ask com diff colorido)
+        diff_preview = ""
+        force_confirm = False
+        if config.CODE_MODE and level != policy.OFF:
+            from core import code_tools
+
+            approval = getattr(config, "CODE_APPROVAL", "ask")
+            if name == "filesystem" and action in ("write", "edit", "append"):
+                raw_path = str(args.get("path") or "")
+                status, reason, fp = code_tools.check_write_safety(
+                    raw_path, config.active_workspace(), approval_mode=approval
+                )
+                if status == "block":
+                    audit_log(name, action, raw_path, f"BLOCKED_CODE_MODE: {reason}")
+                    return f"🛡️ {reason}"
+                if status == "allow":
+                    audit_log(name, action, raw_path, "AUTO_EDIT_ALLOWED")
+                    return ""
+                force_confirm = True
+                if fp is not None:
+                    old_text = fp.read_text(encoding="utf-8", errors="replace") if fp.is_file() else ""
+                    if action == "edit":
+                        old_s, new_s = str(args.get("old") or ""), str(args.get("new") or "")
+                        new_text = old_text.replace(old_s, new_s, 1) if old_s and old_s in old_text else old_text
+                    elif action == "append":
+                        new_text = old_text + str(args.get("content") or "")
+                    else:
+                        new_text = str(args.get("content") or "")
+                    diff_preview = code_tools.unified_diff_preview(fp.name, old_text, new_text)
+            elif name == "terminal" and action == "exec":
+                cmd = str(args.get("command") or "")
+                status, reason = code_tools.check_command_safety(cmd, approval_mode=approval)
+                if status == "block":
+                    audit_log(name, action, cmd, f"BLOCKED_CODE_MODE: {reason}")
+                    return f"🛡️ {reason}"
+                if status == "allow":
+                    audit_log(name, action, cmd, "ALLOWED_READONLY")
+                    return ""
+                force_confirm = True
+
+        if level == policy.FREE and not force_confirm:
+            return ""
         if level == policy.OFF:
             audit_log(name, action, "", "BLOCKED_BY_POLICY")
             return f"Aviso: você desligou isto em {title}. Para religar, use /skills {name} free."
         detail = " · ".join(f"{key}: {value}" for key, value in args.items() if key != "action" and value not in (None, ""))
-        if confirm_user_action(f"{title} ({label})", detail if len(detail) <= 2000 else detail[:2000] + "… [cortado]"):
+        if confirm_user_action(
+            f"{title} ({label})",
+            detail if len(detail) <= 2000 else detail[:2000] + "… [cortado]",
+            diff_preview=diff_preview,
+        ):
             return ""
         audit_log(name, action, detail, "DENIED_BY_USER")
         return f"Aviso: você não autorizou o uso de {title}."

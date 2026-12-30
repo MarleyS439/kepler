@@ -138,9 +138,16 @@ class FileSystemSkill(Skill):
         Returns:
             str: Conteúdo do arquivo, lista de itens encontrados ou confirmação da escrita.
         """
+        from config import config
+
         action = kwargs.get("action", "list")
-        raw_path = kwargs.get("path", "~")
-        p = Path(raw_path).expanduser().resolve()
+        default_root = str(config.active_workspace()) if config.CODE_MODE else "~"
+        raw_path = kwargs.get("path") or default_root
+        expanded = Path(os.path.expanduser(str(raw_path)))
+        if config.CODE_MODE and not expanded.is_absolute():
+            p = (config.active_workspace() / expanded).resolve()
+        else:
+            p = expanded.resolve()
 
         if action == "scan":
             if not p.exists():
@@ -343,18 +350,39 @@ class FileSystemSkill(Skill):
                 audit_log("filesystem", "write", str(p), f"BLOCKED: {reason}")
                 return f"🛡️ Bloqueio de Segurança: A gravação foi impedida ({reason})."
 
-            if p.exists() and not confirm_user_action("filesystem:write", f"Sobrescrever arquivo existente: {p}"):
-                audit_log("filesystem", "write", str(p), "DENIED_OVERWRITE")
-                return f"🛡️ Autorização Negada: A sobrescrita de '{p.name}' foi cancelada."
+            code_approved = bool(kwargs.get("_code_approved", False))
+            if config.CODE_MODE:
+                from core import code_tools
 
-            # Um arquivo novo em ~/.config ou ~/.local pode passar a ser executado no próximo login
-            if not p.exists() and is_private_path(p) and not confirm_user_action("filesystem:write", f"Criar arquivo oculto: {p}"):
-                audit_log("filesystem", "write", str(p), "DENIED_BY_USER")
-                return f"🛡️ Autorização Negada: A criação de '{p.name}' foi cancelada."
+                status, code_reason, _ = code_tools.check_write_safety(
+                    str(p), config.active_workspace(), approval_mode=getattr(config, "CODE_APPROVAL", "ask")
+                )
+                if status == "block":
+                    audit_log("filesystem", "write", str(p), f"BLOCKED_CODE_MODE: {code_reason}")
+                    return f"🛡️ {code_reason}"
+                if status == "confirm" and not code_approved and p.exists():
+                    if not confirm_user_action("filesystem:write", f"Sobrescrever arquivo existente: {p}"):
+                        audit_log("filesystem", "write", str(p), "DENIED_OVERWRITE")
+                        return f"🛡️ Autorização Negada: A sobrescrita de '{p.name}' foi cancelada."
+            else:
+                if p.exists() and not confirm_user_action("filesystem:write", f"Sobrescrever arquivo existente: {p}"):
+                    audit_log("filesystem", "write", str(p), "DENIED_OVERWRITE")
+                    return f"🛡️ Autorização Negada: A sobrescrita de '{p.name}' foi cancelada."
+
+                # Um arquivo novo em ~/.config ou ~/.local pode passar a ser executado no próximo login
+                if not p.exists() and is_private_path(p) and not confirm_user_action("filesystem:write", f"Criar arquivo oculto: {p}"):
+                    audit_log("filesystem", "write", str(p), "DENIED_BY_USER")
+                    return f"🛡️ Autorização Negada: A criação de '{p.name}' foi cancelada."
 
             audit_log("filesystem", "write", str(p), "ALLOWED")
 
             try:
+                if config.CODE_MODE:
+                    from core import code_tools
+
+                    existed = p.is_file()
+                    old_text = p.read_text(encoding="utf-8", errors="replace") if existed else ""
+                    code_tools.save_undo_snapshot(p, existed, old_text)
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(content, encoding="utf-8")
                 return f"Arquivo {p.name} gravado com sucesso em {p.parent}."
@@ -416,6 +444,12 @@ class FileSystemSkill(Skill):
 
         try:
             self._keep_backup(p, text)
+            from config import config
+
+            if config.CODE_MODE:
+                from core import code_tools
+
+                code_tools.save_undo_snapshot(p, True, text)
             p.write_text(changed, encoding="utf-8")
         except OSError as exc:
             return f"Erro ao gravar {raw_path}: {exc}"

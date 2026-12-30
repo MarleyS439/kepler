@@ -624,19 +624,51 @@ def new_conversation(forget: bool = False) -> None:
         _bar.new_conversation(forget)
 
 
-def confirm(label: str, detail: str) -> bool:
-    """Pergunta se uma ação está autorizada. Só uma resposta afirmativa digitada autoriza."""
+def confirm_code_action(
+    label: str,
+    detail: str,
+    *,
+    diff_preview: str = "",
+    allow_always: bool = False,
+) -> str:
+    """Confirmação rica para o Kepler Code: mostra diff colorido e aceita [s]im, [N]ão ou [a]uto-edit."""
+    from ui.render import render_diff
+
     activity.stop()
     if events.active():
-        return _bar.confirm(label, detail)
+        return "allow" if _bar.confirm(label, detail) else "deny"
     console.print()
-    console.print(f"  [warn]⚠ Autorização necessária[/]  [dim2]{label}[/]")
-    console.print(f"    {detail}", markup=False)
+    console.print(f"  [warn]🛡 Aprovação necessária[/]  [dim2]{label}[/]")
+    if detail:
+        console.print(f"    {detail}", markup=False)
+    if diff_preview:
+        render_diff(diff_preview)
+    prompt_hint = "  Autorizar? [s/N/a (sempre editar nesta sessão)] " if allow_always else "  Autorizar? [s/N] "
+    if _bar:
+        console.print(f"    [dim2]{prompt_hint.strip()}[/]")
     try:
-        answer = _bar.ask() if _bar else input("  Autorizar? [s/N] ")
+        answer = _bar.ask() if _bar else input(prompt_hint)
     except (EOFError, KeyboardInterrupt):
         answer = ""
-    allowed = answer.strip().lower() in ("s", "sim", "y", "yes")
+    norm = answer.strip().lower()
+    if allow_always and norm in ("a", "always", "sempre", "auto"):
+        if _bar:
+            console.print("    [ok]autorizado (auto-edit ativado nesta sessão)[/]")
+        return "always"
+    if norm in ("s", "sim", "y", "yes"):
+        if _bar:
+            console.print("    [ok]autorizado[/]")
+        return "allow"
     if _bar:
-        console.print("    [ok]autorizado[/]" if allowed else "    [dim2]negado[/]")
-    return allowed
+        console.print("    [dim2]negado[/]")
+    return "deny"
+
+
+def confirm(label: str, detail: str, *, level: Optional[int] = None, diff_preview: str = "") -> bool:
+    """Pergunta se uma ação está autorizada. Só uma resposta afirmativa digitada autoriza."""
+    if events.active():
+        try:
+            return _bar.confirm(label, detail, level=level, diff_preview=diff_preview)
+        except TypeError:
+            return _bar.confirm(label, detail)
+    return confirm_code_action(label, detail, diff_preview=diff_preview, allow_always=False) in ("allow", "always")

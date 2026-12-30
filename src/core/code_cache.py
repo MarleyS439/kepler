@@ -22,8 +22,8 @@ _CODE_ASK_RE = re.compile(
     re.IGNORECASE,
 )
 
-_READ_FS_ACTIONS = frozenset({"read_file", "list_dir", "search_files", "search_text"})
-_WRITE_FS_ACTIONS = frozenset({"write_file", "edit_file", "delete_file", "create_dir"})
+_READ_FS_ACTIONS = frozenset({"read", "list", "search", "scan", "read_file", "list_dir", "search_files", "search_text"})
+_WRITE_FS_ACTIONS = frozenset({"write", "edit", "append", "undo", "write_file", "edit_file", "delete_file", "create_dir"})
 
 
 class CodeSessionCache:
@@ -41,9 +41,9 @@ class CodeSessionCache:
         if name == "filesystem":
             return args.get("action") in _READ_FS_ACTIONS
         if name == "terminal" and args.get("action") == "exec":
-            from skills.terminal.skill import is_read_only_command
+            from core.code_tools import check_command_safety
 
-            return is_read_only_command(str(args.get("command") or ""))
+            return check_command_safety(str(args.get("command") or ""))[0] == "allow"
         return False
 
     @staticmethod
@@ -51,9 +51,9 @@ class CodeSessionCache:
         if name == "filesystem":
             return args.get("action") in _WRITE_FS_ACTIONS
         if name == "terminal" and args.get("action") == "exec":
-            from skills.terminal.skill import is_read_only_command
+            from core.code_tools import check_command_safety
 
-            return not is_read_only_command(str(args.get("command") or ""))
+            return check_command_safety(str(args.get("command") or ""))[0] != "allow"
         return False
 
     def get(self, name: str, args: Dict[str, Any], key: str) -> Optional[str]:
