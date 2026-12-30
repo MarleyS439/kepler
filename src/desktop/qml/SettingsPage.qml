@@ -70,9 +70,13 @@ FormCard.FormCardPage {
         FormCard.FormButtonDelegate {
             text: "Quem responde"
             icon.name: "im-user-online"
-            description: page.brain
-                ? page.summary([`${page.brain.label}: ${page.brain.model}`, page.brain.paused ? "falhou, o local está respondendo" : ""])
-                : "Modelo local, no computador e privado"
+            description: page.summary([
+                page.brain
+                    ? `${page.brain.label}: ${page.brain.model}`
+                    : "Modelo local, no computador e privado",
+                page.details.engine === "antigravity" ? "Antigravity SDK" : "Motor Kepler",
+                page.brain?.paused ? "falhou, o local está respondendo" : ""
+            ])
             onClicked: page.open("Brain")
         }
         FormCard.FormDelegateSeparator {}
@@ -80,9 +84,9 @@ FormCard.FormCardPage {
             text: "Modelo local"
             icon.name: "computer"
             description: page.summary([
-                page.current.model,
+                page.current.local_model || page.current.model,
                 { economico: "econômico", equilibrado: "equilibrado", maximo: "máximo" }[page.details.cpu],
-                page.details.thinking ? "raciocina antes" : ""
+                page.details.local_backend !== "llamafile" && page.details.thinking ? "raciocina antes" : ""
             ])
             onClicked: page.open("Model")
         }
@@ -125,6 +129,13 @@ FormCard.FormCardPage {
                 backend.autostart ? "inicia com o computador" : ""
             ])
             onClicked: page.open("Window")
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormButtonDelegate {
+            text: "Funcionamento e avaliações"
+            icon.name: "office-chart-bar"
+            description: "Histórico de avaliações e desempenho das habilidades"
+            onClicked: applicationWindow().pageStack.push(Qt.resolvedUrl("FeedbackPage.qml"))
         }
         FormCard.FormDelegateSeparator {}
         FormCard.FormButtonDelegate {

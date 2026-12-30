@@ -47,15 +47,16 @@ class ActiveDocumentManager:
         "diga", "fale", "mostre", "conte", "explique", "analise", "resuma", "saber"
     }
 
-    # Palavras que indicam explicitamente referência ao documento ou conversa recente
+    # Palavras que indicam explicitamente referência ao documento aberto na sessão
     DOC_REFERENCE_TERMS: Set[str] = {
-        "documento", "doc", "pdf", "planilha", "excel", "csv", "arquivo", "texto",
-        "relatorio", "relatório", "termo", "contrato", "acordo", "clausula", "cláusula",
-        "pagina", "página", "paginas", "páginas", "assinatura", "assinaturas", "assinado",
-        "beneficiario", "beneficiário", "aluno", "alunos", "ra", "matricula", "matrícula",
-        "nele", "nela", "neles", "nelas", "ali em cima", 
-        "leu", "lido", "consta", "diz ali", "está escrito", "esta escrito",
-        "no que você leu", "no que voce leu", "que você abriu", "que voce abriu"
+        "documento", "pdf", "planilha", "excel", "csv",
+        "contrato", "clausula", "cláusula", "relatorio", "relatório", "ra", "matricula", "matrícula",
+        "no arquivo", "nesse arquivo", "neste arquivo", "do arquivo", "deste arquivo",
+        "no texto", "nesse texto", "neste texto", "do texto", "deste texto",
+        "nessa pagina", "nessa página", "nesta pagina", "nesta página",
+        "nele", "nela", "neles", "nelas", "ali em cima",
+        "no que voce leu", "no que você leu", "que voce leu", "que você leu",
+        "que voce abriu", "que você abriu", "consta ali", "diz ali", "esta escrito ali", "está escrito ali",
     }
 
     _REFERENCE_RE = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, DOC_REFERENCE_TERMS), key=len, reverse=True)) + r")\b")
@@ -244,11 +245,11 @@ class ActiveDocumentManager:
                 if significant_query_words.intersection(re.findall(r"\w+", item.lower())):
                     return True
 
-        # Se não for entidade direta, exige pelo menos 2 palavras-chave coincidentes
-        # para evitar que uma única palavra comum (ex: 'engenharia') sequestre uma dúvida genérica
+        # Se não for entidade direta, exige pelo menos 3 palavras-chave coincidentes
+        # para evitar que perguntas comuns sejam sequestradas pelo documento anterior
         doc_keywords = set(self._current_doc.get("keywords", []))
         matched = significant_query_words.intersection(doc_keywords)
-        if len(matched) >= 2:
+        if len(matched) >= 3:
             return True
 
         return False
@@ -299,12 +300,11 @@ class ActiveDocumentManager:
         docs = re.findall(r"\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b|\b\d{3}\.\d{3}\.\d{3}-\d{2}\b", text)
         facts["documentos_oficiais"] = sorted(list(set(docs)))[:5]
 
-        # 4. Extração de Nomes Notáveis (Linhas de nomes em maiúsculas com RA ou após palavras de vínculo)
+        # 4. Extração de nomes em destaque (ex.: listas nominais em documentos formais)
         lines = text.splitlines()
         ignored_headers = {
-            "TERMO DE COOPERACAO", "PESQUISA E INOVACAO", "PROJETO DE EXTENSAO",
-            "SEGURANCA DA INFORMACAO", "LICENCA DO PROJETO", "RECURSOS E APOIO",
-            "ASSINATURAS DE INICIO", "SAO PAULO TECH SCHOOL"
+            "RESUMO", "INTRODUCAO", "CONCLUSAO", "ASSINATURAS", "ANEXO", "ANEXOS",
+            "LICENCA", "OBSERVACOES", "INDICE", "SUMARIO",
         }
         for line in lines:
             clean_l = line.strip()

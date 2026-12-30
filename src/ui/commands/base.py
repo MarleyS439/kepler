@@ -20,6 +20,7 @@ class Command:
         arguments: Optional[Callable[[], Iterable[Tuple[str, Any]]]] = None,
         phrases: Tuple[str, ...] = (),
         pattern: str = "",
+        gui: bool = False,
     ) -> None:
         self.names = tuple(names)
         self._help = help
@@ -32,8 +33,10 @@ class Command:
         )
         # Frases que acionam o mesmo comando por voz
         self.phrases = tuple(phrases)
-        # Frase com argumento, ex.: "mude seu nome para Sexta-feira"
+        # Frase com argumento, ex.: "mude seu tema para nord"
         self.pattern = pattern
+        # Se aparece no autocompletar '/' da caixa de texto na GUI (os demais ficam só no terminal / Kepler Code)
+        self.gui = gui
 
     @property
     def help(self) -> str:

@@ -33,9 +33,9 @@ FormCard.FormCardPage {
     FormCard.FormCard {
         FormCard.FormSwitchDelegate {
             text: "Prévia do site ao passar o mouse sobre um link"
-            description: "Mostra título e descrição do site. Cada prévia faz uma busca na web, com a mesma verificação de destino das demais"
+            description: "Recurso exclusivo da janela: mostra título e descrição ao passar o mouse sobre um link"
             checked: backend.details.link_preview ?? false
-            onToggled: backend.command(`/preview ${checked ? "on" : "off"}`)
+            onToggled: backend.setLinkPreview(checked)
         }
     }
 }

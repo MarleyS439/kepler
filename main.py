@@ -59,6 +59,7 @@ Use aspas se a pergunta tiver ?, *, ' ou outros símbolos que o seu shell interp
     parser.add_argument("pergunta", nargs="*", help="pergunta, pedido ou /comando: responde em texto e encerra")
     parser.add_argument("-V", "--versao", "--version", action="version", version=f"%(prog)s {version.full()}")
     parser.add_argument("-m", "--model", help="modelo do Ollama (ex: qwen2.5:3b-instruct)")
+    parser.add_argument("--llamafile", metavar="ARQUIVO_OU_URL", help="usa um arquivo .llamafile/.gguf ou URL de servidor llamafile como motor local")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("-t", "--text", dest="mode", action="store_const", const="texto", help="digitar e ler, sem áudio (padrão)")
     mode.add_argument("-v", "--voice", dest="mode", action="store_const", const="voz", help="falar e ouvir")
@@ -96,6 +97,16 @@ def choose_mode() -> str:
 
 def configure(args: argparse.Namespace) -> None:
     """Aplica os argumentos à configuração da sessão."""
+    if getattr(args, "llamafile", None):
+        target = str(args.llamafile).strip()
+        if target.startswith(("http://", "https://")):
+            config.set_llamafile_url(target)
+        else:
+            try:
+                config.set_llamafile_path(target)
+            except FileNotFoundError as exc:
+                sys.exit(str(exc))
+        config.set_local_backend("llamafile")
     if args.model:
         message = config.set_model(args.model)
         if "não está instalado" in message:

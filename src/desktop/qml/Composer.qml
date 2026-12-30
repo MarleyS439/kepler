@@ -56,12 +56,24 @@ QQC2.Pane {
         input.forceActiveFocus();
     }
 
-    // Escolhe um modelo do Ollama; se um serviço na nuvem respondia, volta ao local
+    // Escolhe um modelo do Ollama; se outro backend/nuvem respondia, volta ao Ollama local
     function useLocal(name: string): void {
+        if (backend.state.local_backend === "llamafile")
+            backend.setLocalBackend("ollama");
         if (backend.state.brain_name !== "local")
             backend.command("/brain local");
         if (name !== backend.state.model)
             backend.command(`/model ${name}`);
+    }
+
+    // Ativa o motor local llamafile (com o arquivo escolhido ou o configurado)
+    function useLlamafile(path: string): void {
+        if (path)
+            backend.setLlamafilePath(path);
+        else
+            backend.setLocalBackend("llamafile");
+        if (backend.state.brain_name !== "local")
+            backend.command("/brain local");
     }
 
     function tokens(value: int): string {
@@ -547,20 +559,30 @@ QQC2.Pane {
                     id: brainMenu
 
                     readonly property var localModels: backend.details.models ?? []
+                    readonly property var llamaFiles: backend.details.llamafile_files ?? []
                     readonly property var cloud: (backend.details.brains ?? []).filter(item => item.configured)
 
                     QQC2.MenuItem {
-                        text: brainMenu.localModels.length > 0 ? "Neste computador" : "Neste computador: o Ollama não está respondendo"
+                        text: brainMenu.localModels.length > 0 ? "Local · Ollama" : "Local · Ollama (sem resposta)"
                         enabled: false
                     }
                     QQC2.MenuSeparator {}
                     QQC2.MenuItem {
-                        text: brainMenu.cloud.length > 0 ? "Na nuvem, com a sua chave" : "Nenhum serviço na nuvem configurado"
+                        text: backend.details.llamafile_path
+                            ? `llamafile · ${backend.details.llamafile_status?.model ?? "arquivo selecionado"}`
+                            : "Local · llamafile (servidor)"
+                        checkable: true
+                        checked: backend.state.brain_name === "local" && backend.state.local_backend === "llamafile"
+                        onTriggered: composer.useLlamafile("")
+                    }
+                    QQC2.MenuSeparator {}
+                    QQC2.MenuItem {
+                        text: brainMenu.cloud.length > 0 ? "Nuvem" : "Nenhum serviço na nuvem configurado"
                         enabled: false
                     }
                     QQC2.MenuSeparator {}
                     QQC2.MenuItem {
-                        text: "Configurar os serviços na nuvem…"
+                        text: "Configurar modelos e llamafile…"
                         icon.name: "configure"
                         onTriggered: backend.openPage("settings")
                     }
@@ -574,7 +596,7 @@ QQC2.Pane {
 
                         text: `${modelData.name} (${modelData.size})`
                         checkable: true
-                        checked: backend.state.brain_name === "local" && backend.state.model === modelData.name
+                        checked: backend.state.brain_name === "local" && backend.state.local_backend !== "llamafile" && backend.state.model === modelData.name
                         onTriggered: composer.useLocal(modelData.name)
                     }
                     onObjectAdded: (index, object) => brainMenu.insertItem(1 + index, object)
@@ -603,7 +625,7 @@ QQC2.Pane {
                             onObjectRemoved: (index, object) => service.removeItem(object)
                         }
                     }
-                    onObjectAdded: (index, object) => brainMenu.insertMenu(1 + localItems.count + 2 + index, object)
+                    onObjectAdded: (index, object) => brainMenu.insertMenu(1 + localItems.count + 4 + index, object)
                     onObjectRemoved: (index, object) => brainMenu.removeMenu(object)
                 }
             }
@@ -635,143 +657,7 @@ QQC2.Pane {
                 QQC2.ToolTip.text: "Documento aberto. Clique para fechar"
                 onClicked: backend.command("/doc clear")
             }
-            // Uso de memória da máquina, ao lado do contexto: anel + porcentagem, cor muda quando a memória aperta
-            // (leitura leve de /proc). Clicar abre os detalhes (memória, CPU e swap), igual ao botão de contexto.
-            QQC2.ToolButton {
-                id: memoryButton
-
-                visible: machine.ramTotalGiB > 0
-                leftPadding: Kirigami.Units.largeSpacing
-                rightPadding: Kirigami.Units.largeSpacing
-
-                readonly property int percent: machine.ramPercent ?? 0
-                readonly property color tone: machine.level === "high" ? Kirigami.Theme.negativeTextColor
-                    : machine.level === "warn" ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
-
-                down: memoryPopup.visible
-                Accessible.name: `Memória: ${percent}% em uso. Clique para ver os detalhes`
-                QQC2.ToolTip.visible: hovered && !memoryPopup.visible
-                QQC2.ToolTip.text: "Uso de memória da máquina"
-                onClicked: memoryPopup.visible ? memoryPopup.close() : memoryPopup.open()
-
-                contentItem: RowLayout {
-                    spacing: Kirigami.Units.smallSpacing
-
-                    Item {
-                        implicitWidth: Kirigami.Units.iconSizes.small
-                        implicitHeight: implicitWidth
-
-                        Shape {
-                            anchors.fill: parent
-                            preferredRendererType: Shape.CurveRenderer
-
-                            ShapePath {
-                                strokeColor: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.2)
-                                strokeWidth: 2.5
-                                fillColor: "transparent"
-
-                                PathAngleArc {
-                                    centerX: Kirigami.Units.iconSizes.small / 2
-                                    centerY: centerX
-                                    radiusX: centerX - 1.5
-                                    radiusY: radiusX
-                                    startAngle: 0
-                                    sweepAngle: 360
-                                }
-                            }
-                            ShapePath {
-                                strokeColor: memoryButton.tone
-                                strokeWidth: 2.5
-                                fillColor: "transparent"
-                                capStyle: ShapePath.RoundCap
-
-                                PathAngleArc {
-                                    centerX: Kirigami.Units.iconSizes.small / 2
-                                    centerY: centerX
-                                    radiusX: centerX - 1.5
-                                    radiusY: radiusX
-                                    startAngle: -90
-                                    sweepAngle: 360 * Math.min(1, memoryButton.percent / 100)
-
-                                    Behavior on sweepAngle {
-                                        NumberAnimation { duration: Kirigami.Units.longDuration; easing.type: Easing.OutCubic }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    QQC2.Label {
-                        text: `${memoryButton.percent}%`
-                        textFormat: Text.PlainText
-                        font: Kirigami.Theme.smallFont
-                        color: machine.level === "ok" ? Kirigami.Theme.disabledTextColor : memoryButton.tone
-                    }
-                }
-
-                QQC2.Popup {
-                    id: memoryPopup
-
-                    x: memoryButton.width - width
-                    y: -height - Kirigami.Units.smallSpacing
-                    width: Kirigami.Units.gridUnit * 19
-                    padding: Kirigami.Units.largeSpacing
-
-                    contentItem: ColumnLayout {
-                        spacing: Kirigami.Units.smallSpacing
-
-                        Kirigami.Heading {
-                            level: 4
-                            text: "Uso da máquina"
-                        }
-                        QQC2.Label {
-                            Layout.fillWidth: true
-                            text: `Memória: ${machine.ramUsedGiB.toLocaleString(Qt.locale("pt_BR"), "f", 1)} de ${machine.ramTotalGiB.toLocaleString(Qt.locale("pt_BR"), "f", 1)} GiB (${memoryButton.percent}%)`
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                        }
-                        QQC2.ProgressBar {
-                            Layout.fillWidth: true
-                            from: 0
-                            to: 100
-                            value: memoryButton.percent
-                        }
-                        GridLayout {
-                            Layout.fillWidth: true
-                            Layout.topMargin: Kirigami.Units.smallSpacing
-                            columns: 2
-                            columnSpacing: Kirigami.Units.largeSpacing
-                            rowSpacing: Kirigami.Units.smallSpacing / 2
-
-                            QQC2.Label { Layout.fillWidth: true; text: "Memória em uso"; color: Kirigami.Theme.disabledTextColor }
-                            QQC2.Label { text: `${memoryButton.percent}%` }
-                            QQC2.Label { Layout.fillWidth: true; text: "Processador"; color: Kirigami.Theme.disabledTextColor }
-                            QQC2.Label { text: `${machine.cpuPercent}%` }
-                            QQC2.Label { Layout.fillWidth: true; visible: machine.swapPercent > 0; text: "Swap em uso"; color: Kirigami.Theme.disabledTextColor }
-                            QQC2.Label { visible: machine.swapPercent > 0; text: `${machine.swapPercent}%` }
-                        }
-                        QQC2.Label {
-                            Layout.fillWidth: true
-                            Layout.topMargin: Kirigami.Units.smallSpacing
-                            visible: machine.warning.length > 0
-                            text: machine.warning
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            font: Kirigami.Theme.smallFont
-                            color: machine.level === "high" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.neutralTextColor
-                        }
-                        QQC2.Label {
-                            Layout.fillWidth: true
-                            Layout.topMargin: machine.warning.length > 0 ? 0 : Kirigami.Units.smallSpacing
-                            text: "Medido em tempo real, só enquanto a janela está aberta."
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            font: Kirigami.Theme.smallFont
-                            color: Kirigami.Theme.disabledTextColor
-                        }
-                    }
-                }
-            }
-            // Quanto do contexto do modelo a conversa ocupa; clicar mostra de onde vêm os tokens
+            // Indicador único e discreto: contexto da conversa + saúde do sistema sob demanda ("Simple by default")
             QQC2.ToolButton {
                 id: contextButton
 
@@ -779,13 +665,14 @@ QQC2.Pane {
                 rightPadding: Kirigami.Units.largeSpacing
 
                 readonly property int percent: backend.state.context ?? 0
-                readonly property color tone: percent >= 95 ? Kirigami.Theme.negativeTextColor
-                    : percent >= 80 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
+                readonly property bool ramAlert: machine.level === "high" || machine.level === "warn"
+                readonly property color tone: (percent >= 95 || machine.level === "high") ? Kirigami.Theme.negativeTextColor
+                    : (percent >= 80 || machine.level === "warn") ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
 
                 down: contextPopup.visible
-                Accessible.name: `Contexto: ${percent}% usado. Clique para ver os detalhes`
+                Accessible.name: `Contexto: ${percent}% usado. Clique para detalhes de contexto e sistema`
                 QQC2.ToolTip.visible: hovered && !contextPopup.visible
-                QQC2.ToolTip.text: "Quanto da memória da conversa já foi usado"
+                QQC2.ToolTip.text: ramAlert ? `Contexto ${percent}% · ${machine.summary}` : "Contexto da conversa e uso do sistema"
                 onClicked: contextPopup.visible ? contextPopup.close() : contextPopup.open()
 
                 contentItem: RowLayout {
@@ -838,7 +725,7 @@ QQC2.Pane {
                         text: `${contextButton.percent}%`
                         textFormat: Text.PlainText
                         font: Kirigami.Theme.smallFont
-                        color: contextButton.percent >= 80 ? contextButton.tone : Kirigami.Theme.disabledTextColor
+                        color: (contextButton.percent >= 80 || contextButton.ramAlert) ? contextButton.tone : Kirigami.Theme.disabledTextColor
                     }
                 }
 
@@ -850,8 +737,15 @@ QQC2.Pane {
 
                     x: contextButton.width - width
                     y: -height - Kirigami.Units.smallSpacing
-                    width: Kirigami.Units.gridUnit * 19
+                    width: Kirigami.Units.gridUnit * 20
                     padding: Kirigami.Units.largeSpacing
+
+                    background: Rectangle {
+                        radius: Kirigami.Units.cornerRadius
+                        color: Kirigami.Theme.backgroundColor
+                        border.width: 1
+                        border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.25)
+                    }
 
                     contentItem: ColumnLayout {
                         spacing: Kirigami.Units.smallSpacing
@@ -879,7 +773,7 @@ QQC2.Pane {
                             columnSpacing: Kirigami.Units.largeSpacing
                             rowSpacing: Kirigami.Units.smallSpacing / 2
 
-                            QQC2.Label { Layout.fillWidth: true; text: "Instruções e habilidades"; color: Kirigami.Theme.disabledTextColor }
+                            QQC2.Label { Layout.fillWidth: true; text: "Instruções"; color: Kirigami.Theme.disabledTextColor }
                             QQC2.Label { text: composer.tokens(composer.stats.system) }
                             QQC2.Label {
                                 Layout.fillWidth: true
@@ -889,28 +783,32 @@ QQC2.Pane {
                             QQC2.Label { text: composer.tokens(composer.stats.conversation) }
                             QQC2.Label { Layout.fillWidth: true; text: "Livre"; color: Kirigami.Theme.disabledTextColor }
                             QQC2.Label { text: composer.tokens(Math.max(0, contextPopup.limit - contextPopup.used)) }
-                            QQC2.Label {
-                                Layout.fillWidth: true
-                                visible: backend.state.document.length > 0
-                                text: "Documento aberto"
-                                color: Kirigami.Theme.disabledTextColor
-                            }
-                            QQC2.Label {
-                                Layout.maximumWidth: Kirigami.Units.gridUnit * 9
-                                visible: backend.state.document.length > 0
-                                text: backend.state.document
-                                elide: Text.ElideMiddle
-                            }
                         }
-                        QQC2.Label {
+
+                        Kirigami.Separator {
                             Layout.fillWidth: true
                             Layout.topMargin: Kirigami.Units.smallSpacing
-                            text: `Quando a conversa passa de ${composer.tokens(composer.stats.budget)} tokens, as mensagens mais antigas viram um resumo sozinhas. Os números são estimados.`
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            font: Kirigami.Theme.smallFont
-                            color: Kirigami.Theme.disabledTextColor
+                            visible: machine.ramTotalGiB > 0
                         }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            visible: machine.ramTotalGiB > 0
+                            columns: 2
+                            columnSpacing: Kirigami.Units.largeSpacing
+                            rowSpacing: Kirigami.Units.smallSpacing / 2
+
+                            QQC2.Label { Layout.fillWidth: true; text: "Memória RAM"; color: Kirigami.Theme.disabledTextColor }
+                            QQC2.Label {
+                                text: `${machine.ramUsedGiB.toLocaleString(Qt.locale("pt_BR"), "f", 1)} / ${machine.ramTotalGiB.toLocaleString(Qt.locale("pt_BR"), "f", 1)} GiB (${machine.ramPercent}%)`
+                                color: machine.level === "high" ? Kirigami.Theme.negativeTextColor
+                                     : machine.level === "warn" ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor
+                            }
+                            QQC2.Label { Layout.fillWidth: true; text: "CPU"; color: Kirigami.Theme.disabledTextColor }
+                            QQC2.Label { text: `${machine.cpuPercent}%` }
+                            QQC2.Label { Layout.fillWidth: true; visible: machine.swapPercent > 0; text: "Swap"; color: Kirigami.Theme.disabledTextColor }
+                            QQC2.Label { visible: machine.swapPercent > 0; text: `${machine.swapPercent}%` }
+                        }
+
                         RowLayout {
                             Layout.topMargin: Kirigami.Units.smallSpacing
                             spacing: Kirigami.Units.smallSpacing

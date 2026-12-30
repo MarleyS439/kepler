@@ -1,6 +1,7 @@
 // Visualização isolada de HTML/CSS/JS dentro da conversa ou em janela própria.
 import QtQuick
 import QtWebEngine
+import org.kde.kirigami as Kirigami
 
 Item {
     id: root
@@ -18,7 +19,7 @@ Item {
         id: web
 
         anchors.fill: parent
-        backgroundColor: "white"
+        backgroundColor: Kirigami.Theme.backgroundColor
         settings.localContentCanAccessRemoteUrls: false
         settings.localContentCanAccessFileUrls: false
         settings.javascriptCanOpenWindows: false

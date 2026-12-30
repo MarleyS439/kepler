@@ -14,9 +14,11 @@ Características:
 from __future__ import annotations
 
 import asyncio
+import atexit
 import hmac
 import json
 import os
+import queue
 import re
 import secrets
 import subprocess
@@ -151,10 +153,11 @@ def friendly_api_error(exc: Any, *, brain: str = "", model: str = "") -> str:
 
 def venv_python() -> Optional[Path]:
     """Encontra o interpretador Python do ambiente isolado com google-antigravity."""
-    candidates = [
-        _REPO_ROOT / ".venv-antigravity" / "bin" / "python",
-        Path.home() / "Projetos" / "konstela" / ".venv-antigravity" / "bin" / "python",
-    ]
+    candidates: List[Path] = []
+    env_py = os.getenv("KEPLER_ANTIGRAVITY_PYTHON", "").strip()
+    if env_py:
+        candidates.append(Path(os.path.expanduser(env_py)))
+    candidates.append(_REPO_ROOT / ".venv-antigravity" / "bin" / "python")
     for path in candidates:
         if path.is_file():
             return path
@@ -301,6 +304,12 @@ def _resolve_provider_credentials() -> Tuple[str, str, str, str]:
 
     active = cloud.answering()
     if not active or config.OFFLINE_MODE:
+        if getattr(config, "LOCAL_BACKEND", "ollama") == "llamafile":
+            from core import llamafile
+
+            base = llamafile.manager.ensure_running().rstrip("/")
+            model_id = llamafile.manager._cached_model_id or llamafile.manager.model_label()
+            return "local", model_id, "", base + "/v1"
         ollama_base = getattr(config, "OLLAMA_BASE", "http://localhost:11434").rstrip("/")
         return "local", config.OLLAMA_MODEL, "", ollama_base + "/v1"
     base_urls = {
@@ -308,6 +317,93 @@ def _resolve_provider_credentials() -> Tuple[str, str, str, str]:
         "openai": "https://api.openai.com/v1",
     }
     return active, cloud.model(active), cloud.key(active), base_urls.get(active, "")
+
+
+def _recent_history_block(max_turns: int = 4, max_chars: int = 2400) -> str:
+    """Compacta os últimos turnos da conversa atual para manter continuidade sem inflar o contexto."""
+    try:
+        from memory.memory import HISTORY
+    except Exception:
+        return ""
+    # Exclui o system prompt (0) e a pergunta atual (último item user)
+    prior = [m for m in HISTORY[1:-1] if m.get("role") in ("user", "assistant") and (m.get("content") or "").strip()]
+    if not prior:
+        return ""
+    recent = prior[-(max_turns * 2):]
+    lines: List[str] = []
+    used = 0
+    for msg in recent:
+        role = "Usuário" if msg["role"] == "user" else "Assistente"
+        text = " ".join(str(msg.get("content") or "").split())[:500]
+        line = f"{role}: {text}"
+        if used + len(line) > max_chars:
+            break
+        lines.append(line)
+        used += len(line) + 1
+    return "\n".join(lines)
+
+
+class _PersistentWorker:
+    """Mantém o subprocesso .venv-antigravity aquecido entre turnos, eliminando cold-start por mensagem."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._proc: Optional[subprocess.Popen[str]] = None
+        self._py: Optional[Path] = None
+
+    def acquire(self, py: Path) -> subprocess.Popen[str]:
+        with self._lock:
+            if self._proc is not None and self._proc.poll() is None and self._py == py:
+                return self._proc
+            self._kill_locked()
+            proc = subprocess.Popen(
+                [str(py), str(Path(__file__).resolve()), "--worker", "--persistent"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                bufsize=1,
+            )
+            self._proc = proc
+            self._py = py
+            return proc
+
+    def reset(self) -> None:
+        with self._lock:
+            self._kill_locked()
+
+    def _kill_locked(self) -> None:
+        proc = self._proc
+        self._proc = None
+        self._py = None
+        if proc is None:
+            return
+        try:
+            if proc.stdin:
+                proc.stdin.close()
+        except OSError:
+            pass
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=1.0)
+                except OSError:
+                    pass
+            except OSError:
+                pass
+
+
+_worker_pool = _PersistentWorker()
+atexit.register(_worker_pool.reset)
+
+
+def shutdown() -> None:
+    """Encerra o worker persistente do Antigravity SDK (se ativo)."""
+    _worker_pool.reset()
 
 
 def run_turn(
@@ -319,7 +415,7 @@ def run_turn(
     workspace: Optional[Path] = None,
     cancel_event: Optional[threading.Event] = None,
 ) -> bool:
-    """Executa um turno usando o subprocesso isolado do motor avançado.
+    """Executa um turno usando o worker persistente isolado do Antigravity SDK.
 
     Retorna True se o turno foi atendido; False se o runtime não estiver disponível
     (permitindo fallback silencioso no modo normal).
@@ -329,12 +425,26 @@ def run_turn(
         return False
 
     from config import config
+    from core.llm import LLMError
     from skills.guardrails import audit_log, confirm_user_action
 
-    brain, model, api_key, base_url = _resolve_provider_credentials()
+    try:
+        brain, model, api_key, base_url = _resolve_provider_credentials()
+    except LLMError as exc:
+        reply.error = True
+        reply.text = str(exc)
+        out.text(reply.text)
+        return True
     ws = str((workspace or Path.cwd()).resolve())
+    history_block = _recent_history_block()
+    prompt_query = (
+        f"[Contexto recente da conversa]\n{history_block}\n\n[Pedido atual]\n{query}"
+        if history_block
+        else query
+    )
     req = {
-        "query": query,
+        "type": "turn",
+        "query": prompt_query,
         "code_mode": bool(config.CODE_MODE),
         "brain": brain,
         "model": model,
@@ -345,25 +455,26 @@ def run_turn(
     }
 
     out.thinking(f"Kepler ({model}) pensando…")
-    proc = subprocess.Popen(
-        [str(py), str(Path(__file__).resolve()), "--worker"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-        bufsize=1,
-    )
+    proc = _worker_pool.acquire(py)
     chunks: List[str] = []
     tools_used: List[str] = []
+    dirty = False
     try:
         assert proc.stdin is not None and proc.stdout is not None
         # Envia credencial apenas via pipe privado stdin (nunca em argv/disco/log)
-        proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
-        proc.stdin.flush()
+        try:
+            proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
+            proc.stdin.flush()
+        except BrokenPipeError:
+            _worker_pool.reset()
+            proc = _worker_pool.acquire(py)
+            assert proc.stdin is not None and proc.stdout is not None
+            proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
+            proc.stdin.flush()
 
         for raw in proc.stdout:
             if cancel_event and cancel_event.is_set():
-                proc.terminate()
+                dirty = True
                 break
             raw = raw.strip()
             if not raw:
@@ -413,48 +524,34 @@ def run_turn(
                 return True
             elif kind == "done":
                 break
+        else:
+            dirty = True
         if chunks:
             reply.text = "".join(chunks)
         reply.tools = tools_used
         return True
     except Exception as exc:
+        dirty = True
         msg = friendly_api_error(exc, brain=brain, model=model)
         reply.error = True
         reply.text = msg
         out.text(msg)
         return True
     finally:
-        try:
-            if proc.stdin:
-                proc.stdin.close()
-        except OSError:
-            pass
-        if proc.poll() is None:
-            try:
-                proc.wait(timeout=2.0)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+        if dirty or proc.poll() is not None:
+            _worker_pool.reset()
 
 
-def _worker_main() -> int:
+def _worker_main(persistent: bool = False) -> int:
     """Executa no subprocesso `.venv-antigravity` com acesso ao google-antigravity SDK."""
-    raw_req = sys.stdin.readline()
-    if not raw_req.strip():
-        return 1
-    req = json.loads(raw_req)
-    query = str(req.get("query") or "")
-    code_mode = bool(req.get("code_mode"))
-    brain = str(req.get("brain") or "local").lower()
-    model = str(req.get("model") or "")
-    api_key = str(req.get("api_key") or "")
-    base_url = str(req.get("base_url") or "")
-    system_prompt = str(req.get("system_prompt") or "")
-    workspace = str(req.get("workspace") or os.getcwd())
+    # Pré-importa o SDK uma única vez para que os próximos turnos comecem imediatamente
+    from google.antigravity import Agent, CapabilitiesConfig, LocalAgentConfig, LocalOpenAIAgentConfig
 
     write_lock = threading.Lock()
     confirm_lock = threading.Lock()
     confirm_seq = 0
     confirm_waiters: Dict[int, Tuple[threading.Event, List[bool]]] = {}
+    turn_queue: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
 
     def emit(event_type: str, **payload: Any) -> None:
         line = json.dumps({"type": event_type, **payload}, ensure_ascii=False) + "\n"
@@ -479,6 +576,9 @@ def _worker_main() -> int:
                     evt, box = waiter
                     box[0] = bool(msg.get("allow"))
                     evt.set()
+            else:
+                turn_queue.put(msg)
+        turn_queue.put(None)
 
     threading.Thread(target=_stdin_loop, daemon=True).start()
 
@@ -496,7 +596,7 @@ def _worker_main() -> int:
             confirm_waiters.pop(rid, None)
         return box[0]
 
-    def _build_code_tools() -> List[Callable[..., Any]]:
+    def _build_code_tools(workspace: str) -> List[Callable[..., Any]]:
         ws_root = Path(workspace).resolve()
 
         def _resolve(path_str: str) -> Path:
@@ -621,12 +721,19 @@ def _worker_main() -> int:
 
         return [read_file, write_file, edit_file, list_files, run_command]
 
-    async def _run() -> None:
-        from google.antigravity import Agent, CapabilitiesConfig, LocalAgentConfig, LocalOpenAIAgentConfig
+    async def _run_one(req: Dict[str, Any]) -> None:
+        query = str(req.get("query") or "")
+        code_mode = bool(req.get("code_mode"))
+        brain = str(req.get("brain") or "local").lower()
+        model = str(req.get("model") or "")
+        api_key = str(req.get("api_key") or "")
+        base_url = str(req.get("base_url") or "")
+        system_prompt = str(req.get("system_prompt") or "")
+        workspace = str(req.get("workspace") or os.getcwd())
 
         proxy: Optional[_LocalAuthProxy] = None
         try:
-            tools = _build_code_tools() if code_mode else []
+            tools = _build_code_tools(workspace) if code_mode else []
             caps = CapabilitiesConfig(enabled_tools=[], enable_subagents=False)
             instructions = (
                 system_prompt
@@ -704,10 +811,16 @@ def _worker_main() -> int:
             if proxy is not None:
                 proxy.close()
 
-    asyncio.run(_run())
+    while True:
+        req = turn_queue.get()
+        if req is None:
+            break
+        asyncio.run(_run_one(req))
+        if not persistent:
+            break
     return 0
 
 
 if __name__ == "__main__":
     if "--worker" in sys.argv:
-        raise SystemExit(_worker_main())
+        raise SystemExit(_worker_main(persistent="--persistent" in sys.argv))

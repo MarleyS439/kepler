@@ -1,10 +1,8 @@
 """Versão: fonte única para o terminal, a janela e os relatórios."""
 
-import io
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 if str(SRC_DIR) not in sys.path:
@@ -31,24 +29,8 @@ class VersionTest(unittest.TestCase):
         if (Path(__file__).resolve().parent.parent / ".git").exists():
             self.assertRegex(commit, r"^[0-9a-f]{7}$")
 
-    def test_terminal_command_shows_version(self):
-        from rich.console import Console
+    def test_version_command_removed_from_slash_catalog(self):
+        from ui.commands import find_command
 
-        from ui import commands, theme
-
-        console = Console(file=io.StringIO(), width=80, theme=theme._rich_theme(theme.palette()), highlight=False)
-        with patch.object(commands, "console", console):
-            self.assertTrue(commands.handle_command("/version"))
-        output = console.file.getvalue()
-        self.assertIn(version.short(), output)
-        self.assertIn(version.info()["system"], output)
-        if version.commit():
-            self.assertIn(version.commit(), output)
-
-    def test_aliases_and_spoken_phrase(self):
-        from ui.commands import COMMANDS, find_command
-
-        for name in ("/version", "/about"):
-            self.assertEqual(find_command(name).names[0], "/version")
-        command = next(item for item in COMMANDS if item.names[0] == "/version")
-        self.assertIn("qual e a sua versao", command.phrases)
+        for name in ("/version", "/about", "/status", "/copy", "/name", "/preview", "/nextcloud"):
+            self.assertIsNone(find_command(name), f"{name} deveria ter sido removido")

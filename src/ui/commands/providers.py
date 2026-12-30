@@ -6,8 +6,6 @@ from rich.text import Text
 
 from actions.intent_router import normalize_input
 from memory.fast_cache import fast_cache
-from skills.nextcloud import client as nextcloud
-from skills.nextcloud.skill import choose as choose_list
 from ui.render import activity
 
 from . import _runtime as rt
@@ -22,7 +20,7 @@ def _brain(arg: str) -> None:
         for name in ("local", *cloud.PROVIDERS):
             info = cloud.PROVIDERS.get(name)
             active = name == (cloud.active() or "local")
-            title = f"Local ({rt.config.OLLAMA_MODEL})" if name == "local" else f"{info.label} ({cloud.model(name)})"
+            title = f"Local ({rt.config.local_model_label()})" if name == "local" else f"{info.label} ({cloud.model(name)})"
             source = {"env": f"chave em {info.env}", "wallet": "chave no KWallet"}.get(cloud.key_source(name), "") if info else ""
             detail = ("no computador, de graça e privado" if name == "local" else
                       ("sem chave: /key " + name + " <chave>") if not cloud.key(name) else
@@ -31,10 +29,13 @@ def _brain(arg: str) -> None:
                 detail += f" · falhou há pouco: {cloud.paused(name)}"
             rt.console.print(Text(f"  {'●' if active else '○'} {title:<34}", "accent" if active else "") + Text(detail, "dim2"))
         return
-    if normalize_input(words[0]) in ("local", "ollama"):
+    choice = normalize_input(words[0])
+    if choice in ("local", "ollama", "llamafile"):
+        if choice in ("ollama", "llamafile"):
+            rt.config.set_local_backend(choice)
         rt.config.set_brain("local")
         rt.llm.warmup_async()
-        rt.notice(f"Respondendo com o modelo local ({rt.config.OLLAMA_MODEL}).")
+        rt.notice(f"Respondendo com o modelo local ({rt.config.local_model_label()}).")
         return
     info = cloud.provider(words[0])
     if not info:
@@ -226,74 +227,6 @@ def _ktasks(arg: str) -> None:
         return
     rt.notice("Integração com o KTasks ligada: pergunte \"como está meu dia?\", \"minha rotina de hoje\", \"minhas tarefas\" "
            "ou peça \"crie a tarefa pagar boleto amanhã às 9h\". O diário fica de fora.")
-
-
-def _nextcloud(arg: str) -> None:
-    account = nextcloud.load_account()
-    word, _, value = arg.partition(" ")
-    choice = normalize_input(word)
-    if choice in ("sair", "desconectar", "apagar", "exit", "disconnect", "remove", "delete", "forget"):
-        if not account:
-            rt.notice("Nenhum Nextcloud conectado.", "dim2", "·")
-        elif nextcloud.disconnect(account):
-            rt.notice("Nextcloud desconectado, e a senha do assistente foi revogada.")
-        else:
-            rt.notice("Apaguei a conta daqui, mas não consegui revogar a senha. Revogue em Configurações → Segurança, no Nextcloud.", "warn", "·")
-        return
-    if rt.config.OFFLINE_MODE:
-        rt.notice("Preciso da internet para isso. Use /online.", "warn", "·")
-        return
-    try:
-        if not account or (arg and choice not in ("tarefas", "tasks", "agenda", "calendar")):
-            account = _connect_nextcloud(arg)
-        activity.start("Consultando o Nextcloud")
-        collections = nextcloud.Client(account).collections()
-        if choice in ("tarefas", "tasks", "agenda", "calendar") and value.strip():
-            field = "tasks" if choice in ("tarefas", "tasks") else "agenda"
-            chosen = choose_list(collections, field == "tasks", value.strip(), "")
-            setattr(account, field, chosen.path)
-            nextcloud.save_account(account)
-    except nextcloud.NextcloudError as exc:
-        activity.stop()
-        rt.notice(str(exc), "error", "✗")
-        return
-    finally:
-        activity.stop()
-    rt.notice(f"Conectado a {account.server}")
-    for tasks, title, default in ((True, "Tarefas", account.tasks), (False, "Agenda", account.agenda)):
-        usable = [c for c in collections if (c.tasks if tasks else c.events) and c.writable]
-        active = choose_list(collections, tasks, "", default) if usable else None
-        for index, item in enumerate(usable):
-            rt.console.print(Text(f"  {title if not index else '':<9}", "dim2") + Text(f"{'●' if item is active else '○'} {item.name}", "accent" if item is active else ""))
-    rt.console.print(Text("  Troque com /nextcloud tasks <lista> ou /nextcloud calendar <calendário>.", "dim2"))
-
-
-def _connect_nextcloud(address: str) -> "nextcloud.Account":
-    """Conecta a conta: o usuário autoriza no navegador, e a senha dele não passa por aqui."""
-    address = address or nextcloud.desktop_server()
-    if not address:
-        raise nextcloud.NextcloudError("Informe o endereço: /nextcloud https://nuvem.exemplo.com")
-    server = nextcloud.clean_server(address)
-    activity.start(f"Falando com {server}")
-    try:
-        page, endpoint, token = nextcloud.start_login(server)
-    finally:
-        activity.stop()
-    rt.notice(f"Autorize o acesso no navegador, em {server}. Se ele não abrir, use este endereço:", "accent", "→")
-    rt.console.print(Text(f"  {page}", "dim2"), soft_wrap=True)
-    try:
-        subprocess.Popen(["xdg-open", page], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    except OSError:
-        pass
-    activity.start("Esperando sua autorização")
-    try:
-        account = nextcloud.wait_login(server, endpoint, token)
-    except KeyboardInterrupt:
-        raise nextcloud.NextcloudError("Conexão cancelada.") from None
-    finally:
-        activity.stop()
-    nextcloud.save_account(account)
-    return account
 
 
 def _remote(arg: str) -> None:

@@ -22,13 +22,13 @@ FormCard.FormCardPage {
             description: "A palavra de ativação só muda se houver um detector treinado para o nome novo"
             text: backend.state.name
             maximumLength: 24
-            onAccepted: backend.command(`/name ${text.trim()}`)
+            onAccepted: backend.setAssistantName(text.trim())
         }
         FormCard.FormButtonDelegate {
             visible: assistantName.text.trim() !== backend.state.name
             text: "Salvar o nome"
             icon.name: "document-save"
-            onClicked: backend.command(`/name ${assistantName.text.trim()}`)
+            onClicked: backend.setAssistantName(assistantName.text.trim())
         }
     }
 

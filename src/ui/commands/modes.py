@@ -32,14 +32,6 @@ def _offline(enabled: bool) -> Callable[[str], None]:
     return run
 
 
-def _offline(enabled: bool) -> Callable[[str], None]:
-    def run(_: str) -> None:
-        rt.notice(rt.config.set_offline_mode(enabled))
-        fast_cache.clear()
-
-    return run
-
-
 def _wake(arg: str) -> None:
     enabled = normalize_input(arg) not in ("off", "desligar", "nao", "0", "disable", "disabled", "no", "false")
     rt.notice(rt.config.set_wakeword(enabled))
@@ -85,20 +77,6 @@ def _code(arg: str) -> None:
               if rt.config.CODE_MODE else "Modo kp code desligado.")
 
 
-def _preview(arg: str) -> None:
-    """Liga ou desliga o preview de sites ao passar o mouse sobre links na conversa (só na janela)."""
-    word = normalize_input(arg)
-    if word.startswith(("desativ", "deslig", "disab")) or word in ("off", "nao", "não", "no", "0"):
-        rt.config.set_link_preview(False)
-    elif word.startswith(("ativ", "lig", "enab")) or word in ("on", "sim", "yes", "1"):
-        rt.config.set_link_preview(True)
-    elif word:
-        rt.notice("Use /preview on ou /preview off.", "warn", "·")
-        return
-    rt.notice("Preview de sites ligado: na janela, passe o mouse sobre um link para ver o título e a descrição." if rt.config.LINK_PREVIEW
-           else "Preview de sites desligado.")
-
-
 def _model_names() -> List[Tuple[str, str]]:
     """Modelos e tamanhos para o autocompletar, sem consultar o Ollama a cada tecla."""
     package = rt.package()
@@ -115,8 +93,93 @@ def _model_names() -> List[Tuple[str, str]]:
     ]
 
 
+def _llamafile_choices() -> List[Tuple[str, str]]:
+    """Opções de autocompletar para /llamafile."""
+    from core import llamafile
+
+    items: List[Tuple[str, str]] = [
+        ("start", "iniciar o servidor llamafile agora"),
+        ("stop", "parar o servidor llamafile gerenciado"),
+        ("ollama", "voltar o motor local para o Ollama"),
+    ]
+    for entry in llamafile.discover_files(rt.config.LLAMAFILE_PATH):
+        items.append((entry["path"], f"{entry['name']} ({entry['size']})"))
+    return items
+
+
+def _llamafile(arg: str) -> None:
+    """Configura, ativa ou gerencia o motor local llamafile."""
+    from core import llamafile
+
+    raw = (arg or "").strip()
+    low = normalize_input(raw)
+    if not raw or low == "status":
+        st = llamafile.manager.status()
+        active = rt.config.LOCAL_BACKEND == "llamafile"
+        state_lbl = "ativo" if st["running"] else "parado"
+        rt.notice(
+            f"Motor local: {'llamafile' if active else 'Ollama'} · servidor {state_lbl} ({st['url']})"
+            + (f" · arquivo: {st['path']}" if st["path"] else ""),
+            "ok" if active and st["running"] else "dim2",
+            "●" if active else "·",
+        )
+        found = llamafile.discover_files(rt.config.LLAMAFILE_PATH)
+        if found:
+            for item in found:
+                mark = "●" if item["path"] == rt.config.LLAMAFILE_PATH else "○"
+                rt.console.print(Text(f"  {mark} {item['name']:<32}", "accent" if mark == "●" else "") + Text(f"{item['size']} · {item['path']}", "dim2"))
+        else:
+            rt.console.print(Text("  Use /llamafile <caminho-do-arquivo.llamafile> ou /llamafile http://127.0.0.1:8080", "dim2"))
+        return
+
+    if low in ("ollama", "off", "desligar", "disable"):
+        rt.notice(rt.config.set_local_backend("ollama"))
+        fast_cache.clear()
+        rt.llm.warmup_async()
+        return
+
+    if low in ("stop", "parar"):
+        llamafile.manager.stop()
+        rt.notice("Servidor llamafile gerenciado encerrado.")
+        return
+
+    if low in ("on", "start", "iniciar", "ativar"):
+        rt.config.set_local_backend("llamafile")
+        fast_cache.clear()
+        activity.start("Iniciando llamafile")
+        try:
+            url = llamafile.manager.ensure_running()
+            rt.notice(f"llamafile ativo em {url} ({llamafile.manager.model_label()}).")
+        except rt.llm.LLMError as exc:
+            rt.notice(str(exc), "error", "✗")
+        finally:
+            activity.stop()
+        return
+
+    if raw.startswith(("http://", "https://")) or low.startswith("url "):
+        target_url = raw.split(None, 1)[1].strip() if low.startswith("url ") else raw
+        rt.config.set_llamafile_url(target_url)
+        rt.config.set_local_backend("llamafile")
+        fast_cache.clear()
+        rt.notice(f"Motor local: llamafile via servidor externo ({rt.config.LLAMAFILE_URL}).")
+        return
+
+    try:
+        msg = rt.config.set_llamafile_path(raw)
+    except FileNotFoundError as exc:
+        rt.notice(str(exc), "error", "✗")
+        return
+    rt.config.set_local_backend("llamafile")
+    fast_cache.clear()
+    rt.llm.warmup_async()
+    rt.notice(f"{msg} (motor local alternado para llamafile; iniciando em segundo plano)")
+
+
 def _model(arg: str) -> None:
     if not arg:
+        if rt.config.LOCAL_BACKEND == "llamafile":
+            _llamafile("")
+            return
         models = _model_names()
         if not models:
             rt.notice("O Ollama não está respondendo. Inicie com: sudo systemctl start ollama", "error", "✗")

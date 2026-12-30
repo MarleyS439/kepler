@@ -1321,7 +1321,7 @@ class InterfaceTest(unittest.TestCase):
         return [c.text for c in AssistantCompleter().get_completions(Document(text), CompleteEvent(completion_requested=tab))]
 
     def test_tab_completion(self):
-        self.assertEqual(self.complete("/st"), ["/status"])
+        self.assertEqual(self.complete("/co"), ["/code ", "/conversations ", "/compact"])
         self.assertEqual(self.complete("/theme dr"), ["dracula"])
         self.assertIn("/help", self.complete(""))
         self.assertIn("quais portas estão abertas?", self.complete("quais"))
@@ -1787,9 +1787,6 @@ class NameTest(unittest.TestCase):
             self.assertTrue(commands.handle_command("Liste suas skills"))
             self.assertTrue(commands.handle_command("O que você pode fazer?"))
         self.assertTrue(shown.called)
-        with patch.object(commands.config, "set_assistant_name", return_value="ok") as rename, patch.object(commands, "notice"):
-            self.assertTrue(commands.handle_command("mude seu nome para Íris"))
-            rename.assert_called_once_with("Íris")
         with patch.object(commands.theme, "set_theme", return_value=True) as change, patch.object(commands, "notice"):
             self.assertTrue(commands.handle_command("troque o tema para dracula"))
             change.assert_called_once_with("dracula")

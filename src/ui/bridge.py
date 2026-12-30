@@ -110,7 +110,7 @@ class Bridge:
         self._browser_waiters: Dict[int, Tuple[threading.Event, List[Optional[Dict[str, Any]]]]] = {}
         self._konstela = False
         self._skip = threading.Event()
-        self._completer = AssistantCompleter()
+        self._completer = AssistantCompleter(gui=True)
         self._ask_id = 0
         self._asks_lock = threading.Lock()
         self._pending_asks: Dict[int, Dict[str, Any]] = {}
@@ -271,6 +271,21 @@ class Bridge:
         quota = providers.quota()
         return providers.describe(quota) if quota else ""
 
+    def _run_llamafile_action(self, action: str) -> None:
+        from core import llamafile
+
+        if action == "stop":
+            llamafile.manager.stop()
+            self.emit("notice", text="Servidor llamafile parado.", style="ok", quiet=True)
+        elif action == "start":
+            try:
+                url = llamafile.manager.ensure_running()
+                self.emit("notice", text=f"llamafile ativo em {url}.", style="ok", quiet=True)
+            except llm.LLMError as exc:
+                self.emit("notice", text=str(exc), style="error", quiet=True)
+        self.send_state()
+        self._send_details()
+
     def _save_image_account(self, account: str, token: str) -> None:
         """Confere e salva a conta da Cloudflare vinda da tela de configurações; o token nunca passa pela conversa."""
         from skills.image import providers
@@ -344,6 +359,8 @@ class Bridge:
             "state",
             name=config.ASSISTANT_NAME,
             model=config.OLLAMA_MODEL,
+            local_backend=config.LOCAL_BACKEND,
+            local_model=config.local_model_label(),
             brain=config.model_label(),
             mode=current_mode(),
             offline=config.OFFLINE_MODE,
@@ -377,7 +394,7 @@ class Bridge:
 
     def _send_details(self) -> None:
         """Envia o que só aparece nas telas de configuração e de habilidades."""
-        from core import antigravity_engine, cloud
+        from core import antigravity_engine, cloud, llamafile
         from skills.mcp import skill as mcp
 
         from ui.remote import pairing_uri, remote_gateway, render_qr_png, resolve_remote_host, tailscale_ip
@@ -398,6 +415,11 @@ class Bridge:
         self.emit(
             "details",
             models=[{"name": name, "size": f"{size:.1f} GB".replace(".", ",")} for name, size in config.get_model_sizes().items()],
+            local_backend=config.LOCAL_BACKEND,
+            llamafile_path=config.LLAMAFILE_PATH,
+            llamafile_url=config.LLAMAFILE_URL,
+            llamafile_files=llamafile.discover_files(config.LLAMAFILE_PATH),
+            llamafile_status=llamafile.manager.status(),
             cpu=config.CPU_PROFILE,
             thinking=config.THINKING,
             ktasks=config.KTASKS,
@@ -439,7 +461,7 @@ class Bridge:
             voice=config.VOICE_NAME,
             voices=config.available_piper_voices(),
             voice_speed=config.VOICE_SPEED,
-            commands=[{"name": c.names[0], "usage": c.usage, "text": c.help, "group": c.group} for c in COMMANDS],
+            commands=[{"name": c.names[0], "usage": c.usage, "text": c.help, "group": c.group} for c in COMMANDS if c.gui],
             feedback=self._feedback(),
             reasons=[{"name": name, "text": text} for name, text in feedback.REASONS.items()],
             examples=self._home()["examples"],
@@ -633,6 +655,58 @@ class Bridge:
             self.emit("notice", text=f"Motor do assistente: {'Antigravity' if config.ENGINE == 'antigravity' else 'Kepler padrão'}.", style="ok", quiet=True)
             self.send_state()
             self._send_details()
+        elif kind == "set_local_backend":
+            chosen = str(message.get("backend") or "ollama").strip().lower()
+            try:
+                msg = config.set_local_backend(chosen)
+                fast_cache.clear()
+                llm.warmup_async()
+                self.emit("notice", text=msg, style="ok", quiet=True)
+            except ValueError as exc:
+                self.emit("notice", text=str(exc), style="error", quiet=True)
+            self.send_state()
+            self._send_details()
+        elif kind == "set_llamafile_path":
+            raw_path = str(message.get("path") or "").strip()
+            try:
+                msg = config.set_llamafile_path(raw_path)
+                if raw_path:
+                    config.set_local_backend("llamafile")
+                fast_cache.clear()
+                llm.warmup_async()
+                self.emit("notice", text=msg, style="ok", quiet=True)
+            except FileNotFoundError as exc:
+                self.emit("notice", text=str(exc), style="error", quiet=True)
+            self.send_state()
+            self._send_details()
+        elif kind == "set_llamafile_url":
+            raw_url = str(message.get("url") or "").strip()
+            msg = config.set_llamafile_url(raw_url)
+            fast_cache.clear()
+            self.emit("notice", text=msg, style="ok", quiet=True)
+            self.send_state()
+            self._send_details()
+        elif kind == "llamafile_action":
+            act = str(message.get("action") or "").strip().lower()
+            threading.Thread(target=self._run_llamafile_action, args=(act,), daemon=True, name="llamafile-ctl").start()
+        elif kind == "set_link_preview":
+            config.set_link_preview(message.get("enabled") is True)
+            self.emit(
+                "notice",
+                text="Prévia de sites ligada." if config.LINK_PREVIEW else "Prévia de sites desligada.",
+                style="ok",
+                quiet=True,
+            )
+            self._send_details()
+        elif kind == "set_assistant_name":
+            new_name = str(message.get("name") or "").strip()
+            try:
+                msg = config.set_assistant_name(new_name)
+                self.emit("notice", text=msg, style="ok", quiet=True)
+            except ValueError as exc:
+                self.emit("notice", text=str(exc), style="error", quiet=True)
+            self.send_state()
+            self._send_details()
         elif kind == "image_account":
             threading.Thread(target=self._save_image_account, args=(str(message.get("account") or ""), str(message.get("token") or "")),
                              daemon=True, name="imagens-conta").start()
@@ -723,8 +797,11 @@ class Bridge:
     def _close(self) -> None:
         """A janela fechou: nega o que estiver pendente, cancela o pedido atual e encerra."""
         self._closed = True
+        from core import antigravity_engine, llamafile
         from ui.remote import remote_gateway
 
+        llamafile.manager.stop()
+        antigravity_engine.shutdown()
         remote_gateway.stop()
         if self._konstela:
             from skills.konstela.skill import attach_host

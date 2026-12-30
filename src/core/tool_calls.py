@@ -31,20 +31,14 @@ _PLAIN_NOTE_PARTIAL_RE = re.compile(r"(?:^|(?<=\n)|(?<=[.!?…] ))\(?l(?:e(?:m(?
 
 
 _INSTRUCTIONS = """# Tools
-
-You may call one or more functions to assist with the user query.
-
-You are provided with function signatures within <tools></tools> XML tags:
 <tools>
 {tools}
 </tools>
-
-For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:
+Para chamar uma função, responda SOMENTE com:
 <tool_call>
-{{"name": <function-name>, "arguments": <args-json-object>}}
+{{"name": "<nome>", "arguments": {{...}}}}
 </tool_call>
-
-Se o próximo pedido depende de uma dessas funções, responda SOMENTE com o <tool_call>, sem explicar como fazer. Essas ferramentas ESTÃO ativas agora — nunca diga que não há ferramentas ou que não tem acesso. Caso contrário, responda normalmente."""
+Essas ferramentas estão ativas agora. Se o pedido não precisar de ferramenta, responda normalmente."""
 
 
 def render_tools(tools: List[Dict[str, Any]], extra_names: Optional[Iterable[str]] = None) -> str:
