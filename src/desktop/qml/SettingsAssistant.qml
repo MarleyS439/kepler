@@ -114,5 +114,31 @@ FormCard.FormCardPage {
             icon.name: "folder-open"
             onClicked: backend.openDataFolder()
         }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormButtonDelegate {
+            text: "Apagar todos os dados…"
+            description: "Limpa conversas, memória, anotações, preferências, instruções, avaliações, logs e temporários. Os modelos baixados são mantidos"
+            icon.name: "edit-delete"
+            onClicked: deleteAllDialog.open()
+        }
+    }
+
+    Kirigami.PromptDialog {
+        id: deleteAllDialog
+
+        title: "Apagar todos os dados?"
+        dialogType: Kirigami.PromptDialog.Warning
+        subtitle: "Todas as conversas guardadas, memória, anotações, preferências, instruções personalizadas, avaliações, logs, capturas de tela e arquivos temporários serão removidos permanentemente.\n\nOs modelos baixados (Ollama, llamafile, vozes e Kepler Eyes) e suas conexões continuam intactos."
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: "Apagar todos os dados"
+                icon.name: "edit-delete"
+                onTriggered: {
+                    deleteAllDialog.close();
+                    backend.deleteAllData();
+                }
+            }
+        ]
     }
 }
