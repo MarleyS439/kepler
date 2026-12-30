@@ -32,22 +32,6 @@ def _document(arg: str) -> None:
         rt.notice(f"{document['name']} ({document['type']}), {len(document.get('full_text', ''))} caracteres. Feche com /doc clear.")
 
 
-def _last_answer() -> str:
-    return next((m["content"] for m in reversed(HISTORY) if m["role"] == "assistant" and m.get("content")), "")
-
-
-def _copy(_: str) -> None:
-    answer = _last_answer()
-    if not answer:
-        rt.notice("Ainda não há resposta para copiar.", "dim2", "·")
-        return
-    result = str(registry.get("clipboard").execute(action="write", content=answer))
-    if result.startswith("Erro"):
-        rt.notice(result, "error", "✗")
-    else:
-        rt.notice("Última resposta copiada.")
-
-
 def _redo(_: str) -> None:
     """Descarta a última resposta e faz a mesma pergunta de novo."""
     from actions.interaction import Interaction

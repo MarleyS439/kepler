@@ -41,7 +41,7 @@ Kirigami.ScrollablePage {
             onTriggered: backend.newConversation()
         },
         Kirigami.Action {
-            text: "Buscar na conversa"
+            text: "Buscar"
             icon.name: "edit-find"
             shortcut: "Ctrl+F"
             displayHint: Kirigami.DisplayHint.IconOnly
@@ -52,18 +52,23 @@ Kirigami.ScrollablePage {
             text: backend.state.offline ? "Sem internet" : "Online"
             icon.name: backend.state.offline ? "network-offline" : "network-connect"
             displayHint: Kirigami.DisplayHint.IconOnly
-            tooltip: backend.state.offline ? "Sem internet: as funções que usam a internet estão bloqueadas. Clique para liberar"
-                                           : "Online. Clique para bloquear as funções que usam a internet"
+            tooltip: backend.state.offline ? "Sem internet: funções web bloqueadas. Clique para liberar"
+                                           : "Online. Clique para trabalhar sem internet"
             onTriggered: backend.command(backend.state.offline ? "/online" : "/offline")
         },
         Kirigami.Action {
-            text: "Olhos"
-            icon.name: "camera-web"
-            checkable: true
-            checked: backend.eyes.on ?? false
-            displayHint: Kirigami.DisplayHint.IconOnly
-            tooltip: backend.eyes.on ? "Olhos ligados: a câmera está reconhecendo objetos. Clique para desligar" : "Olhos desligados. Clique para a câmera reconhecer objetos"
-            onTriggered: backend.setEyes(checked)
+            text: "Resumir contexto"
+            icon.name: "view-list-text"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: backend.conversation.count > 0
+            onTriggered: backend.send("/compact")
+        },
+        Kirigami.Action {
+            text: "Salvar conversa"
+            icon.name: "document-save"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: backend.conversation.count > 0
+            onTriggered: backend.command("/save")
         },
         Kirigami.Action {
             text: "O que posso pedir"
@@ -77,30 +82,6 @@ Kirigami.ScrollablePage {
             shortcut: "F1"
             displayHint: Kirigami.DisplayHint.AlwaysHide
             onTriggered: shortcuts.open()
-        },
-        Kirigami.Action {
-            text: "Salvar a conversa"
-            icon.name: "document-save"
-            displayHint: Kirigami.DisplayHint.AlwaysHide
-            onTriggered: backend.command("/save")
-        },
-        Kirigami.Action {
-            text: "Resumir para liberar contexto"
-            icon.name: "view-list-text"
-            displayHint: Kirigami.DisplayHint.AlwaysHide
-            onTriggered: backend.send("/compact")
-        },
-        Kirigami.Action {
-            text: "Estado do computador"
-            icon.name: "utilities-system-monitor"
-            displayHint: Kirigami.DisplayHint.AlwaysHide
-            onTriggered: backend.send("/status")
-        },
-        Kirigami.Action {
-            text: "Comandos"
-            icon.name: "help-contents"
-            displayHint: Kirigami.DisplayHint.AlwaysHide
-            onTriggered: backend.send("/help")
         },
         Kirigami.Action {
             separator: true

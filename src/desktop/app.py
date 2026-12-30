@@ -656,6 +656,37 @@ class Backend(QObject):
         """Alterna o motor do assistente ('kepler' ou 'antigravity')."""
         self.engine.send("set_engine", engine=engine)
 
+    @Slot(str)
+    def setLocalBackend(self, backend: str) -> None:
+        """Alterna o motor local ('ollama' ou 'llamafile')."""
+        self.engine.send("set_local_backend", backend=backend)
+
+    @Slot(str)
+    def setLlamafilePath(self, path: str) -> None:
+        """Seleciona o arquivo .llamafile ou .gguf para execução local."""
+        local = QUrl(path).toLocalFile() if path.startswith("file://") else path
+        self.engine.send("set_llamafile_path", path=local)
+
+    @Slot(str)
+    def setLlamafileUrl(self, url: str) -> None:
+        """Configura a URL do servidor llamafile local."""
+        self.engine.send("set_llamafile_url", url=url)
+
+    @Slot(str)
+    def llamafileAction(self, action: str) -> None:
+        """Inicia ou para o servidor llamafile gerenciado."""
+        self.engine.send("llamafile_action", action=action)
+
+    @Slot(bool)
+    def setLinkPreview(self, enabled: bool) -> None:
+        """Liga ou desliga a prévia de links ao passar o mouse (recurso exclusivo da GUI)."""
+        self.engine.send("set_link_preview", enabled=bool(enabled))
+
+    @Slot(str)
+    def setAssistantName(self, name: str) -> None:
+        """Altera o nome do assistente diretamente pela tela de configurações."""
+        self.engine.send("set_assistant_name", name=name.strip())
+
     @Slot(str, str)
     def saveImageAccount(self, account: str, token: str) -> None:
         """Conta e token da Cloudflare para gerar imagens; vão direto ao assistente, fora da conversa."""

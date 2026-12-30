@@ -155,24 +155,10 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.openPage("chat")
             },
             Kirigami.Action {
-                text: "Conversas guardadas"
+                text: "Conversas"
                 icon.name: "view-history"
                 checked: root.current === "conversations"
                 onTriggered: root.openPage("conversations")
-            },
-            Kirigami.Action {
-                text: backend.eyes.on ? "Kepler Eyes (ligado)" : "Kepler Eyes"
-                icon.name: "camera-web"
-                checked: root.current === "eyes"
-                onTriggered: root.openPage("eyes")
-            },
-            Kirigami.Action {
-                text: "O que posso pedir"
-                icon.name: "help-hint"
-                onTriggered: {
-                    root.openPage("chat");
-                    root.pageStack.push(Qt.resolvedUrl("ExamplesPage.qml"));
-                }
             },
             Kirigami.Action {
                 text: "Habilidades"
@@ -181,10 +167,10 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.openPage("skills")
             },
             Kirigami.Action {
-                text: "Funcionamento"
-                icon.name: "office-chart-bar"
-                checked: root.current === "feedback"
-                onTriggered: root.openPage("feedback")
+                text: backend.eyes.on ? "Kepler Eyes (ligado)" : "Kepler Eyes"
+                icon.name: "camera-web"
+                checked: root.current === "eyes"
+                onTriggered: root.openPage("eyes")
             },
             Kirigami.Action {
                 separator: true

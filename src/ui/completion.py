@@ -47,6 +47,9 @@ def complete_path(fragment: str, limit: int = 60) -> Iterator[Completion]:
 class AssistantCompleter(Completer):
     """Escolhe o tipo de sugestão conforme o que está antes do cursor."""
 
+    def __init__(self, *, gui: bool = False) -> None:
+        self._gui = gui
+
     def get_completions(self, document: Document, complete_event: CompleteEvent) -> Iterable[Completion]:
         """Gera as sugestões para o texto atual."""
         text = document.text_before_cursor
@@ -68,11 +71,12 @@ class AssistantCompleter(Completer):
                 yield from self._commands("/", replace=len(text))
             yield from self._phrases(text)
 
-    @staticmethod
-    def _commands(text: str, replace: int = -1) -> Iterator[Completion]:
+    def _commands(self, text: str, replace: int = -1) -> Iterator[Completion]:
         wanted = normalize_input(text)
         start = -(len(text) if replace < 0 else replace)
         for command in COMMANDS:
+            if self._gui and not command.gui:
+                continue
             name = next((n for n in command.names if normalize_input(n).startswith(wanted)), None)
             if name:
                 suffix = " " if command.arguments else ""

@@ -74,55 +74,6 @@ FormCard.FormCardPage {
         }
     }
 
-    // ---- Nextcloud
-
-    FormCard.FormHeader {
-        visible: page.name === "nextcloud"
-        title: "Conta"
-    }
-    FormCard.FormCard {
-        visible: page.name === "nextcloud"
-
-        FormCard.FormTextDelegate {
-            visible: (backend.details.nextcloud ?? "").length > 0
-            text: "Conectado"
-            description: backend.details.nextcloud ?? ""
-        }
-        FormCard.FormButtonDelegate {
-            visible: (backend.details.nextcloud ?? "").length > 0
-            text: "Ver as listas e os calendários"
-            icon.name: "view-list-details"
-            onClicked: {
-                applicationWindow().openPage("chat");
-                backend.send("/nextcloud");
-            }
-        }
-        FormCard.FormButtonDelegate {
-            visible: (backend.details.nextcloud ?? "").length > 0
-            text: "Desconectar"
-            icon.name: "network-disconnect"
-            onClicked: backend.command("/nextcloud exit")
-        }
-        FormCard.FormTextFieldDelegate {
-            id: server
-            visible: !backend.details.nextcloud
-            label: "Endereço do servidor"
-            placeholderText: "https://nuvem.exemplo.com"
-            text: backend.details.nextcloud_hint ?? ""
-        }
-        FormCard.FormButtonDelegate {
-            visible: !backend.details.nextcloud
-            text: "Conectar"
-            description: "Você autoriza no navegador; sua senha não passa pelo assistente"
-            icon.name: "network-connect"
-            enabled: server.text.trim().length > 0 && !backend.state.offline
-            onClicked: {
-                applicationWindow().openPage("chat");
-                backend.send(`/nextcloud ${server.text.trim()}`);
-            }
-        }
-    }
-
     // ---- Mapas
 
     FormCard.FormHeader {

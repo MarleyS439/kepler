@@ -33,11 +33,11 @@ FormCard.FormCardPage {
         FormCard.FormDelegateSeparator {}
         FormCard.FormComboBoxDelegate {
             readonly property var engines: [
-                { name: "kepler", text: "Kepler padrão (mais leve)" },
-                { name: "antigravity", text: "Antigravity (ferramentas avançadas de código)" }
+                { name: "kepler", text: "Kepler padrão (Python · leve e direto)" },
+                { name: "antigravity", text: "Antigravity SDK (otimizado · worker persistente)" }
             ]
             text: "Motor do assistente"
-            description: "No modo Código (kepler --code / CLI), o motor Antigravity é sempre usado com proteção contra sudo e comandos destrutivos."
+            description: "Alterne entre o motor padrão em Python e o Antigravity SDK. No modo Kepler Code (terminal), o Antigravity SDK é sempre usado com proteção contra sudo e comandos destrutivos."
             enabled: page.details.antigravity_available !== false
             model: engines
             textRole: "text"

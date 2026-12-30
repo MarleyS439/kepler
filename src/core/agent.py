@@ -78,7 +78,10 @@ _FRESH_CODE_RE = re.compile(
     re.IGNORECASE,
 )
 _MEMORY_HINT_RE = re.compile(
-    r"\b(?:lembr\w*|antes|anterior\w*|ontem|meu|minha|meus|minhas|salvo|salvei|guardei|anot\w*|prefer\w*|conversa\w*|esquec\w*)\b",
+    r"\b(?:lembr\w*|memor\w*|salvei|guardei|anot\w*|prefer\w*|esquec\w*|sobre mim|"
+    r"conversa\s+anterior|conversas\s+anteriores|o\s+que\s+(?:eu\s+)?(?:disse|falei|contei|te\s+falei|te\s+contei)|"
+    r"meu\s+(?:servidor|notebook|computador|pc|ip|nome|endere[cç]o|editor|distro|sistema)|"
+    r"minha\s+(?:casa|cidade|config\w*|prefer[eê]ncia|distro|nota|anota[cç][aã]o))\b",
     re.IGNORECASE,
 )
 
@@ -267,7 +270,7 @@ class Agent:
     def _converse(self, query: str, out: AgentOutput, reply: Reply, started: float, document: Optional[Path] = None) -> None:
         # No modo Código (CLI/Desktop --code) usa sempre o motor Antigravity com proteção de sudo/comandos;
         # fora dele, só usa se o usuário selecionou o motor nas configurações.
-        if not config.KONSTELA_MODE and not document:
+        if not config.KONSTELA_MODE and not document and not active_context.attached:
             from core import antigravity_engine
 
             if antigravity_engine.should_use():
@@ -304,8 +307,6 @@ class Agent:
                     active_context.clear()
                 tools = registry.to_ollama_tools()
             else:
-                # Etapa visível: a memória é consultada antes de o modelo ser chamado
-                out.thinking("Consultando a memória")
                 tools = registry.to_ollama_tools(query=query)
         _ASKS_ABOUT_TOOLS_RE = re.compile(
             r"\b(?:ferramenta|ferramentas|tool|tools|habilidade|habilidades|skill|skills|recursos?|mcp|plugins?|conectores?|servidores?)\b",
@@ -346,7 +347,7 @@ class Agent:
         if native_search and tools:
             tools = [t for t in tools if t["function"]["name"] != "browser"]
 
-        all_available_tools = registry.to_ollama_tools() if (tools or asks_tools) else []
+        all_available_tools = registry.to_ollama_tools() if (asks_tools or config.CODE_MODE) else []
         present_names = {t["function"]["name"] for t in tools}
         extra_tool_names: List[str] = [
             t["function"]["name"] for t in all_available_tools if t["function"]["name"] not in present_names
@@ -497,8 +498,8 @@ class Agent:
                     ),
                 )
             else:
-                real_tools = [t for t in turn_tools if t["function"]["name"] != "load_tool"]
-                if not config.KONSTELA_MODE and real_tools and not no_tools_retried and not last_turn:
+                has_mcp_tools = any(t["function"]["name"].startswith("mcp_") for t in turn_tools)
+                if not config.KONSTELA_MODE and has_mcp_tools and not no_tools_retried and not last_turn:
                     content, calls = self._generate_with_tool_guard(
                         messages, turn_tools, out, reply, started, tokens_limit, brief,
                     )
@@ -791,7 +792,7 @@ class Agent:
             reply.text = reply.text[:before]
             return content, calls
         wrong = reply.text[before:] or content
-        if not (claims_no_tools(wrong) or is_deflecting_to_user(wrong)):
+        if not claims_no_tools(wrong):
             held.release()
             return content, calls
         reply.text = reply.text[:before]

@@ -195,6 +195,22 @@ class TestSecurityHardening(unittest.TestCase):
             ok, _ = fs._is_safe_read_path(Path(bad))
             self.assertFalse(ok, msg=f"FileSystemSkill deveria bloquear leitura: {bad}")
 
+    def test_persistent_worker_reuses_live_process_and_resets_cleanly(self):
+        pool = ag._PersistentWorker()
+        fake_proc = mock.MagicMock()
+        fake_proc.poll.return_value = None
+        fake_proc.stdin = mock.MagicMock()
+        py = Path("/usr/bin/python3")
+
+        with mock.patch.object(ag.subprocess, "Popen", return_value=fake_proc) as popen_mock:
+            p1 = pool.acquire(py)
+            p2 = pool.acquire(py)
+            self.assertIs(p1, p2)
+            self.assertEqual(popen_mock.call_count, 1)
+            self.assertIn("--persistent", popen_mock.call_args.args[0])
+            pool.reset()
+            fake_proc.terminate.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

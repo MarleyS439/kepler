@@ -55,16 +55,25 @@ class Chunk:
     cached_tokens: int = 0
 
 
-def options(num_predict: int = 700, temperature: float = 0.25) -> Dict[str, Any]:
+def _has_tools(messages: List[Dict[str, Any]]) -> bool:
+    """Detecta se o turno atual inclui definições de ferramentas (onde temperatura baixa melhora JSON)."""
+    return any("<tools>" in str(m.get("content") or "") for m in messages if m.get("role") == "system")
+
+
+def options(num_predict: int = 700, temperature: float = 0.6) -> Dict[str, Any]:
     """Monta as opções de inferência com os parâmetros de carregamento fixos."""
     return {
         "num_ctx": config.NUM_CTX,
         "num_thread": config.NUM_THREAD,
         "temperature": temperature,
         "top_p": 0.9,
-        "repeat_penalty": 1.15,
+        "repeat_penalty": 1.08,
         "num_predict": num_predict,
     }
+
+
+def _use_llamafile() -> bool:
+    return getattr(config, "LOCAL_BACKEND", "ollama") == "llamafile"
 
 
 def _setup() -> Tuple[Any, ...]:
@@ -91,11 +100,17 @@ def is_loading() -> bool:
     """Indica se uma resposta agora ainda depende de carregar o modelo do disco."""
     if _cloud():
         return False
+    if _use_llamafile():
+        from core import llamafile
+
+        return llamafile.manager.is_loading()
     return time.monotonic() > _ready_until or _ready_setup != _setup()
 
 
 def capabilities(model: str = "") -> FrozenSet[str]:
     """O que o modelo sabe fazer, segundo o Ollama. Vazio se o servidor não responder; a resposta fica guardada."""
+    if not model and _use_llamafile():
+        return frozenset()
     model = model or config.OLLAMA_MODEL
     if model not in _capabilities:
         try:
@@ -122,6 +137,8 @@ def _payload(messages: List[Dict[str, Any]], stream: bool, think: Any = None, **
     global _last_used
     _last_used = time.monotonic()
     think = thinking_active() if think is None else think
+    if "temperature" not in opts:
+        opts["temperature"] = 0.25 if _has_tools(messages) else 0.6
     if think and "num_predict" in opts:
         opts["num_predict"] += THINKING_TOKENS
     return {
@@ -272,15 +289,16 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
         if problem:
             label = cloud.PROVIDERS[last_failed_prov].label
             wait_text = _format_pause(last_pause_secs)
+            local_name = config.local_model_label()
             _fallback_notice(
-                f"{problem}. Respondo com o modelo local ({config.OLLAMA_MODEL}) e tento o "
+                f"{problem}. Respondo com o modelo local ({local_name}) e tento o "
                 f"{label} de novo em {wait_text}.",
                 f"/brain {last_failed_prov}", f"Voltar ao {label} agora",
             )
             try:
                 from ui import events
 
-                options = cloud.fallback_options(last_failed_prov, last_failed_model, config.OLLAMA_MODEL, problem)
+                options = cloud.fallback_options(last_failed_prov, last_failed_model, local_name, problem)
                 alts = [opt["model"] for opt in options if opt.get("provider") == last_failed_prov]
                 events.emit("state_refresh")
                 events.emit(
@@ -292,7 +310,7 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
                     quota=cloud.is_quota_error(problem),
                     options=options,
                     alternatives=alts,
-                    local_model=config.OLLAMA_MODEL,
+                    local_model=local_name,
                 )
             except Exception:
                 pass
@@ -305,7 +323,13 @@ def stream_chat(messages: List[Dict[str, Any]], num_predict: int = 700) -> Itera
 
 
 def _stream_local(messages: List[Dict[str, Any]], num_predict: int) -> Iterator[Chunk]:
-    """Conversa com o Ollama em streaming. Raises LLMError."""
+    """Conversa com o motor local ativo (Ollama ou llamafile) em streaming. Raises LLMError."""
+    if _use_llamafile():
+        from core import llamafile
+
+        temp = 0.25 if _has_tools(messages) else 0.6
+        yield from llamafile.stream_chat(messages, num_predict=num_predict, temperature=temp, repeat_penalty=1.08)
+        return
     payload = _payload(messages, stream=True, num_predict=num_predict)
     setup = _setup()
     try:
@@ -353,10 +377,19 @@ def complete(messages: List[Dict[str, Any]], num_predict: int = 300) -> str:
 
 def warmup() -> None:
     """
-    Carrega o modelo e já processa o system prompt, que fica em cache no Ollama.
-    Usa as mesmas opções das chamadas reais; do contrário o aquecimento seria descartado.
+    Carrega o modelo local ativo em memória.
+    No Ollama, pré-processa o system prompt com as mesmas opções das chamadas reais.
+    No llamafile, garante que o servidor local gerenciado suba em segundo plano.
     """
     if _cloud():
+        return
+    if _use_llamafile():
+        from core import llamafile
+
+        try:
+            llamafile.manager.ensure_running()
+        except LLMError:
+            pass
         return
     messages = [
         {"role": "system", "content": config.build_system_prompt(config.OFFLINE_MODE)},
@@ -387,7 +420,12 @@ def wake() -> None:
 
 
 def unload() -> None:
-    """Tira o modelo da RAM ao encerrar o assistente."""
+    """Tira o modelo local da RAM ao encerrar o assistente."""
+    if _use_llamafile():
+        from core import llamafile
+
+        llamafile.manager.stop()
+        return
     try:
         requests.post(f"{config.OLLAMA_BASE}/api/generate", json={"model": config.OLLAMA_MODEL, "keep_alive": 0}, timeout=2)
     except requests.exceptions.RequestException:
@@ -400,6 +438,15 @@ def warmup_async() -> None:
     _last_used = time.monotonic()
 
     def _run() -> None:
+        if _use_llamafile():
+            if _cloud():
+                from core import llamafile
+
+                llamafile.manager.stop()
+            else:
+                config.unload_inactive_models(keep_model="")
+                warmup()
+            return
         # Com um serviço na nuvem respondendo, o modelo local sai da RAM
         config.unload_inactive_models(keep_model="" if _cloud() else config.OLLAMA_MODEL)
         warmup()
