@@ -22,7 +22,7 @@ from .conversation import (
     _preferences, _prompt, _redo, _reset,
 )
 from .modes import (
-    _code, _llamafile, _model, _model_names, _offline, _performance, _place, _set_mode, _thinking, _transcription, _wake,
+    _approval, _code, _diff, _engine, _llamafile, _model, _model_names, _offline, _performance, _place, _set_mode, _thinking, _transcription, _undo, _wake, _workspace,
 )
 from .providers import _brain, _eyes, _images, _key, _ktasks, _mcp, _remote
 from .rated import _rate, _ratings

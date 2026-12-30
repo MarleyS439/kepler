@@ -68,16 +68,35 @@ class TestPrivatePathsAndEngineSelection(unittest.TestCase):
             self.assertTrue(ag.is_private_path_str(p), msg=f"Deveria bloquear: {p}")
         self.assertFalse(ag.is_private_path_str("/home/marley/Projetos/kepler/main.py"))
 
-    def test_code_mode_always_uses_antigravity(self):
-        prev_code = config.CODE_MODE
-        prev_eng = config.ENGINE
+    def test_code_mode_engine_selection(self):
+        prev = (config.CODE_MODE, config.ENGINE, config.BRAIN, config.OFFLINE_MODE, config.CODE_ENGINE_OVERRIDE)
         try:
             config.CODE_MODE = True
             config.ENGINE = "kepler"
+            config.CODE_ENGINE_OVERRIDE = ""
+
+            # Na nuvem (Gemini/Groq/OpenAI), Kepler Code usa Antigravity SDK por padrão
+            config.OFFLINE_MODE = False
+            config.BRAIN = "gemini"
             self.assertEqual(config.active_engine(), "antigravity")
             with mock.patch.object(ag, "is_available", return_value=True):
                 self.assertTrue(ag.should_use())
+
+            # Local/offline, Kepler Code usa o motor Python nativo por padrão (mais rápido e confiável em CPU)
+            config.BRAIN = "local"
+            self.assertEqual(config.active_engine(), "kepler")
+            with mock.patch.object(ag, "is_available", return_value=True):
+                self.assertFalse(ag.should_use())
+
+            # Override explícito (/engine antigravity) força o SDK mesmo local
+            config.CODE_ENGINE_OVERRIDE = "antigravity"
+            self.assertEqual(config.active_engine(), "antigravity")
+            with mock.patch.object(ag, "is_available", return_value=True):
+                self.assertTrue(ag.should_use())
+
+            # Fora do CODE_MODE, respeita config.ENGINE
             config.CODE_MODE = False
+            config.CODE_ENGINE_OVERRIDE = ""
             self.assertEqual(config.active_engine(), "kepler")
             with mock.patch.object(ag, "is_available", return_value=True):
                 self.assertFalse(ag.should_use())
@@ -86,8 +105,7 @@ class TestPrivatePathsAndEngineSelection(unittest.TestCase):
             with mock.patch.object(ag, "is_available", return_value=True):
                 self.assertTrue(ag.should_use())
         finally:
-            config.CODE_MODE = prev_code
-            config.ENGINE = prev_eng
+            config.CODE_MODE, config.ENGINE, config.BRAIN, config.OFFLINE_MODE, config.CODE_ENGINE_OVERRIDE = prev
 
     def test_friendly_api_error(self):
         self.assertIn("Limite temporário", ag.friendly_api_error("429 RESOURCE_EXHAUSTED"))

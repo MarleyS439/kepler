@@ -8,6 +8,9 @@ PYTHON="$DIR/.venv/bin/python"
 SYSTEM_PYTHON="${KEPLER_SYSTEM_PYTHON:-/usr/bin/python3}"
 DESKTOP=0
 if [ "${1:-}" = --desktop ]; then DESKTOP=1; shift; fi
+if [ "$(basename "$0")" = "kepler-code" ]; then
+    set -- --code "$@"
+fi
 
 fail() {
     echo "$1" >&2
@@ -68,10 +71,18 @@ if [ "$DESKTOP" = 0 ]; then
     fi
 fi
 
+using_llamafile() {
+    case " $* " in *" --llamafile "*) return 0 ;; esac
+    [ "${KEPLER_LOCAL_BACKEND:-}" = "llamafile" ] && return 0
+    grep -q '"local_backend"[[:space:]]*:[[:space:]]*"llamafile"' "$HOME/.voice_assistant/settings.json" 2>/dev/null
+}
+
 case " $* " in
     *" -h "*|*" --help "*|*" --quit "*) ;;
-    # A janela não espera: ela abre na hora e o modelo fica pronto em seguida
-    *) if [ "$DESKTOP" = 1 ]; then start_ollama </dev/null >/dev/null & else start_ollama; fi ;;
+    # Com llamafile configurado, não tenta subir o serviço do Ollama
+    *) if ! using_llamafile "$@"; then
+           if [ "$DESKTOP" = 1 ]; then start_ollama </dev/null >/dev/null & else start_ollama; fi
+       fi ;;
 esac
 
 if [ "$DESKTOP" = 1 ]; then

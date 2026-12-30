@@ -1803,13 +1803,13 @@ class NameTest(unittest.TestCase):
         prev = config.CODE_MODE
         try:
             config.set_code_mode(False)
-            self.assertNotIn("MODO KP CODE", config.build_system_prompt())
+            self.assertNotIn("MODO KEPLER CODE", config.build_system_prompt())
 
             cli_args = SimpleNamespace(model=None, mode=None, offline_mode=None, pergunta=[], anexar=None, wakeword=False, bridge=False, no_code=False)
             with patch.object(config, "set_mode"):
                 kepler_main.configure(cli_args)
             self.assertTrue(config.CODE_MODE)
-            self.assertIn("MODO KP CODE", config.build_system_prompt())
+            self.assertIn("MODO KEPLER CODE", config.build_system_prompt())
 
             with patch.object(commands, "notice"):
                 self.assertTrue(commands.handle_command("/code off"))

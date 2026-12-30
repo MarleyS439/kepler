@@ -19,7 +19,6 @@ import hmac
 import json
 import os
 import queue
-import re
 import secrets
 import subprocess
 import sys
@@ -32,102 +31,18 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = str(_REPO_ROOT / "src")
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from core import code_tools  # noqa: E402
+from core.code_tools import (  # noqa: E402
+    check_command_safety as check_command_safety,
+    is_private_path_str as is_private_path_str,
+)
+
 _STREAM_IDLE_TIMEOUT = 10.0
 _FIRST_TOKEN_TIMEOUT = 40.0
-
-# Bloqueios inegociáveis de escalação de privilégio e comandos destrutivos (igual ao harness seguro)
-_HARD_BLOCK_CMD_RE = re.compile(
-    r"(?:^|[\s;|&`/\\])(?:sudo|su|pkexec|doas|run0)\b|"
-    r"(?:^|[\s;|&`/\\])r['\"]?m\s+.*(-[a-zA-Z]*[rfRF]|--recursive|--force)\s+(?:/|~|\$HOME|\$\{HOME\}|\.\.?)(?:\s|$|[;|&/])|"
-    r"(?:^|[\s;|&`/\\])(?:mkfs(?:\.[a-z0-9]+)?|wipefs|fdisk|parted|sfdisk|shutdown|reboot|poweroff|halt)\b|"
-    r"\bdd\s+.*of=/dev/|"
-    r"\bchmod\s+(-[a-zA-Z]*R[a-zA-Z]*\s+)?0*777\s+/|"
-    r"\bchown\s+-[a-zA-Z]*R[a-zA-Z]*\s+.*\s+/|"
-    r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:|"
-    r"\b(?:curl|wget)\b[^|;\n]*\|\s*(?:[a-z]*sh|python3?|perl|ruby|node)\b|"
-    r"\b(?:bash|sh|zsh|dash)\s*<\s*\(\s*(?:curl|wget)\b|"
-    r"\bfind\b.*\s-(?:delete|exec|execdir|ok|okdir|fprint|fprintf|fls)\b|"
-    r"/etc/(?:shadow|sudoers|passwd|gshadow|ssl/private)|"
-    r"/proc/(?:\d+|self)/environ\b|"
-    r"(?:^|[\s/'\"])\.env(?:\.[A-Za-z0-9_-]+)?(?:\s|$|['\"/])|"
-    r"~/\.(?:ssh|gnupg|aws|netrc|pgpass)|"
-    r"/\.ssh/|/\.gnupg/|/\.netrc\b|/\.pgpass\b|kwallet|"
-    r"\bgit\b.*\s(?:-c|--config-env)(?:\s|=)|"
-    r"\bgit\b.*\s--(?:output|ext-diff|textconv)(?:\s|=)",
-    re.IGNORECASE,
-)
-
-# Inspeções de leitura/teste seguras que não precisam de confirmação manual
-_READONLY_CMD_RE = re.compile(
-    r"^\s*(?:git\s+(?:status|diff|log|branch|show|rev-parse)|"
-    r"ls(?:\s+-[lahtr]+)?|pwd|whoami|uname|cat|head|tail|wc|rg|grep|find|"
-    r"python3?\s+-m\s+(?:py_compile|unittest)|pytest|ruff\s+check)\b",
-    re.IGNORECASE,
-)
-
-_PRIVATE_PATH_RE = re.compile(
-    r"(?:^|/)(?:\.ssh|\.gnupg|\.aws|\.kube|\.config/kwallet|\.env(?:\..+)?|"
-    r"\.netrc|\.pgpass|\.bashrc|\.bash_profile|\.profile|\.zshrc|\.zshenv|"
-    r"\.git/(?:hooks|config)|id_rsa|id_ed25519|id_ecdsa|id_dsa|authorized_keys)$|"
-    r"\.(?:pem|p12|pfx|kdbx)$|"
-    r"^/etc/(?:shadow|sudoers|passwd|gshadow|ssl/private)|"
-    r"^/proc/(?:\d+|self)/environ$",
-    re.IGNORECASE,
-)
-
-_CRITICAL_WRITE_NAMES = frozenset({
-    ".bashrc", ".bash_profile", ".bash_login", ".profile",
-    ".zshrc", ".zshenv", ".pam_environment", "authorized_keys",
-})
-
-
-def is_private_path_str(raw_path: str) -> bool:
-    """Bloqueia leitura/escrita de segredos, chaves SSH, KWallet e arquivos críticos do sistema."""
-    text = (raw_path or "").strip()
-    if not text or "\x00" in text:
-        return True
-    expanded = os.path.expanduser(text)
-    normalized = expanded.replace("\\", "/")
-    if _PRIVATE_PATH_RE.search(normalized):
-        return True
-    parts_low = {p.lower() for p in normalized.split("/") if p}
-    if parts_low & {".ssh", ".gnupg", ".aws", ".kube", "kwallet"}:
-        return True
-    if "/.git/hooks/" in normalized.lower() or normalized.lower().endswith("/.git/config"):
-        return True
-    return False
-
-
-def _is_critical_write_target(fp: Path) -> bool:
-    if fp.name in _CRITICAL_WRITE_NAMES:
-        return True
-    norm = str(fp).replace("\\", "/").lower()
-    if "/.git/hooks/" in norm or norm.endswith("/.git/config") or norm.endswith("/.git/hooks"):
-        return True
-    return False
-
-
-def check_command_safety(command: str) -> Tuple[str, str]:
-    """Classifica um comando shell em ('block' | 'confirm' | 'allow', motivo).
-
-    'block': recusado imediatamente (sudo, destrutivo, pipe remoto para shell, arquivos críticos).
-    'allow': inspeção de leitura ou teste automatizado seguro.
-    'confirm': requer autorização explícita do usuário antes de rodar.
-    """
-    cmd = (command or "").strip()
-    if not cmd:
-        return "block", "Comando vazio."
-    if _HARD_BLOCK_CMD_RE.search(cmd):
-        return "block", "Comando bloqueado por segurança (escalação de privilégio, comando destrutivo ou caminho sensível)."
-    if any(sep in cmd for sep in (";", "&&", "||", "`", "$(", "<(", ">(", "\n", "\r")):
-        return "confirm", "Comando encadeado exige confirmação."
-    if any(ch in cmd for ch in (">", "<", "|")):
-        return "confirm", "Redirecionamento ou pipe exige confirmação."
-    if _READONLY_CMD_RE.match(cmd):
-        if re.search(r"\bfind\b", cmd, re.IGNORECASE) and re.search(r"\s-(?:delete|exec|execdir|ok|okdir|fprint|fprintf|fls)\b", cmd, re.IGNORECASE):
-            return "block", "Opção perigosa em find bloqueada."
-        return "allow", "Inspeção/teste seguro."
-    return "confirm", "Execução de comando exige confirmação."
 
 
 def friendly_api_error(exc: Any, *, brain: str = "", model: str = "") -> str:
@@ -170,14 +85,16 @@ def is_available() -> bool:
 
 
 def should_use() -> bool:
-    """Decide se o turno atual deve rodar no motor avançado.
+    """Decide se o turno atual deve rodar no motor Antigravity SDK.
 
-    No modo Código (`CODE_MODE=True`), o uso é obrigatório. Fora dele, respeita `config.ENGINE`.
+    No modo Código (`CODE_MODE=True`), respeita `config.active_engine()`:
+    usa Antigravity SDK por padrão para APIs na nuvem (Gemini/Groq/OpenAI) e
+    Kepler Python nativo para modelos locais offline (salvo `/engine antigravity`).
     """
     from config import config
 
     if config.CODE_MODE:
-        return is_available()
+        return config.active_engine() == "antigravity" and is_available()
     return getattr(config, "ENGINE", "kepler") == "antigravity" and is_available()
 
 
@@ -435,17 +352,19 @@ def run_turn(
         reply.text = str(exc)
         out.text(reply.text)
         return True
-    ws = str((workspace or Path.cwd()).resolve())
+    ws = str((workspace or config.active_workspace()).resolve())
     history_block = _recent_history_block()
     prompt_query = (
         f"[Contexto recente da conversa]\n{history_block}\n\n[Pedido atual]\n{query}"
         if history_block
         else query
     )
+    approval_mode = getattr(config, "CODE_APPROVAL", "ask")
     req = {
         "type": "turn",
         "query": prompt_query,
         "code_mode": bool(config.CODE_MODE),
+        "approval_mode": approval_mode,
         "brain": brain,
         "model": model,
         "api_key": api_key,
@@ -503,20 +422,47 @@ def run_turn(
                 )
             elif kind == "confirm_request":
                 req_id = int(ev.get("id") or 0)
-                cmd = str(ev.get("command") or "")
-                status, reason = check_command_safety(cmd)
-                if status == "block":
-                    allowed = False
-                    audit_log("code", "exec", cmd, f"BLOCKED: {reason}")
-                elif status == "allow":
-                    allowed = True
-                    audit_log("code", "exec", cmd, "ALLOWED_READONLY")
+                req_kind = str(ev.get("kind") or "command")
+                diff_preview = str(ev.get("diff_preview") or "")
+                always_edit = False
+                if req_kind == "command":
+                    cmd = str(ev.get("command") or "")
+                    status, reason = check_command_safety(cmd, approval_mode=getattr(config, "CODE_APPROVAL", "ask"))
+                    if status == "block":
+                        allowed = False
+                        audit_log("code", "exec", cmd, f"BLOCKED: {reason}")
+                    elif status == "allow":
+                        allowed = True
+                        audit_log("code", "exec", cmd, "ALLOWED_READONLY")
+                    else:
+                        allowed = bool(confirm_user_action("Executar comando no projeto", cmd))
+                        audit_log("code", "exec", cmd, "ALLOWED" if allowed else "DENIED_BY_USER")
                 else:
-                    allowed = bool(confirm_user_action("Executar comando no projeto", cmd))
-                    audit_log("code", "exec", cmd, "ALLOWED" if allowed else "DENIED_BY_USER")
-                proc.stdin.write(json.dumps({"type": "confirm_response", "id": req_id, "allow": allowed}) + "\n")
+                    label = str(ev.get("label") or f"Alterar arquivo ({req_kind})")
+                    detail = str(ev.get("detail") or "")
+                    if getattr(config, "CODE_APPROVAL", "ask") == "auto-edit":
+                        allowed = True
+                    else:
+                        from ui import prompt as ui_prompt
+
+                        if hasattr(ui_prompt, "confirm_code_action"):
+                            decision = ui_prompt.confirm_code_action(label, detail, diff_preview=diff_preview, allow_always=True)
+                            allowed = decision in ("allow", "always")
+                            always_edit = decision == "always"
+                            if always_edit:
+                                config.set_code_approval("auto-edit")
+                        else:
+                            allowed = bool(confirm_user_action(label, detail, diff_preview=diff_preview))
+                    audit_log("code", req_kind, detail, "ALLOWED" if allowed else "DENIED_BY_USER")
+                proc.stdin.write(
+                    json.dumps({"type": "confirm_response", "id": req_id, "allow": allowed, "always_edit": always_edit}) + "\n"
+                )
                 proc.stdin.flush()
             elif kind == "error":
+                # Se o modelo local ou provedor não for compatível com o SDK (ex: Claude ou HTTP 400 em tool call),
+                # cai automaticamente para o motor padrão Python sem perder o pedido do usuário.
+                if ev.get("fallback_python") and not chunks and not tools_used:
+                    return False
                 msg = str(ev.get("message") or "Não foi possível concluir a resposta agora.")
                 reply.error = True
                 reply.text = msg
@@ -550,7 +496,7 @@ def _worker_main(persistent: bool = False) -> int:
     write_lock = threading.Lock()
     confirm_lock = threading.Lock()
     confirm_seq = 0
-    confirm_waiters: Dict[int, Tuple[threading.Event, List[bool]]] = {}
+    confirm_waiters: Dict[int, Tuple[threading.Event, List[Tuple[bool, bool]]]] = {}
     turn_queue: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
 
     def emit(event_type: str, **payload: Any) -> None:
@@ -574,7 +520,7 @@ def _worker_main(persistent: bool = False) -> int:
                     waiter = confirm_waiters.get(rid)
                 if waiter:
                     evt, box = waiter
-                    box[0] = bool(msg.get("allow"))
+                    box[0] = (bool(msg.get("allow")), bool(msg.get("always_edit")))
                     evt.set()
             else:
                 turn_queue.put(msg)
@@ -582,124 +528,181 @@ def _worker_main(persistent: bool = False) -> int:
 
     threading.Thread(target=_stdin_loop, daemon=True).start()
 
-    def _ask_confirm(command: str) -> bool:
+    def _ask_confirm(
+        *,
+        kind: str = "command",
+        command: str = "",
+        label: str = "",
+        detail: str = "",
+        diff_preview: str = "",
+    ) -> Tuple[bool, bool]:
         nonlocal confirm_seq
         evt = threading.Event()
-        box = [False]
+        box: List[Tuple[bool, bool]] = [(False, False)]
         with confirm_lock:
             confirm_seq += 1
             rid = confirm_seq
             confirm_waiters[rid] = (evt, box)
-        emit("confirm_request", id=rid, command=command)
-        evt.wait(timeout=120.0)
+        emit(
+            "confirm_request",
+            id=rid,
+            kind=kind,
+            command=command,
+            label=label,
+            detail=detail,
+            diff_preview=diff_preview,
+        )
+        evt.wait(timeout=180.0)
         with confirm_lock:
             confirm_waiters.pop(rid, None)
         return box[0]
 
-    def _build_code_tools(workspace: str) -> List[Callable[..., Any]]:
+    def _build_code_tools(workspace: str, approval_mode: str) -> List[Callable[..., Any]]:
         ws_root = Path(workspace).resolve()
+        state = {"approval": approval_mode}
 
-        def _resolve(path_str: str) -> Path:
-            p = Path(os.path.expanduser(path_str))
-            return (p if p.is_absolute() else (ws_root / p)).resolve()
-
-        def _inside_workspace(fp: Path) -> bool:
-            try:
-                return fp.is_relative_to(ws_root)
-            except ValueError:
-                return False
-
-        def read_file(path: str, max_chars: int = 16000) -> str:
-            """Lê o conteúdo de um arquivo do projeto (bloqueia arquivos privados como .ssh, .env e /etc/shadow)."""
+        def read_file(path: str, start_line: int = 1, end_line: int = 0, max_chars: int = 16000) -> str:
+            """Lê um arquivo do projeto com números de linha (use start_line/end_line em arquivos grandes)."""
             t0 = time.monotonic()
             emit("tool_start", name="code.read_file", args={"path": path})
+            res = "ok"
             try:
-                if is_private_path_str(path):
-                    return "Bloqueado por segurança: arquivo sensível/privado."
-                fp = _resolve(path)
-                if is_private_path_str(str(fp)) or not fp.is_file():
-                    return f"Arquivo não encontrado ou bloqueado: {path}"
-                return fp.read_text(encoding="utf-8", errors="replace")[:max_chars]
+                out_text = code_tools.read_file_lines(
+                    ws_root, path, start_line=start_line, end_line=end_line, max_chars=max_chars
+                )
+                if out_text.startswith(("Bloqueado", "Arquivo não encontrado", "Erro")):
+                    res = out_text
+                return out_text
             finally:
-                emit("tool_end", name="code.read_file", result="ok", seconds=round(time.monotonic() - t0, 2))
+                emit("tool_end", name="code.read_file", result=res, seconds=round(time.monotonic() - t0, 2))
+
+        def search_code(query: str, glob: str = "", max_results: int = 40) -> str:
+            """Busca rápida por texto ou regex no código do workspace (ignora .git, .venv, node_modules e segredos)."""
+            t0 = time.monotonic()
+            emit("tool_start", name="code.search_code", args={"query": query, **({"glob": glob} if glob else {})})
+            try:
+                return code_tools.search_code(ws_root, query, glob=glob, max_results=max_results)
+            finally:
+                emit("tool_end", name="code.search_code", result="ok", seconds=round(time.monotonic() - t0, 2))
 
         def write_file(path: str, content: str) -> str:
-            """Cria ou sobrescreve um arquivo dentro do workspace do projeto."""
+            """Cria ou sobrescreve um arquivo dentro do workspace (com diff, backup para undo e aprovação)."""
             t0 = time.monotonic()
             emit("tool_start", name="code.write_file", args={"path": path})
+            tool_res = "ok"
             try:
-                raw_target = Path(os.path.expanduser(path))
-                candidate = raw_target if raw_target.is_absolute() else (ws_root / raw_target)
-                fp = candidate.resolve()
-                if is_private_path_str(path) or is_private_path_str(str(fp)) or _is_critical_write_target(fp):
-                    return "Bloqueado por segurança: não é permitido gravar em caminho sensível."
-                if not _inside_workspace(fp):
-                    return "Bloqueado: escrita restrita ao workspace do projeto."
-                if candidate.is_symlink() and not _inside_workspace(candidate.resolve()):
-                    return "Bloqueado: link simbólico aponta para fora do workspace."
+                status, reason, fp = code_tools.check_write_safety(path, ws_root, approval_mode=state["approval"])
+                if status == "block" or fp is None:
+                    tool_res = f"🛡️ {reason}"
+                    return tool_res
+                existed = fp.is_file()
+                old_text = fp.read_text(encoding="utf-8", errors="replace") if existed else ""
+                rel = str(fp.relative_to(ws_root))
+                diff_txt = code_tools.unified_diff_preview(rel, old_text, content)
+                if status == "confirm":
+                    allowed, always_edit = _ask_confirm(
+                        kind="write",
+                        label=f"{'Sobrescrever' if existed else 'Criar'} arquivo",
+                        detail=rel,
+                        diff_preview=diff_txt,
+                    )
+                    if always_edit:
+                        state["approval"] = "auto-edit"
+                    if not allowed:
+                        tool_res = "Escrita negada pelo usuário."
+                        return tool_res
+                code_tools.save_undo_snapshot(fp, existed, old_text)
                 fp.parent.mkdir(parents=True, exist_ok=True)
                 flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
                 fd = os.open(str(fp), flags, 0o644)
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
                     fh.write(content)
-                return f"Arquivo salvo: {fp}"
+                tool_res = f"Arquivo salvo: {rel}\n{diff_txt}"
+                return tool_res
             finally:
-                emit("tool_end", name="code.write_file", result="ok", seconds=round(time.monotonic() - t0, 2))
+                emit("tool_end", name="code.write_file", result=tool_res, seconds=round(time.monotonic() - t0, 2))
 
         def edit_file(path: str, target: str, replacement: str) -> str:
-            """Substitui um trecho exato em um arquivo do projeto."""
+            """Substitui um trecho exato e único em um arquivo do projeto (com diff, backup para undo e aprovação)."""
             t0 = time.monotonic()
             emit("tool_start", name="code.edit_file", args={"path": path})
+            tool_res = "ok"
             try:
-                fp = _resolve(path)
-                if is_private_path_str(path) or is_private_path_str(str(fp)) or _is_critical_write_target(fp):
-                    return "Bloqueado por segurança: caminho sensível."
-                if not _inside_workspace(fp):
-                    return "Bloqueado: edição restrita ao workspace do projeto."
+                status, reason, fp = code_tools.check_write_safety(path, ws_root, approval_mode=state["approval"])
+                if status == "block" or fp is None:
+                    tool_res = f"🛡️ {reason}"
+                    return tool_res
                 if not fp.is_file():
-                    return f"Arquivo não encontrado: {path}"
-                text = fp.read_text(encoding="utf-8", errors="replace")
-                if target not in text:
-                    return "Trecho alvo não encontrado no arquivo."
+                    tool_res = f"Erro: arquivo não encontrado: {path}"
+                    return tool_res
+                old_text = fp.read_text(encoding="utf-8", errors="replace")
+                occurrences = old_text.count(target)
+                if occurrences == 0:
+                    tool_res = "Erro: trecho alvo não encontrado no arquivo. Leia o arquivo novamente para conferir."
+                    return tool_res
+                if occurrences > 1:
+                    tool_res = f"Erro: trecho alvo aparece {occurrences} vezes; inclua mais linhas de contexto para ser único."
+                    return tool_res
+                new_text = old_text.replace(target, replacement, 1)
+                rel = str(fp.relative_to(ws_root))
+                diff_txt = code_tools.unified_diff_preview(rel, old_text, new_text)
+                if status == "confirm":
+                    allowed, always_edit = _ask_confirm(
+                        kind="edit",
+                        label="Editar arquivo",
+                        detail=rel,
+                        diff_preview=diff_txt,
+                    )
+                    if always_edit:
+                        state["approval"] = "auto-edit"
+                    if not allowed:
+                        tool_res = "Edição negada pelo usuário."
+                        return tool_res
+                code_tools.save_undo_snapshot(fp, True, old_text)
                 flags = os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
                 fd = os.open(str(fp), flags)
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    fh.write(text.replace(target, replacement, 1))
-                return f"Trecho atualizado em {fp}"
+                    fh.write(new_text)
+                tool_res = f"Editado: {rel}\n{diff_txt}"
+                return tool_res
             finally:
-                emit("tool_end", name="code.edit_file", result="ok", seconds=round(time.monotonic() - t0, 2))
+                emit("tool_end", name="code.edit_file", result=tool_res, seconds=round(time.monotonic() - t0, 2))
+
+        def undo_edit() -> str:
+            """Reverte a última edição ou criação de arquivo feita no workspace."""
+            t0 = time.monotonic()
+            emit("tool_start", name="code.undo_edit", args={})
+            tool_res = "ok"
+            try:
+                tool_res = code_tools.undo_last_edit(ws_root)
+                return tool_res
+            finally:
+                emit("tool_end", name="code.undo_edit", result=tool_res, seconds=round(time.monotonic() - t0, 2))
 
         def list_files(subdir: str = ".") -> str:
             """Lista arquivos do projeto (ignorando .git, .venv, node_modules e __pycache__)."""
             t0 = time.monotonic()
             emit("tool_start", name="code.list_files", args={"subdir": subdir})
             try:
-                base = _resolve(subdir)
-                if is_private_path_str(subdir) or is_private_path_str(str(base)) or not base.is_dir():
-                    return f"Diretório inválido: {subdir}"
-                items: List[str] = []
-                skip = {".git", ".venv", ".venv-antigravity", "__pycache__", "node_modules"}
-                for root, dirs, files in os.walk(base):
-                    dirs[:] = sorted(d for d in dirs if d not in skip)
-                    for fn in sorted(files):
-                        rel = os.path.relpath(os.path.join(root, fn), base)
-                        items.append(rel)
-                        if len(items) >= 200:
-                            return "\n".join(items) + "\n… (truncado)"
-                return "\n".join(items) if items else "(vazio)"
+                return code_tools.list_project_files(ws_root, subdir)
             finally:
                 emit("tool_end", name="code.list_files", result="ok", seconds=round(time.monotonic() - t0, 2))
 
         def run_command(command: str) -> str:
-            """Executa um comando no workspace do projeto. `sudo`, `su`, `pkexec`, `doas` e comandos destrutivos são bloqueados."""
+            """Executa um comando no workspace do projeto. Leitura/testes rodam direto; comandos mutantes pedem aprovação; sudo e destrutivos são bloqueados."""
             t0 = time.monotonic()
             emit("tool_start", name="code.run_command", args={"command": command[:100]})
+            tool_res = "ok"
             try:
-                status, reason = check_command_safety(command)
+                status, reason = check_command_safety(command, approval_mode=state["approval"])
                 if status == "block":
-                    return f"Bloqueado por segurança: {reason}"
-                if status == "confirm" and not _ask_confirm(command):
-                    return "Comando negado pelo usuário."
+                    tool_res = f"🛡️ {reason}"
+                    return tool_res
+                if status == "confirm":
+                    allowed, _ = _ask_confirm(kind="command", command=command)
+                    if not allowed:
+                        tool_res = "Comando negado pelo usuário."
+                        return tool_res
                 clean_env = {k: v for k, v in os.environ.items() if k not in _SECRET_ENV_KEYS}
                 proc = subprocess.run(
                     ["bash", "-c", command],
@@ -713,17 +716,21 @@ def _worker_main(persistent: bool = False) -> int:
                 out_text = (proc.stdout + proc.stderr).strip()
                 if len(out_text) > 12000:
                     out_text = out_text[:12000] + "\n… (truncado)"
+                if proc.returncode != 0:
+                    tool_res = f"Erro [exit {proc.returncode}]"
                 return f"[exit {proc.returncode}]\n{out_text}" if out_text else f"[exit {proc.returncode}]"
             except subprocess.TimeoutExpired:
-                return "Erro: comando excedeu o tempo limite (60s)."
+                tool_res = "Erro: comando excedeu o tempo limite (60s)."
+                return tool_res
             finally:
-                emit("tool_end", name="code.run_command", result="ok", seconds=round(time.monotonic() - t0, 2))
+                emit("tool_end", name="code.run_command", result=tool_res, seconds=round(time.monotonic() - t0, 2))
 
-        return [read_file, write_file, edit_file, list_files, run_command]
+        return [read_file, search_code, list_files, edit_file, write_file, undo_edit, run_command]
 
     async def _run_one(req: Dict[str, Any]) -> None:
         query = str(req.get("query") or "")
         code_mode = bool(req.get("code_mode"))
+        approval_mode = str(req.get("approval_mode") or "ask")
         brain = str(req.get("brain") or "local").lower()
         model = str(req.get("model") or "")
         api_key = str(req.get("api_key") or "")
@@ -733,7 +740,7 @@ def _worker_main(persistent: bool = False) -> int:
 
         proxy: Optional[_LocalAuthProxy] = None
         try:
-            tools = _build_code_tools(workspace) if code_mode else []
+            tools = _build_code_tools(workspace, approval_mode) if code_mode else []
             caps = CapabilitiesConfig(enabled_tools=[], enable_subagents=False)
             instructions = (
                 system_prompt
@@ -743,8 +750,8 @@ def _worker_main(persistent: bool = False) -> int:
             if code_mode:
                 instructions += (
                     f"\nVocê está no modo Kepler Code no workspace: {workspace}. "
-                    "Trabalhe de forma fluida e objetiva: inspecione (list_files/read_file), implemente (edit_file/write_file) "
-                    "e valide (run_command) em sequência sempre que fizer sentido. "
+                    "Trabalhe de forma fluida e objetiva: inspecione (list_files/search_code/read_file), implemente (edit_file/write_file), "
+                    "desfaça se errar (undo_edit) e valide (run_command) em sequência sempre que fizer sentido. "
                     "Use SEMPRE as ferramentas reais — nunca simule saídas ou JSON de ferramentas no texto. "
                     "Ao final, resuma brevemente o que mudou e como foi verificado. "
                     "Nunca tente usar sudo, su, pkexec, doas ou alterar arquivos de sistema/credenciais."
@@ -774,7 +781,8 @@ def _worker_main(persistent: bool = False) -> int:
                     workspaces=[workspace] if code_mode else None,
                 ).lightweight()
             elif brain == "claude":
-                raise RuntimeError("anthropic_unsupported")
+                emit("error", message="anthropic_unsupported", fallback_python=True)
+                return
             else:
                 cfg = LocalOpenAIAgentConfig(
                     model=model,
@@ -789,7 +797,7 @@ def _worker_main(persistent: bool = False) -> int:
                 resp = await agent.chat(query)
                 it = resp.__aiter__()
                 started = False
-                first_timeout = 90.0 if brain == "local" else _FIRST_TOKEN_TIMEOUT
+                first_timeout = 180.0 if brain == "local" else _FIRST_TOKEN_TIMEOUT
                 while True:
                     timeout = _STREAM_IDLE_TIMEOUT if started else first_timeout
                     try:
@@ -806,7 +814,9 @@ def _worker_main(persistent: bool = False) -> int:
                         emit("text", delta=delta)
             emit("done")
         except Exception as exc:
-            emit("error", message=friendly_api_error(exc, brain=brain, model=model))
+            low = str(exc).lower()
+            fallback_py = brain == "local" and any(k in low for k in ("400", "bad request", "tool", "does not support"))
+            emit("error", message=friendly_api_error(exc, brain=brain, model=model), fallback_python=fallback_py)
         finally:
             if proxy is not None:
                 proxy.close()

@@ -79,7 +79,18 @@ Use aspas se a pergunta tiver ?, *, ' ou outros símbolos que o seu shell interp
     parser.add_argument("--bridge", action="store_true", help=argparse.SUPPRESS)  # Usado pela janela: ver src/ui/bridge.py
     parser.add_argument("--konstela", action="store_true", help=argparse.SUPPRESS)  # Painel embutido no navegador Konstela
     parser.add_argument("-w", "--wake", "--wakeword", dest="wakeword", action="store_true", help="espera você chamar pelo nome")
-    parser.add_argument("--no-code", action="store_true", help="desativa o modo kp code no terminal")
+    parser.add_argument("--code", action="store_true", help="inicia explicitamente no modo kepler-code (codificação no terminal)")
+    parser.add_argument("--no-code", action="store_true", help="desativa o modo kepler-code no terminal")
+    parser.add_argument("--offline", action="store_true", help="modo 100%% offline em texto (sem internet, ideal com Ollama ou llamafile)")
+    parser.add_argument(
+        "--approval", choices=("ask", "auto-edit", "plan"), default=None,
+        help="política de aprovação no kepler-code: ask, auto-edit ou plan",
+    )
+    parser.add_argument(
+        "--engine", choices=("kepler", "antigravity"), default=None,
+        help="escolhe o motor da sessão: kepler (Python, leve/offline) ou antigravity (SDK)",
+    )
+    parser.add_argument("--workspace", metavar="PASTA", help="diretório do projeto para o kepler-code")
     parser.add_argument("--anexar", metavar="ARQUIVO", help="abre a conversa (texto) já com o conteúdo do arquivo anexado como contexto")
     return parser.parse_args()
 
@@ -97,6 +108,20 @@ def choose_mode() -> str:
 
 def configure(args: argparse.Namespace) -> None:
     """Aplica os argumentos à configuração da sessão."""
+    # Subcomando `kepler code [pedido...]` / `kp code [pedido...]`
+    if getattr(args, "pergunta", None) and args.pergunta[0].lower() == "code":
+        args.pergunta = args.pergunta[1:]
+        args.code = True
+    if getattr(args, "workspace", None):
+        try:
+            config.set_code_workspace(str(args.workspace))
+        except FileNotFoundError as exc:
+            sys.exit(str(exc))
+    if getattr(args, "approval", None):
+        try:
+            config.set_code_approval(str(args.approval))
+        except ValueError as exc:
+            sys.exit(str(exc))
     if getattr(args, "llamafile", None):
         target = str(args.llamafile).strip()
         if target.startswith(("http://", "https://")):
@@ -112,19 +137,27 @@ def configure(args: argparse.Namespace) -> None:
         if "não está instalado" in message:
             sys.exit(message)
     mode = args.mode
-    if args.offline_mode is not None:
+    if getattr(args, "offline", False):
         config.set_offline_mode(True)
-        mode = MODES.get(args.offline_mode.strip().lower()) or mode or ("texto" if args.pergunta else choose_mode())
+        mode = mode or "texto"
+    elif args.offline_mode is not None:
+        config.set_offline_mode(True)
+        mode = MODES.get(args.offline_mode.strip().lower()) or mode or ("texto" if (args.pergunta or getattr(args, "code", False)) else choose_mode())
     if args.pergunta:
         mode = mode if mode == "hibrido" else "texto"
-    elif args.anexar and not mode:
+    elif (args.anexar or getattr(args, "code", False)) and not mode:
         mode = "texto"
     if mode:
         config.set_mode(mode)
     if args.wakeword and not args.pergunta:
         config.set_wakeword(True)
-    if not args.bridge and not getattr(args, "no_code", False):
+    if getattr(args, "code", False) or (not args.bridge and not getattr(args, "no_code", False)):
         config.set_code_mode(True)
+    if getattr(args, "engine", None):
+        if config.CODE_MODE:
+            config.set_code_engine_override(str(args.engine))
+        else:
+            config.set_engine(str(args.engine))
 
 
 def warm_audio() -> None:
@@ -343,9 +376,10 @@ def main() -> None:
 
         llm.warmup_async()
         warm_audio()
-        mcp.start_all()
+        if not config.OFFLINE_MODE:
+            mcp.start_all()
         remote_gateway.attach_bridge(CliRemoteAdapter(remote_gateway))
-        if config.REMOTE_ENABLED:
+        if config.REMOTE_ENABLED and not config.OFFLINE_MODE:
             remote_gateway.start()
         prompt.start()
         try:
@@ -354,9 +388,12 @@ def main() -> None:
                 attach_context_file(args.anexar)
             conversation_loop(" ".join(args.pergunta) if args.pergunta else "")
         finally:
+            from core import antigravity_engine
+
             prompt.stop()
             remote_gateway.stop()
             mcp.stop_all()
+            antigravity_engine.shutdown()
             llm.unload()
     except KeyboardInterrupt:
         print()
