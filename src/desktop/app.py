@@ -687,6 +687,13 @@ class Backend(QObject):
         """Altera o nome do assistente diretamente pela tela de configurações."""
         self.engine.send("set_assistant_name", name=name.strip())
 
+    @Slot()
+    def deleteAllData(self) -> None:
+        """Apaga todos os dados anotados/registrados pelo assistente e pelo app, preservando os modelos."""
+        self.clearQueue()
+        self.cancel()
+        self.engine.send("delete_all_data")
+
     @Slot(str, str)
     def saveImageAccount(self, account: str, token: str) -> None:
         """Conta e token da Cloudflare para gerar imagens; vão direto ao assistente, fora da conversa."""

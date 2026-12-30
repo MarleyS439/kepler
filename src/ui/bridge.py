@@ -707,6 +707,26 @@ class Bridge:
                 self.emit("notice", text=str(exc), style="error", quiet=True)
             self.send_state()
             self._send_details()
+        elif kind == "delete_all_data":
+            from core.agent import agent
+            from memory.cleanup import delete_all_user_data
+            from skills.konstela.live import live_browser
+
+            live_browser.cancel()
+            agent.cancel()
+            delete_all_user_data()
+            self.emit("clear")
+            self.emit("forgotten")
+            self.emit("conversations_list", items=[])
+            self.emit(
+                "notice",
+                text="Todos os dados foram apagados. Os modelos baixados foram mantidos.",
+                style="ok",
+                quiet=True,
+            )
+            self.send_state()
+            self._send_details()
+            self.send_remote_details()
         elif kind == "image_account":
             threading.Thread(target=self._save_image_account, args=(str(message.get("account") or ""), str(message.get("token") or "")),
                              daemon=True, name="imagens-conta").start()
