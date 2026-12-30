@@ -277,6 +277,32 @@ class KeplerCodeToolsTests(unittest.TestCase):
                 config.OFFLINE_MODE,
             ) = prev
 
+    def test_code_mode_blocks_desktop_skills_and_avoids_tools_for_pure_snippets(self) -> None:
+        from core.agent import Agent, _is_code_snippet_only
+        from skills.registry import registry
+
+        prev = config.CODE_MODE
+        try:
+            config.CODE_MODE = True
+            # Skills de desktop (como 'image') nunca são executadas nem oferecidas no Kepler Code
+            res_img = registry.execute("image", action="generate", prompt="codigo java")
+            self.assertIn("Kepler Code", res_img)
+            offered = {t["function"]["name"] for t in registry.to_ollama_tools(query="Gera um código java de alguma coisa")}
+            self.assertNotIn("image", offered)
+            self.assertTrue(offered <= set(config.CODE_SKILLS))
+
+            # Atalhos determinísticos (ex.: 'gera um...' -> image) são ignorados no Kepler Code
+            self.assertFalse(Agent._answer_instantly("Gera um código java de alguma coisa", AgentOutput(), Reply()))
+
+            # Pedido puro de snippet não injeta tools; pedido sobre arquivo/projeto/teste injeta
+            self.assertTrue(_is_code_snippet_only("Gera um código java de alguma coisa", ""))
+            self.assertTrue(_is_code_snippet_only("Quero um código java para calcular media harmonica", ""))
+            self.assertFalse(_is_code_snippet_only("Corrija o bug em calc.py e rode unittest", ""))
+            self.assertFalse(_is_code_snippet_only("Crie um arquivo Main.java com a média harmônica", ""))
+            self.assertFalse(_is_code_snippet_only("Analise este repositório e rode git status", ""))
+        finally:
+            config.CODE_MODE = prev
+
 
 if __name__ == "__main__":
     unittest.main()

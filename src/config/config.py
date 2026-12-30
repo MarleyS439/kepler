@@ -185,6 +185,7 @@ LISTEN_ENABLED: bool = False   # Padrão TEXTO: digitação no teclado. Se True,
 # Ferramentas que dependem da internet e ficam desligadas no modo offline
 ONLINE_SKILLS = frozenset({"browser", "news", "weather", "gemini", "maps", "nextcloud", "image"})
 KONSTELA_SKILLS = frozenset({"konstela", "browser"})
+CODE_SKILLS = frozenset({"filesystem", "terminal", "browser", "clipboard", "document"})
 KONSTELA_MODE: bool = False    # Ativo apenas quando embutido no painel lateral do navegador Konstela
 OFFLINE_MODE: bool = False     # Se True, desativa acesso a motores de busca e clima
 WAKEWORD_ENABLED: bool = False # Se True, aguarda a palavra de ativação antes de abrir o microfone
@@ -918,8 +919,8 @@ def build_system_prompt(is_offline: bool = False) -> str:
             f"{tools_guide}\n"
             "FLUXO OBRIGATÓRIO:\n"
             "1. Leia o(s) arquivo(s) relevante(s) antes de editar — nunca chute código ou caminhos.\n"
-            "2. Fora do modo `plan`, APLIQUE a correção diretamente chamando a ferramenta de edição (`edit`/`edit_file` ou `write`/`write_file`). "
-            "NUNCA responda apenas explicando o passo a passo ou colando código em texto sem editar o arquivo.\n"
+            "2. Fora do modo `plan`, quando pedirem para alterar/criar arquivos do projeto, APLIQUE a edição diretamente chamando a ferramenta (`edit`/`edit_file` ou `write`/`write_file`). "
+            "Se pedirem apenas um exemplo de código ou explicação sem mexer em arquivos, responda direto em Markdown (```linguagem) — NUNCA emita JSON de ferramenta inventada.\n"
             "3. Valide rodando testes ou checagens (unittest, pytest, ruff, py_compile, npm test, cargo test) via terminal.\n"
             "4. Nunca use sudo/su/pkexec, caminhos fora do workspace ou arquivos privados (.env, .ssh, chaves).\n"
             "5. Ao terminar, resuma em 2-4 linhas o que mudou e o resultado da validação."
