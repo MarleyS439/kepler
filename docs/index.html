@@ -23,7 +23,7 @@
   <meta name="twitter:image" content="https://marleys439.github.io/kepler/screenshots/chat.png" />
 
   <link rel="icon" type="image/png" href="assets/kepler.png" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20270101" />
 </head>
 <body>
   <!-- Plasma Top Panel -->
@@ -95,9 +95,9 @@
           </div>
 
           <ul class="tech-chips" aria-label="Highlights">
-            <li class="chip"><span class="dot dot-blue"></span> Ollama · Faster-Whisper · Piper</li>
+            <li class="chip"><span class="dot dot-blue"></span> Ollama · llamafile · Faster-Whisper · Piper</li>
             <li class="chip"><span class="dot dot-green"></span> <span data-i18n="chipNoGpu">No GPU needed</span></li>
-            <li class="chip"><span class="dot dot-purple"></span> <span data-i18n="chipPlasma">Terminal, Plasma &amp; KRunner</span></li>
+            <li class="chip"><span class="dot dot-purple"></span> <span data-i18n="chipPlasma">Plasma, Terminal &amp; kepler-code</span></li>
             <li class="chip"><span class="dot dot-orange"></span> <span data-i18n="chipOffline">/offline blocks the internet</span></li>
           </ul>
         </div>
@@ -151,7 +151,7 @@
               <h3 data-i18n="f1Title">Local AI, No GPU</h3>
             </div>
             <p data-i18n="f1Desc">
-              The model (Ollama), speech recognition (Faster-Whisper) and voice (Piper) all run on your computer. Made for laptops without a graphics card and with little RAM.
+              Ollama or llamafile, speech recognition (Faster-Whisper) and voice (Piper) run locally — built for laptops without a GPU and with modest RAM.
             </p>
           </article>
 
@@ -175,7 +175,7 @@
               <h3 data-i18n="f3Title">Instant Answers</h3>
             </div>
             <p data-i18n="f3Desc">
-              Time, volume, timers, math, apps, weather and maps skip the model entirely. Only what really needs AI goes to it, with only the tools it needs, and simple questions get short answers: say “continue” for the rest. “Plot x² − 2x from 0 to 10” draws an interactive chart, with the derivative and the integral if you ask, and “draw a sphere of radius 2” opens a 3D scene you turn with the mouse, maximize to fill the screen and ask about (“what is its area?”). Pyramids, prisms, polyhedra and any object built from points are drawn too, and LaTeX formulas show up typeset in the window.
+              Time, volume, timers, math, weather and maps skip the model. Draws interactive 2D charts (with derivatives and integrals), 3D scenes and typeset LaTeX formulas.
             </p>
           </article>
 
@@ -187,7 +187,7 @@
               <h3 data-i18n="f4Title">Documents &amp; Study</h3>
             </div>
             <p data-i18n="f4Desc">
-              Reads PDF, Word, spreadsheets and text by an approximate name, answers questions about them, studies folders and reads or describes images. And it remembers what you told it and what it has read, with a local search under 1 ms that costs the model nothing. Paths and sites it mentions become links you open with one click.
+              Reads PDF, Word, spreadsheets, images and folders by approximate name. Local memory under 1 ms remembers past notes, with one-click links and full data wipe in Settings.
             </p>
           </article>
 
@@ -235,7 +235,7 @@
               <h3 data-i18n="f8Title">Kepler Eyes</h3>
             </div>
             <p data-i18n="f8Desc">
-              The webcam recognizes objects live (“what are you seeing?”) with about 4% of one core, names what you hold among more than 600 objects in under a second, describes the scene, says what the person is doing and reads text, without saving any image. You can also teach it objects ("remember this as my mug"), which it stores only as a vector and recognizes later. It picks the camera on its own, preferring an external webcam, and lets go of it when the screen locks or Howdy needs it.
+              Live webcam object recognition (~4% of one core, 600+ objects), scene description and OCR without saving images. Teach custom objects locally; releases the camera on lock or Howdy.
             </p>
           </article>
 
@@ -265,12 +265,12 @@
 
         <div class="pillars-grid">
           <div class="pillar-card">
-            <h3 data-i18n="w1Title">In the Terminal</h3>
-            <p data-i18n-html="w1Desc"><code>kepler</code> for voice, <code>kepler --text</code> to type. <code>kp</code> answers one question and exits, and reads what other programs send it: <code>git diff | kp resuma as mudanças</code>.</p>
+            <h3 data-i18n="w1Title">In the Terminal &amp; kepler-code</h3>
+            <p data-i18n-html="w1Desc"><code>kepler</code> for voice, <code>kepler --text</code> to type, <code>kp</code> for one-shot pipes, and <code>kepler-code</code> as a coding agent with guardrails, colored diffs and <code>/undo</code>.</p>
           </div>
           <div class="pillar-card">
             <h3 data-i18n="w2Title">In a KDE Plasma Window</h3>
-            <p data-i18n="w2Desc">Answers formatted in Markdown (lists, tables and syntax-highlighted code blocks), what it is doing shown right in the conversation, search with Ctrl+F, model choice and context usage in the message bar, shortcuts on F1, a queue for messages typed while it answers, where you can edit or cancel them, saved conversations you can search and reopen, buttons to continue, redo or summarize an answer, your system colors, drag-and-drop files, a tray icon that keeps it ready, and a voice balloon in the corner of the screen when the window is closed.</p>
+            <p data-i18n="w2Desc">Kirigami interface with Markdown, highlighted code, Ctrl+F search, model selector, message queue, saved history, drag-and-drop files, tray icon and floating voice balloon.</p>
           </div>
           <div class="pillar-card">
             <h3 data-i18n="w3Title">From KRunner</h3>
@@ -454,6 +454,6 @@ cd kepler
     <img id="lightboxImg" src="" alt="" />
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=20270101"></script>
 </body>
 </html>
