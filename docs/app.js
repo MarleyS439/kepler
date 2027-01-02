@@ -40,7 +40,7 @@
     ctaInstall: "Instalar",
     ctaSource: "Código-fonte",
     chipNoGpu: "Sem placa de vídeo",
-    chipPlasma: "Terminal, Plasma e KRunner",
+    chipPlasma: "Plasma, Terminal e kepler-code",
     chipOffline: "/offline bloqueia a internet",
     tabChat: "Conversa",
     tabSkills: "Habilidades",
@@ -50,13 +50,13 @@
     featTitle: "Um assistente para o computador inteiro, não só uma caixa de conversa",
     featSub: "Mais de vinte habilidades, cada uma com as próprias permissões. Os pedidos comuns são respondidos na hora, sem esperar o modelo.",
     f1Title: "IA Local, Sem Placa de Vídeo",
-    f1Desc: "O modelo (Ollama), a transcrição (Faster-Whisper) e a voz (Piper) rodam no seu computador. Feito para notebooks sem placa de vídeo e com pouca RAM.",
+    f1Desc: "Ollama ou llamafile, transcrição (Faster-Whisper) e voz (Piper) rodam localmente — pensado para notebooks sem placa de vídeo e com pouca RAM.",
     f2Title: "Voz & Palavra de Ativação",
     f2Desc: "Diga “Kepler” mesmo com a janela fechada. A voz começa enquanto o resto da resposta ainda está sendo escrito, e o Enter interrompe a fala.",
     f3Title: "Respostas Instantâneas",
-    f3Desc: "Hora, volume, timers, contas, programas, clima e mapas nem passam pelo modelo. Só o que precisa de IA vai para ela, só com as ferramentas necessárias, e perguntas simples têm respostas curtas: “continue” traz o resto. “Plote x² − 2x de 0 a 10” desenha um gráfico interativo, com a derivada e a integral se você pedir, e “desenhe uma esfera de raio 2” abre uma cena 3D que você gira com o mouse, maximiza para ocupar a tela e pergunta sobre (“qual a área dela?”). Pirâmides, prismas, poliedros e qualquer objeto montado por pontos também são desenhados, e as fórmulas em LaTeX aparecem desenhadas na janela.",
+    f3Desc: "Hora, volume, timers, contas, clima e mapas nem passam pelo modelo. Desenha gráficos 2D interativos (com derivada e integral), cenas 3D e fórmulas em LaTeX.",
     f4Title: "Documentos & Estudo",
-    f4Desc: "Lê PDF, Word, planilhas e texto pelo nome aproximado, responde perguntas sobre eles, estuda pastas e lê ou descreve imagens. E lembra o que você contou e o que já leu, com uma busca local de menos de 1 ms, sem gastar o modelo. Caminhos e sites citados viram links que abrem com um clique.",
+    f4Desc: "Lê PDF, Word, planilhas, imagens e pastas pelo nome aproximado. Memória local em menos de 1 ms, links em um clique e opção de limpar dados nas Configurações.",
     f5Title: "Web, Mapas & Notícias",
     f5Desc: "Pesquisa e lê páginas, acha lugares e rotas no OpenStreetMap, lê as últimas notícias e a previsão do tempo. O /offline desliga tudo isso.",
     f6Title: "Controla o Computador",
@@ -64,16 +64,16 @@
     f7Title: "Tarefas & Agenda",
     f7Desc: "Trabalha com as tarefas e a agenda do Nextcloud e com o KTasks. “Como está meu dia?” junta rotina, tarefas e agenda, e as tarefas novas vão direto para o KTasks. O diário nunca é lido.",
     f8Title: "Kepler Eyes",
-    f8Desc: "A webcam reconhece objetos ao vivo (“o que você está vendo?”) com uns 4% de um núcleo, diz o que você segura entre mais de 600 nomes em menos de um segundo, descreve a cena, diz o que a pessoa faz e lê textos, sem gravar nenhuma imagem. Você também pode ensinar objetos (“guarde isto como minha caneca”), que ele guarda só como um vetor e reconhece depois. Escolhe a câmera sozinha, preferindo a webcam externa, e a solta quando a tela bloqueia ou o Howdy precisa dela.",
+    f8Desc: "Reconhecimento de objetos ao vivo pela webcam (~4% de um núcleo, 600+ itens), descrição de cena e OCR sem salvar imagens. Ensine objetos novos localmente; solta a câmera no bloqueio ou Howdy.",
     f9Title: "Extras Online Opcionais",
     f9Desc: "Reconhece a música que está tocando e cria imagens, de graça. Com a sua própria chave do Gemini, do Claude ou do GPT (guardada no KWallet), um modelo na nuvem responde no lugar do local, e servidores MCP trazem ferramentas de outros programas.",
     evEyebrow: "Onde você estiver",
     evTitle: "Terminal, janela do Plasma, bandeja e KRunner",
     evSub: "O mesmo assistente em todo lugar, com a mesma conversa, comandos e permissões.",
-    w1Title: "No Terminal",
-    w1Desc: "<code>kepler</code> para voz, <code>kepler --text</code> para digitar. O <code>kp</code> responde uma pergunta e encerra, e lê o que outros programas mandam: <code>git diff | kp resuma as mudanças</code>.",
+    w1Title: "No Terminal e kepler-code",
+    w1Desc: "<code>kepler</code> para voz, <code>kepler --text</code> para digitar, <code>kp</code> para pipes rápidos e <code>kepler-code</code> como agente de código com guardrails, diffs coloridos e <code>/undo</code>.",
     w2Title: "Em uma Janela do KDE Plasma",
-    w2Desc: "Respostas formatadas em Markdown (listas, tabelas e blocos de código com as cores da linguagem), o que ele está fazendo mostrado na própria conversa, busca com Ctrl+F, a escolha do modelo e o uso do contexto na barra de digitação, atalhos no F1, uma fila para as mensagens digitadas durante a resposta, com edição e cancelamento, conversas guardadas para buscar e reabrir, botões para continuar, refazer ou resumir uma resposta, as cores do seu sistema, arquivos arrastados para a janela, um ícone na bandeja que o deixa pronto e um balão de voz no canto da tela quando a janela está fechada.",
+    w2Desc: "Interface Kirigami com Markdown, código destacado, busca com Ctrl+F, seletor de modelos, fila de mensagens, histórico salvo, arrastar arquivos, bandeja e balão de voz.",
     w3Title: "Pelo KRunner",
     w3Desc: "Aperte <code>Alt+Espaço</code> e digite <code>kp:</code> seguido do pedido, como <code>kp: timer de 10 minutos</code>. A resposta aparece em um balão onde dá para continuar perguntando.",
     privEyebrow: "Privacidade e segurança",
@@ -143,7 +143,7 @@
   }
 
   function shotSrc(name) {
-    return "screenshots/" + name + (resolvedDark() ? "-dark" : "") + ".png";
+    return "screenshots/" + name + (resolvedDark() ? "-dark" : "") + ".png?v=20270101";
   }
 
   function syncShots() {
